@@ -378,7 +378,8 @@ EOF
           proto: proto_label(.shape; .transport),
           family: (if .family == 6 then "IPv6" else "IPv4" end),
           targets_count: ((.evidence // []) | length),
-          exceptions_count: ((.exceptions // []) | length)
+          exceptions_count: ((.exceptions // []) | length),
+          targets: ([(.evidence // [])[] | (if type == "object" then (.target // .host // .domain // .sni // "") else tostring end)] | map(select(length > 0)) | unique | .[0:40])
         }] | sort_by(-.targets_count)),
         boxes: ([(.boxes // [])[] | {
           id: (.id // ""),

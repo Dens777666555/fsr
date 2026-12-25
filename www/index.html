@@ -786,8 +786,10 @@
     }
     .fam-item {
       display: flex; flex-direction: column; align-items: center; gap: 2px;
-      text-align: center; width: 100%;
+      text-align: center; width: 100%; cursor: pointer; border-radius: 14px; padding: 3px 2px;
+      transition: background 0.16s ease;
     }
+    .fam-item:hover { background: var(--sub-bg); }
     .fam-crystal-stage {
       position: relative;
       width: 78px; height: 68px;
@@ -1972,6 +1974,28 @@
     </div>
   </div>
 
+  <!-- Family Details Modal (click on any 3D family chip) -->
+  <div id="famModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="famModalTitle" onclick="if(event.target===this)closeFamModal()">
+    <div class="glass sc-card" style="width:min(540px,100%);">
+      <div class="sc-head">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <div id="famModalChip" style="flex-shrink:0;"></div>
+          <div style="min-width:0;">
+            <h2 id="famModalTitle" class="sc-title truncate">—</h2>
+            <div id="famModalSub" class="sc-sub">—</div>
+          </div>
+        </div>
+        <button class="btn btn-icon" aria-label="Закрыть" onclick="closeFamModal()">✕</button>
+      </div>
+      <div class="scroll-clip sub-pill no-fade">
+        <div id="famModalList" class="sc-list" style="max-height:320px;"></div>
+      </div>
+      <div class="sc-foot">
+        <button class="btn btn-primary" onclick="closeFamModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
   <!-- GitHub Issue Report Modal for D2K Author -->
   <div id="d2kIssueModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="d2kIssueTitle" onclick="if(event.target===this)closeD2kIssueModal()">
     <div class="glass sc-card" style="width:min(620px,100%);">
@@ -2351,15 +2375,15 @@
             </div>`).join("")
           : `<div class="searches-empty"><div class="searches-empty-title">Сейчас нет поисков</div><div class="searches-empty-sub">Все активные цели подтверждены • движок наблюдает за потоками</div></div>`;
 
-        // Families (unique 3D medallions with protocol badge!) — rebuild only when changed
+        // Families (clickable 3D chips!) — rebuild only when changed
         const fams = d2k.families || [];
         $("famCountLbl").textContent = fams.length;
         const famsSig = JSON.stringify(fams.map((f) => [f.suffix, f.proto, f.targets_count, f.active]));
         if (famsSig !== lastFamsSig) {
           lastFamsSig = famsSig;
-          $("famMedallionsGrid").innerHTML = fams.map((f) => `
-            <div class="fam-item" title="${esc(f.suffix)} — ${esc(f.proto)} / ${esc(f.family)} (${f.targets_count} цел.)">
-              ${famChipHtml(f.suffix, f.active)}
+          $("famMedallionsGrid").innerHTML = fams.map((f, idx) => `
+            <div class="fam-item" role="button" tabindex="0" onclick="openFamModal(${idx})" onkeydown="if(event.key==='Enter')openFamModal(${idx})" title="${esc(f.suffix)} — нажмите, чтобы открыть список адресов (${f.targets_count})">
+              ${famChipHtml(f.suffix)}
               <div class="fam-name truncate">${esc(shortFamName(f.suffix))}</div>
               <div class="fam-cnt ${f.active ? 'ok-txt' : 'muted'}">${esc(shortProto(f.proto))} · ${f.targets_count}</div>
             </div>`).join("");
@@ -3189,8 +3213,28 @@
           window.closeProbeModal();
           window.closeD2kIssueModal();
           window.closeFsrDiagModal();
+          window.closeFamModal();
         }
       });
+
+      window.closeFamModal = function () { $("famModal").classList.remove("open"); };
+      window.openFamModal = function (idx) {
+        const fams = (lastStatus && lastStatus.d2k && lastStatus.d2k.families) || [];
+        const f = fams[idx];
+        if (!f) return;
+        $("famModalChip").innerHTML = famChipHtml(f.suffix);
+        $("famModalTitle").textContent = f.suffix || "Семейство";
+        $("famModalSub").textContent = (f.proto || "TCP") + " / " + (f.family || "IPv4") + " • план " + (f.plan_id || "—") + " • " + (f.targets_count || 0) + " адр.";
+        const list = Array.isArray(f.targets) ? f.targets : [];
+        $("famModalList").innerHTML = list.length
+          ? list.map((t) => `
+            <div class="entry-item">
+              <strong class="truncate" style="font-size:13px;">${esc(t)}</strong>
+              <button class="btn btn-sm btn-green" style="white-space:nowrap;" onclick="closeFamModal();openProbeModal('${esc(t)}');setTimeout(runSiteProbe,120)">Проверить</button>
+            </div>`).join("")
+          : `<div class="muted" style="font-size:13px;padding:10px;">Список адресов для этого семейства пока пуст.</div>`;
+        $("famModal").classList.add("open");
+      };
 
       window.closeFsrDiagModal = function () { $("fsrDiagModal").classList.remove("open"); };
       window.openFsrDiagModal = function () {
