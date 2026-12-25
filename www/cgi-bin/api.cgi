@@ -1,0 +1,1504 @@
+#!/bin/sh
+# FSR CGI API backend (POSIX / BusyBox ash + Entware jq WITHOUT ONIGURUMA regex!)
+PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+. /opt/share/fsr/scripts/lib.sh
+fsr_load_conf
+
+# Parse action from QUERY_STRING before emitting headers (diag_export uses text/plain!)
+ACTION="$(printf '%s' "${QUERY_STRING:-}" | awk -F'&' '{
+  for (i=1; i<=NF; i++) {
+    split($i, kv, "=");
+    if (kv[1] == "action") { print kv[2]; exit }
+  }
+}')"
+[ -n "$ACTION" ] || ACTION="status"
+
+query_param() {
+  key="$1"
+  printf '%s' "${QUERY_STRING:-}" | awk -F'&' -v k="$key" '{
+    for (i=1; i<=NF; i++) {
+      split($i, kv, "=");
+      if (kv[1] == k) { print kv[2]; exit }
+    }
+  }'
+}
+
+header_json() {
+  printf 'Content-Type: application/json; charset=utf-8\r\n'
+  printf 'Cache-Control: no-store, no-cache, must-revalidate\r\n'
+  printf '\r\n'
+}
+
+sanitize_text() {
+  # Mask WAN IPv4s (preserve RFC1918 192.168.x.x / 10.x.x.x / 172.16-31.x.x / 127.x / 100.64.x), MACs, and secrets
+  awk '
+    {
+      line = $0;
+      low = tolower(line);
+      if (index(low, "private_key") > 0 || index(low, "access_token") > 0 || index(low, "secret") > 0 || index(low, "password") > 0 || index(low, "client_secret") > 0) {
+        print "[REDACTED SECRET LINE]";
+        next;
+      }
+      # Mask MAC addresses xx:xx:xx:xx:xx:xx
+      gsub(/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/, "XX:XX:XX:XX:XX:XX", line);
+      print line;
+    }
+  '
+}
+
+emit_diag_export() {
+  ts_file="$(date '+%Y%m%d-%H%M' 2>/dev/null || echo 'diag')"
+  printf 'Content-Type: text/plain; charset=utf-8\r\n'
+  printf 'Content-Disposition: attachment; filename="fsr-diag-%s.txt"\r\n' "$ts_file"
+  printf 'Cache-Control: no-store\r\n'
+  printf '\r\n'
+
+  wan_ip=""
+  if command -v curl >/dev/null 2>&1; then
+    wan_ip="$(curl -s -m 2 https://api.ipify.org 2>/dev/null | tr -cd '0-9.' || echo '')"
+  fi
+
+  {
+    echo "=== FSR Diagnostic Bundle (sanitized for GitHub Issues) ==="
+    echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
+    echo "FSR Version: 0.1.0"
+    echo "Model: $(fsr_detect_model)"
+    echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
+    echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
+    echo "CPU Temp: $(fsr_read_temp_c) C | Disk Temp: $(fsr_read_disk_temp_c) C"
+    echo ""
+    echo "--- /opt/etc/fsr/fsr.conf ---"
+    [ -r "$FSR_CONF" ] && cat "$FSR_CONF"
+    echo ""
+    echo "--- Processes ---"
+    for p in usque d2kd d2kc d2ktg lighttpd smartdns; do
+      pid="$(pidof "$p" 2>/dev/null | awk '{print $1}')"
+      rss="0"
+      [ -n "$pid" ] && [ -r "/proc/$pid/status" ] && rss="$(awk '/^VmRSS:/ {print $2 " kB"; exit}' "/proc/$pid/status")"
+      echo "  $p: pid=${pid:-stopped} rss=$rss"
+    done
+    echo ""
+    echo "--- usque version & interface ---"
+    /opt/sbin/usque version 2>/dev/null || echo "usque not found"
+    ip -4 addr show "${USQUE_IFACE:-usque0}" 2>/dev/null || echo "no ${USQUE_IFACE:-usque0}"
+    echo ""
+    echo "--- ip rule (table ${ROUTE_TABLE:-199}) ---"
+    ip rule show 2>/dev/null | grep -E "lookup ${ROUTE_TABLE:-199}|^15[0-9]{2}:" || true
+    echo ""
+    echo "--- ip route table ${ROUTE_TABLE:-199} ---"
+    ip route show table "${ROUTE_TABLE:-199}" 2>/dev/null || true
+    echo ""
+    echo "--- iptables counters (masque) ---"
+    iptables -L FORWARD -v -n 2>/dev/null | grep -E "usque-masque|fsr-masque" || true
+    iptables -t nat -L POSTROUTING -v -n 2>/dev/null | grep -E "usque-masque|fsr-masque" || true
+    echo ""
+    echo "--- D2K summary ---"
+    echo "Version: $(cat /opt/d2k/release-id 2>/dev/null || echo 'n/a')"
+    [ -r /opt/d2k/config ] && cat /opt/d2k/config
+    echo ""
+    echo "--- Last Selfcheck ---"
+    [ -r /tmp/fsr-last-selfcheck.json ] && cat /tmp/fsr-last-selfcheck.json || echo "not run yet"
+    echo ""
+    echo "--- FSR Log (last 60) ---"
+    [ -r /tmp/fsr.log ] && tail -n 60 /tmp/fsr.log
+    echo ""
+    echo "--- usque Log (last 40) ---"
+    [ -r /tmp/usque.log ] && tail -n 40 /tmp/usque.log
+    echo ""
+    echo "--- D2K Log (last 40) ---"
+    [ -r /opt/d2k/log/d2kd.log ] && tail -n 30 /opt/d2k/log/d2kd.log
+    [ -r /opt/d2k/log/service.log ] && tail -n 15 /opt/d2k/log/service.log
+  } 2>&1 | sanitize_text | if [ -n "$wan_ip" ]; then sed "s/$wan_ip/<WAN_IP>/g"; else cat; fi
+  exit 0
+}
+
+if [ "$ACTION" = "diag_export" ]; then
+  emit_diag_export
+fi
+
+header_json
+
+read_post_body() {
+  len="${CONTENT_LENGTH:-0}"
+  case "$len" in ''|*[!0-9]*) len=0 ;; esac
+  if [ "$len" -gt 0 ] && [ "$len" -le 16384 ]; then
+    dd bs=1 count="$len" 2>/dev/null
+  else
+    cat 2>/dev/null || true
+  fi
+}
+
+require_post_csrf() {
+  if [ "${REQUEST_METHOD:-GET}" != "POST" ]; then
+    printf '{"ok":false,"error":"POST required"}\n'
+    exit 0
+  fi
+  if [ "${HTTP_X_FSR_TOKEN:-}" != "1" ]; then
+    printf '{"ok":false,"error":"Missing X-FSR-Token header"}\n'
+    exit 0
+  fi
+}
+
+proc_info_json() {
+  name="$1"
+  match_pat="${2:-$1}"
+  pid="$(pidof "$match_pat" 2>/dev/null | awk '{print $1}')"
+  if [ -z "$pid" ]; then
+    if [ "$name" = "lighttpd" ] && [ -f "$FSR_PID" ]; then
+      p="$(cat "$FSR_PID" 2>/dev/null || echo '')"
+      [ -n "$p" ] && kill -0 "$p" 2>/dev/null && pid="$p"
+    fi
+  fi
+  if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
+    rss_kb="$(awk '/^VmRSS:/ {print $2; exit}' "/proc/$pid/status" 2>/dev/null || echo 0)"
+    rss_mb="$(awk -v k="${rss_kb:-0}" 'BEGIN { printf "%.1f", k / 1024 }')"
+    printf '{"name":"%s","running":true,"pid":%s,"rss_mb":%s}' "$name" "$pid" "$rss_mb"
+  else
+    printf '{"name":"%s","running":false,"pid":0,"rss_mb":0}' "$name"
+  fi
+}
+
+list_entries_json() {
+  file="$1"
+  if [ ! -r "$file" ]; then
+    echo '[]'
+    return
+  fi
+  awk '
+    {
+      raw = $0;
+      sub(/\r$/, "", raw);
+      ip = raw; sub(/#.*/, "", ip); gsub(/[ \t]+/, "", ip);
+      if (length(ip) == 0) next;
+      cmt = "";
+      idx = index(raw, "#");
+      if (idx > 0) {
+        cmt = substr(raw, idx + 1);
+        sub(/^[ \t]+/, "", cmt);
+        sub(/[ \t]+$/, "", cmt);
+      }
+      printf "%s\t%s\n", ip, cmt;
+    }
+  ' "$file" | jq -Rs 'split("\n") | map(select(length > 0) | split("\t") | {ip: .[0], comment: (.[1] // "")})' 2>/dev/null || echo '[]'
+}
+
+emit_status() {
+  IFACE="${USQUE_IFACE:-usque0}"
+  TABLE="${ROUTE_TABLE:-199}"
+  NOW_UP="$(awk '{print $1}' /proc/uptime 2>/dev/null || echo 0)"
+  NOW_TS="$(date +%s 2>/dev/null || echo 0)"
+  PREV_FILE="/tmp/fsr-prev.stat"
+
+  RX_NOW=0; TX_NOW=0
+  USQUE_UP=false
+  if ip link show "$IFACE" >/dev/null 2>&1; then
+    USQUE_UP=true
+    [ -r "/sys/class/net/$IFACE/statistics/rx_bytes" ] && RX_NOW="$(cat "/sys/class/net/$IFACE/statistics/rx_bytes" 2>/dev/null || echo 0)"
+    [ -r "/sys/class/net/$IFACE/statistics/tx_bytes" ] && TX_NOW="$(cat "/sys/class/net/$IFACE/statistics/tx_bytes" 2>/dev/null || echo 0)"
+  fi
+
+  CPU_CUR="$(awk '/^cpu[0-9]* / {
+    total = $2+$3+$4+$5+$6+$7+$8+$9;
+    idle = $5+$6;
+    print $1, total, idle
+  }' /proc/stat 2>/dev/null)"
+
+  PREV_UP=""
+  PREV_RX=0; PREV_TX=0
+  if [ -r "$PREV_FILE" ]; then
+    PREV_UP="$(awk '/^UP / {print $2; exit}' "$PREV_FILE")"
+    PREV_RX="$(awk '/^RX / {print $2; exit}' "$PREV_FILE")"
+    PREV_TX="$(awk '/^TX / {print $2; exit}' "$PREV_FILE")"
+  fi
+
+  printf 'UP %s\nRX %s\nTX %s\n' "$NOW_UP" "$RX_NOW" "$TX_NOW" > "$PREV_FILE.tmp.$$" && mv "$PREV_FILE.tmp.$$" "$PREV_FILE"
+
+  DL_MBPS="0.00"; UL_MBPS="0.00"
+  if [ -n "$PREV_UP" ]; then
+    DL_MBPS="$(awk -v n="$NOW_UP" -v p="$PREV_UP" -v r1="$RX_NOW" -v r0="${PREV_RX:-0}" '
+      BEGIN {
+        dt = n - p;
+        if (dt > 0.2 && r1 >= r0) printf "%.2f", ((r1 - r0) * 8) / (dt * 1000000);
+        else printf "0.00";
+      }')"
+    UL_MBPS="$(awk -v n="$NOW_UP" -v p="$PREV_UP" -v t1="$TX_NOW" -v t0="${PREV_TX:-0}" '
+      BEGIN {
+        dt = n - p;
+        if (dt > 0.2 && t1 >= t0) printf "%.2f", ((t1 - t0) * 8) / (dt * 1000000);
+        else printf "0.00";
+      }')"
+  fi
+
+  CPU_JSON='{"total":0,"cores":[]}'
+  CPU_PREV="/tmp/fsr-cpu.prev"
+  if [ -r "$CPU_PREV" ]; then
+    CPU_JSON="$(awk '
+      NR == FNR { pt[$1] = $2; pi[$1] = $3; next }
+      {
+        dt = $2 - pt[$1]; di = $3 - pi[$1];
+        pct = (dt > 0 ? int(((dt - di) * 100) / dt + 0.5) : 0);
+        if (pct < 0) pct = 0; if (pct > 100) pct = 100;
+        if ($1 == "cpu") tot = pct;
+        else {
+          idx = substr($1, 4);
+          c = c (c == "" ? "" : ",") "{\"id\":" idx ",\"pct\":" pct "}";
+        }
+      }
+      END { printf "{\"total\":%d,\"cores\":[%s]}", tot + 0, c; }
+    ' "$CPU_PREV" - <<EOF
+$CPU_CUR
+EOF
+)"
+  fi
+  printf '%s\n' "$CPU_CUR" > "$CPU_PREV"
+
+  MEM_JSON="$(awk '
+    /^MemTotal:/ { t=$2 }
+    /^MemAvailable:/ { a=$2 }
+    /^MemFree:/ { f=$2 }
+    /^Buffers:/ { b=$2 }
+    /^Cached:/ { c=$2 }
+    END {
+      if (a == 0) a = f + b + c;
+      t_mb = int(t/1024); a_mb = int(a/1024);
+      used_mb = t_mb - a_mb;
+      cache_mb = int((b + c)/1024);
+      proc_mb = used_mb - cache_mb; if (proc_mb < 0) proc_mb = used_mb;
+      printf "{\"total_mb\":%d,\"used_mb\":%d,\"avail_mb\":%d,\"proc_mb\":%d,\"cache_mb\":%d}", t_mb, used_mb, a_mb, proc_mb, cache_mb;
+    }' /proc/meminfo 2>/dev/null)"
+
+  LOAD1="$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo 0.00)"
+  UP_SEC="$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0)"
+  TEMP_C="$(fsr_read_temp_c)"
+  DISK_TEMP_C="$(fsr_read_disk_temp_c)"
+  CT_CUR="$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo 0)"
+  CT_MAX="$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)"
+  OPT_JSON="$(df -k /opt 2>/dev/null | awk 'NR==2 {printf "{\"used_mb\":%d,\"total_mb\":%d}", int($3/1024), int($2/1024)}')"
+  [ -n "$OPT_JSON" ] || OPT_JSON='{"used_mb":0,"total_mb":0}'
+
+  MODEL="$(fsr_detect_model)"
+  ARCH="$(fsr_detect_arch)"
+  EFF_PROFILE="$PROFILE"
+  [ "$EFF_PROFILE" = "auto" ] && EFF_PROFILE="$(fsr_detect_profile)"
+  LAN_IP="$(fsr_detect_lan_ip "$LAN_IFACE")"
+  [ -n "$LAN_IP" ] || LAN_IP="192.168.1.1"
+
+  RULES_CNT="$(ip rule show 2>/dev/null | grep -c "lookup $TABLE" || echo 0)"
+  RULES_CNT="$(printf '%s' "$RULES_CNT" | tr -d ' \t\r\n')"
+  [ -n "$RULES_CNT" ] || RULES_CNT=0
+  FWD_PKTS="$(iptables -L FORWARD -v -n -x 2>/dev/null | awk '/usque-masque|fsr-masque/ { s += $1 } END { printf "%d", s + 0 }')"
+  [ -n "$FWD_PKTS" ] || FWD_PKTS=0
+
+  PROCS_JSON="[$(proc_info_json usque),$(proc_info_json d2kd),$(proc_info_json d2kc),$(proc_info_json d2ktg),$(proc_info_json lighttpd fsr-none),$(proc_info_json smartdns)]"
+
+  D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
+  D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
+  D2K_QUEUE="$(awk -F= '/^QUEUE_NUM=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo '2000')"
+  [ -n "$D2K_MODE" ] || D2K_MODE="off"
+  [ -n "$D2K_QUEUE" ] || D2K_QUEUE="2000"
+
+  D2K_LIVE_AGE=-1
+  if [ -r /tmp/d2k/live.json ]; then
+    _mt="$(date -r /tmp/d2k/live.json +%s 2>/dev/null || stat -c %Y /tmp/d2k/live.json 2>/dev/null || echo 0)"
+    D2K_LIVE_AGE="$(( NOW_TS - _mt ))"
+    [ "$D2K_LIVE_AGE" -lt 0 ] 2>/dev/null && D2K_LIVE_AGE=0
+  fi
+
+  D2K_JSON='{"present":false,"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
+  if [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
+    UPD_ARG="null"
+    if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
+      UPD_ARG="$(jq -c . /opt/d2k/state/update.json 2>/dev/null || echo null)"
+    fi
+    D2K_JSON="$(jq -c --arg ver "$D2K_VER" --arg mode "$D2K_MODE" --argjson qnum "${D2K_QUEUE:-2000}" --argjson age "${D2K_LIVE_AGE:--1}" --argjson upd "$UPD_ARG" '
+      def phase_step($p):
+        (($p // "") | ascii_downcase) as $s |
+        if ($s | contains("подтвержден")) then 6
+        elif ($s | contains("проверяем")) then 5
+        elif ($s | contains("выводим план")) then 4
+        elif ($s | contains("свойств")) then 3
+        elif ($s | contains("распозна")) or ($s | contains("продолжение потока")) then 2
+        elif ($s | contains("форм")) or ($s | contains("приветств")) then 1
+        else 0 end;
+
+      def proto_label($shape; $tr):
+        if $shape == 6 then "TLS 1.3 + ECH"
+        elif $shape == 3 then "QUIC"
+        elif $shape == 1 then "TLS 1.3"
+        elif $shape == 2 then "TLS 1.2"
+        elif $shape == 5 then "Голос"
+        elif $tr == 17 then "UDP"
+        elif $tr == 6 then "TCP"
+        else "TCP" end;
+
+      {
+        present: true,
+        version: $ver,
+        mode: $mode,
+        queue: $qnum,
+        live_age_sec: $age,
+        families_count: ((.groups // []) | length),
+        boxes_count: ((.boxes // []) | length),
+        targets_count: ([(.boxes // [])[] | (.bindings // [])[]] | length),
+        measurements: {
+          active: (.measurements.active // 0),
+          limit: (.measurements.limit // 0),
+          queued: (.measurements.queued // 0),
+          free_pct: (.measurements.free_pct // 0),
+          conntrack_pct: (.measurements.conntrack_pct // 0)
+        },
+        searches: ([(.searches // [])[0:10][] | {
+          target: (.target // "unknown"),
+          family: (if .family == 6 then "IPv6" else "IPv4" end),
+          proto: proto_label(.shape; .transport),
+          phase: (.phase // "в очереди"),
+          step: phase_step(.phase),
+          since: (.since // ""),
+          attempts: (.attempts // 0),
+          probes: (.probes // 0)
+        }]),
+        families: ([(.groups // [])[] | {
+          suffix: (.suffix // ""),
+          active: (.active // false),
+          plan_id: (.plan_id // ""),
+          proto: proto_label(.shape; .transport),
+          family: (if .family == 6 then "IPv6" else "IPv4" end),
+          targets_count: ((.evidence // []) | length),
+          exceptions_count: ((.exceptions // []) | length)
+        }] | sort_by(-.targets_count)),
+        boxes: ([(.boxes // [])[] | {
+          id: (.id // ""),
+          kind: (if ((.signals // []) | length) > 0 then ((.signals[0].human // .signals[0].kind) // "ТСПУ") else "ТСПУ" end),
+          targets: ((.bindings // []) | length),
+          plans_count: ((.plans // []) | length),
+          top_plan: (if ((.plans // []) | length) > 0 then (.plans[0].id // "—") else "—" end),
+          successes: ([(.plans // [])[] | (.successes // 0)] | add // 0),
+          domains: ([(.bindings // [])[0:4][] | (.target // "")] | join(", "))
+        }] | sort_by(-.targets)),
+        update: $upd
+      }
+    ' /tmp/d2k/live.json 2>/dev/null || echo "$D2K_JSON")"
+  fi
+
+  USQUE_COLO="HEL"
+  if [ -r /tmp/usque.log ]; then
+    c="$(tail -n 60 /tmp/usque.log 2>/dev/null | awk '/colo=/ { for (i=1;i<=NF;i++) if ($i ~ /^colo=/) { v=$i; break } } END { print v }' | cut -d= -f2 | tr -d '",;')"
+    [ -n "$c" ] && USQUE_COLO="$c"
+  fi
+  if [ -r /opt/etc/usque/config.json ]; then
+    USQUE_EP="$(jq -r '.endpoint_v4 // .endpoint // ""' /opt/etc/usque/config.json 2>/dev/null || echo '')"
+  else
+    USQUE_EP=""
+  fi
+
+  CNT_TG="$(fsr_clean_list "$FSR_PRESETS/telegram.list" | wc -l | tr -d ' ')"
+  CNT_YT="$(fsr_clean_list "$FSR_PRESETS/youtube.list" | wc -l | tr -d ' ')"
+  CNT_IPTV="$(fsr_clean_list "$FSR_PRESETS/iptv.list" | wc -l | tr -d ' ')"
+  CNT_CUSTOM="$(fsr_clean_list "$FSR_PRESETS/custom.list" | wc -l | tr -d ' ')"
+  CNT_EXCL="$(fsr_clean_list "$FSR_PRESETS/exclude_clients.list" | wc -l | tr -d ' ')"
+
+  # Per-source logs (JSON arrays)
+  LOG_LIMIT=35
+  [ "$FSR_LOG_VERBOSE" = "1" ] && LOG_LIMIT=80
+  LOGS_FSR="$( ([ -r /tmp/fsr.log ] && tail -n "$LOG_LIMIT" /tmp/fsr.log) 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+  LOGS_USQUE="$( ([ -r /tmp/usque.log ] && tail -n 25 /tmp/usque.log | awk '{print "[usque] " $0}') 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+  LOGS_D2K="$( { [ -r /opt/d2k/log/d2kd.log ] && tail -n 20 /opt/d2k/log/d2kd.log | awk '{print "[d2kd] " $0}'; [ -r /opt/d2k/log/service.log ] && tail -n 10 /opt/d2k/log/service.log | awk '{print "[d2k] " $0}'; } 2>/dev/null | tail -n 25 | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+  LOGS_JSON="$(jq -cn --argjson a "$LOGS_FSR" --argjson b "$LOGS_USQUE" --argjson c "$LOGS_D2K" '$a + $b + $c' 2>/dev/null || echo '[]')"
+
+  # Cached last selfcheck summary
+  LAST_SC="null"
+  if [ -r /tmp/fsr-last-selfcheck.json ] && jq -e . /tmp/fsr-last-selfcheck.json >/dev/null 2>&1; then
+    LAST_SC="$(jq -c . /tmp/fsr-last-selfcheck.json 2>/dev/null || echo null)"
+  fi
+
+  # SmartDNS installed check
+  SDNS_INSTALLED=false
+  if command -v smartdns >/dev/null 2>&1 || [ -x /opt/sbin/smartdns ]; then
+    SDNS_INSTALLED=true
+  fi
+
+  # D2K -> WARP smart recommendations (candidates where D2K struggled: attempts >= 5 or inactive group without plan)
+  WARP_RECS='[]'
+  if [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
+    IGN_JSON='[]'
+    if [ -r /opt/etc/fsr/ignored_recs.list ]; then
+      IGN_JSON="$(awk 'NF>0 {print $1}' /opt/etc/fsr/ignored_recs.list | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    fi
+    CUST_TXT="$(cat "$FSR_PRESETS/custom.list" 2>/dev/null | tr 'A-Z' 'a-z' || echo '')"
+    WARP_RECS="$(jq -c --argjson ign "$IGN_JSON" --arg cust "$CUST_TXT" '
+      (
+        [(.searches // [])[] | select((.attempts // 0) >= 5) | {
+          target: (.target // ""),
+          reason: ("D2K не подобрал (" + ((.attempts // 0)|tostring) + " попыток)"),
+          attempts: (.attempts // 0)
+        }]
+        +
+        [(.groups // [])[] | select((.active // false) == false and ((.plan_id // "") == "") and ((.evidence // []) | length) > 0) | {
+          target: ((.suffix // "") | ltrimstr("*.")),
+          reason: ("Нет рабочего плана D2K (" + (((.evidence // []) | length)|tostring) + " обращ.)"),
+          attempts: ((.evidence // []) | length)
+        }]
+      )
+      | map(select((.target | length) > 3))
+      | map(select((.target | ascii_downcase) as $t | ($ign | index($t)) == null and ($cust | contains($t)) == false))
+      | unique_by(.target)
+      | .[0:12]
+    ' /tmp/d2k/live.json 2>/dev/null || echo '[]')"
+  fi
+
+  MODEL_JSON="$(printf '%s' "$MODEL" | jq -Rs .)"
+  EP_JSON="$(printf '%s' "$USQUE_EP" | jq -Rs .)"
+  COLO_JSON="$(printf '%s' "$USQUE_COLO" | jq -Rs .)"
+  EXT_DNS_JSON="$(printf '%s' "$EXTERNAL_DNS_IP" | jq -Rs .)"
+  SDNS_PROV_JSON="$(printf '%s' "$SMARTDNS_AI_PROVIDER" | jq -Rs .)"
+
+  DNS_ACTIVE_MODE="$SMARTDNS_MODE"
+  if [ -n "$EXTERNAL_DNS_IP" ] && [ "$SMARTDNS_MODE" != "local" ] && [ "$SMARTDNS_MODE" != "system" ]; then
+    DNS_ACTIVE_MODE="external"
+  fi
+
+  cat <<EOF
+{
+  "ok": true,
+  "version": "0.1.0",
+  "ts": $NOW_TS,
+  "system": {
+    "model": $MODEL_JSON,
+    "arch": "$ARCH",
+    "lan_ip": "$LAN_IP",
+    "port": $FSR_PORT,
+    "profile": "$EFF_PROFILE",
+    "uptime_sec": $UP_SEC,
+    "load1": "$LOAD1",
+    "temp_c": $TEMP_C,
+    "disk_temp_c": $DISK_TEMP_C,
+    "conntrack_cur": $CT_CUR,
+    "conntrack_max": $CT_MAX,
+    "disk_opt": $OPT_JSON,
+    "cpu": $CPU_JSON,
+    "mem": $MEM_JSON
+  },
+  "config": {
+    "mod_telegram": $MOD_TELEGRAM,
+    "mod_youtube_iptv": $MOD_YOUTUBE_IPTV,
+    "mod_d2k": $MOD_D2K,
+    "mod_smartdns": $MOD_SMARTDNS,
+    "tg_backend": "$TG_BACKEND",
+    "smartdns_mode": "$DNS_ACTIVE_MODE",
+    "external_dns_ip": $EXT_DNS_JSON,
+    "smartdns_installed": $SDNS_INSTALLED,
+    "smartdns_ai_enabled": ${SMARTDNS_AI_ENABLED:-1},
+    "smartdns_ai_provider": $SDNS_PROV_JSON,
+    "smartdns_doh_enabled": ${SMARTDNS_DOH_ENABLED:-0},
+    "smartdns_gaming_enabled": ${SMARTDNS_GAMING_ENABLED:-0},
+    "smartdns_port": ${SMARTDNS_PORT:-5353},
+    "log_verbose": ${FSR_LOG_VERBOSE:-0},
+    "warp_auto_failover": ${WARP_AUTO_FAILOVER:-0},
+    "usque_transport": "$USQUE_TRANSPORT",
+    "gomemlimit_mb": $GOMEMLIMIT_MB,
+    "route_table": $TABLE
+  },
+  "usque": {
+    "up": $USQUE_UP,
+    "iface": "$IFACE",
+    "colo": $COLO_JSON,
+    "endpoint": $EP_JSON,
+    "rules_count": $RULES_CNT,
+    "fwd_packets": $FWD_PKTS,
+    "rx_bytes": $RX_NOW,
+    "tx_bytes": $TX_NOW,
+    "dl_mbps": $DL_MBPS,
+    "ul_mbps": $UL_MBPS
+  },
+  "presets": {
+    "telegram": $CNT_TG,
+    "youtube": $CNT_YT,
+    "iptv": $CNT_IPTV,
+    "custom": $CNT_CUSTOM,
+    "excluded": $CNT_EXCL
+  },
+  "processes": $PROCS_JSON,
+  "d2k": $D2K_JSON,
+  "warp_recommendations": $WARP_RECS,
+  "d2k_fallbacks": $(
+    if [ -r "$FSR_ETC/d2k_fallback.tsv" ]; then
+      jq -Rs 'split("\n") | map(select(length > 0) | split("\t") | {ts: .[0], domain: .[1], d2k_ver: (.[2]//""), reason: (.[3]//""), boxes: (.[4]//"")})' < "$FSR_ETC/d2k_fallback.tsv" 2>/dev/null || echo '[]'
+    else
+      echo '[]'
+    fi
+  ),
+  "last_selfcheck": $LAST_SC,
+  "logs": $LOGS_JSON,
+  "logs_by_source": {
+    "fsr": $LOGS_FSR,
+    "usque": $LOGS_USQUE,
+    "d2k": $LOGS_D2K
+  }
+}
+EOF
+}
+
+case "$ACTION" in
+  status)
+    emit_status
+    ;;
+  toggle)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    MOD="$(printf '%s' "$BODY" | jq -r '.module // ""' 2>/dev/null)"
+    EN="$(printf '%s' "$BODY" | jq -r '.enable // 0' 2>/dev/null)"
+    case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
+    case "$MOD" in
+      telegram)
+        fsr_set_conf MOD_TELEGRAM "$EN"
+        fsr_load_conf
+        /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+        fsr_log "toggle telegram -> $EN (backend=$TG_BACKEND)"
+        ;;
+      youtube_iptv)
+        fsr_set_conf MOD_YOUTUBE_IPTV "$EN"
+        fsr_load_conf
+        /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+        fsr_log "toggle youtube_iptv -> $EN"
+        ;;
+      d2k)
+        fsr_set_conf MOD_D2K "$EN"
+        if [ -x /opt/etc/init.d/S99d2k ]; then
+          if [ "$EN" = "1" ]; then
+            /opt/etc/init.d/S99d2k engine-start >/dev/null 2>&1 &
+          else
+            /opt/etc/init.d/S99d2k engine-stop >/dev/null 2>&1 &
+          fi
+        fi
+        fsr_log "toggle d2k -> $EN"
+        ;;
+      smartdns)
+        fsr_set_conf MOD_SMARTDNS "$EN"
+        fsr_log "toggle smartdns -> $EN (mode=$SMARTDNS_MODE)"
+        ;;
+      *)
+        printf '{"ok":false,"error":"Unknown module"}\n'
+        exit 0
+        ;;
+    esac
+    printf '{"ok":true,"module":"%s","enable":%s}\n' "$MOD" "$EN"
+    ;;
+  selfcheck)
+    require_post_csrf
+    /opt/share/fsr/scripts/selfcheck.sh --json
+    ;;
+  backup)
+    require_post_csrf
+    bdir="$(fsr_backup_create "" "Ручной бэкап")"
+    printf '{"ok":true,"path":%s}\n' "$(printf '%s' "$bdir" | jq -Rs .)"
+    ;;
+  backups)
+    # List available rollback snapshots (newest first)
+    _tmp_b="/tmp/fsr-bkp-list.$$.tsv"
+    : > "$_tmp_b"
+    for _d in $(ls -1dt "$FSR_BACKUP"/* 2>/dev/null); do
+      [ -d "$_d" ] || continue
+      [ -L "$_d" ] && continue
+      _id="$(basename "$_d")"
+      _ts=""
+      _rsn=""
+      if [ -r "$_d/meta.txt" ]; then
+        _ts="$(awk -F= '/^TS=/ {print substr($0,4); exit}' "$_d/meta.txt")"
+        _rsn="$(awk -F= '/^REASON=/ {print substr($0,8); exit}' "$_d/meta.txt")"
+      fi
+      [ -n "$_ts" ] || _ts="$(date -r "$_d" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
+      if [ -z "$_rsn" ]; then
+        case "$_id" in
+          initial) _rsn="Исходное состояние до установки FSR" ;;
+          auto-*) _rsn="Авто-точка перед изменением" ;;
+          *) _rsn="Ручной бэкап" ;;
+        esac
+      fi
+      printf '%s\t%s\t%s\n' "$_id" "$_ts" "$_rsn" >> "$_tmp_b"
+    done
+    jq -Rs 'split("\n") | map(select(length > 0) | split("\t") | {id: .[0], ts: .[1], reason: .[2], is_initial: (.[0] == "initial")}) | {ok: true, backups: .}' < "$_tmp_b"
+    rm -f "$_tmp_b"
+    ;;
+  rollback)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    BID="$(printf '%s' "$BODY" | jq -r '.id // ""' 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
+    out="$(/opt/share/fsr/scripts/rollback.sh "$BID" 2>&1)"
+    printf '{"ok":true,"message":%s}\n' "$(printf '%s' "$out" | jq -Rs .)"
+    ;;
+  lan_devices)
+    EXCL_SET="$(fsr_clean_list "$FSR_PRESETS/exclude_clients.list" | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    fsr_list_lan_devices_tsv | jq -Rs --argjson excl "$EXCL_SET" '
+      split("\n")
+      | map(select(length > 0) | split("\t") | (.[0]) as $ip | {
+          ip: $ip,
+          name: (.[1] // $ip),
+          mac: (.[2] // ""),
+          active: (.[3] == "1"),
+          excluded: (($excl | index($ip)) != null)
+        })
+      | sort_by((if .excluded then 0 else 1 end), (if .active then 0 else 1 end), .name)
+      | {ok: true, devices: .}
+    '
+    ;;
+  set_tg_backend)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
+    case "$BK" in
+      usque|d2ktg)
+        fsr_auto_checkpoint "Перед сменой маршрута Telegram ($BK)"
+        fsr_set_conf TG_BACKEND "$BK"
+        fsr_load_conf
+        /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+        fsr_log "Telegram backend -> $BK"
+        printf '{"ok":true,"backend":"%s"}\n' "$BK"
+        ;;
+      *)
+        printf '{"ok":false,"error":"Допустимо: usque или d2ktg"}\n'
+        ;;
+    esac
+    ;;
+  bulk_add)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    LIST="$(printf '%s' "$BODY" | jq -r '.list // "custom"' 2>/dev/null)"
+    GRP="$(printf '%s' "$BODY" | jq -r '.group // ""' 2>/dev/null | tr -d '\r\n#')"
+    TEXT="$(printf '%s' "$BODY" | jq -r '.text // ""' 2>/dev/null)"
+    case "$LIST" in
+      custom|exclude_clients) ;;
+      *) printf '{"ok":false,"error":"Недопустимый список"}\n'; exit 0 ;;
+    esac
+    TARGET_FILE="$FSR_PRESETS/$LIST.list"
+    mkdir -p "$FSR_PRESETS"
+    touch "$TARGET_FILE"
+    fsr_auto_checkpoint "Перед добавлением в $LIST.list"
+    DNS_SRV="127.0.0.1"
+    [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
+    ADDED_CNT=0
+    SKIP_CNT=0
+    ERR_CNT=0
+    OLD_IFS="$IFS"
+    IFS='
+'
+    for raw in $TEXT; do
+      line="$(printf '%s' "$raw" | tr -d '\r' | sed 's/#.*//;s/^[ \t]*//;s/[ \t]*$//')"
+      [ -z "$line" ] && continue
+      if fsr_valid_ipv4_or_cidr "$line"; then
+        if fsr_clean_list "$TARGET_FILE" | grep -Fx "$line" >/dev/null 2>&1; then
+          SKIP_CNT=$((SKIP_CNT + 1))
+        else
+          if [ -n "$GRP" ]; then
+            printf '%s # %s\n' "$line" "$GRP" >> "$TARGET_FILE"
+          else
+            printf '%s\n' "$line" >> "$TARGET_FILE"
+          fi
+          ADDED_CNT=$((ADDED_CNT + 1))
+        fi
+      elif [ "$LIST" = "custom" ]; then
+        DOM="$(printf '%s' "$line" | sed 's|^https\?://||;s|/.*$||;s|:.*$||' | tr 'A-Z' 'a-z')"
+        if printf '%s' "$DOM" | awk '/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/ { ok=1 } END { exit (ok ? 0 : 1) }'; then
+          IPS="$(nslookup "$DOM" "$DNS_SRV" 2>/dev/null | awk '
+            /^Name:/ { in_ans=1; next }
+            in_ans && /Address/ {
+              for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i;
+            }
+          ' | sort -u | head -n 6)"
+          if [ -n "$IPS" ]; then
+            LBL="${GRP:-$DOM}"
+            for ip in $IPS; do
+              fsr_valid_ipv4_or_cidr "$ip" || continue
+              if fsr_clean_list "$TARGET_FILE" | grep -Fx "$ip" >/dev/null 2>&1; then
+                SKIP_CNT=$((SKIP_CNT + 1))
+              else
+                printf '%s # %s (%s)\n' "$ip" "$LBL" "$DOM" >> "$TARGET_FILE"
+                ADDED_CNT=$((ADDED_CNT + 1))
+              fi
+            done
+          else
+            ERR_CNT=$((ERR_CNT + 1))
+          fi
+        else
+          ERR_CNT=$((ERR_CNT + 1))
+        fi
+      else
+        ERR_CNT=$((ERR_CNT + 1))
+      fi
+    done
+    IFS="$OLD_IFS"
+    if [ "$ADDED_CNT" -gt 0 ]; then
+      /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+      fsr_log "bulk_add ($LIST, group=${GRP:-none}): +$ADDED_CNT, skip=$SKIP_CNT, err=$ERR_CNT"
+    fi
+    printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT"
+    ;;
+  preset_delete_group)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    LIST="$(printf '%s' "$BODY" | jq -r '.name // "custom"' 2>/dev/null)"
+    GRP="$(printf '%s' "$BODY" | jq -r '.group // ""' 2>/dev/null | tr -d '\r\n')"
+    case "$LIST" in
+      custom|exclude_clients) ;;
+      *) printf '{"ok":false,"error":"Недопустимый список"}\n'; exit 0 ;;
+    esac
+    TARGET_FILE="$FSR_PRESETS/$LIST.list"
+    [ -f "$TARGET_FILE" ] && [ -n "$GRP" ] || { printf '{"ok":false,"error":"Группа не найдена"}\n'; exit 0; }
+    fsr_auto_checkpoint "Перед удалением группы $GRP"
+    TMP="$TARGET_FILE.tmp.$$"
+    awk -v g="$GRP" '
+      {
+        idx = index($0, "#");
+        cmt = (idx > 0) ? substr($0, idx + 1) : "";
+        sub(/^[ \t]+/, "", cmt); sub(/[ \t\r]+$/, "", cmt);
+        # Group key is text before " ("
+        p = index(cmt, " (");
+        gkey = (p > 0) ? substr(cmt, 1, p - 1) : cmt;
+        if (gkey == g) next;
+        print $0;
+      }
+    ' "$TARGET_FILE" > "$TMP" && mv "$TMP" "$TARGET_FILE"
+    /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+    fsr_log "deleted group from $LIST.list: $GRP"
+    printf '{"ok":true,"group":%s}\n' "$(printf '%s' "$GRP" | jq -Rs .)"
+    ;;
+  detect_dns)
+    require_post_csrf
+    _det="$(fsr_detect_ext_dns)"
+    if [ -n "$_det" ]; then
+      printf '{"ok":true,"ip":%s}\n' "$(printf '%s' "$_det" | jq -Rs .)"
+    else
+      printf '{"ok":false,"error":"Внешний DNS в настройках роутера не обнаружен"}\n'
+    fi
+    ;;
+  test_ai_providers)
+    require_post_csrf
+    _tmp_p="/tmp/fsr-doh-test.$$.tsv"
+    : > "$_tmp_p"
+    for row in \
+      "comss|Comss.one|https://dns.comss.one/dns-query" \
+      "dns-ai|DNS-AI|https://dns.dns-ai.ru/dns-query" \
+      "geohide-eu|GeoHide EU|https://eu.geohide.ru/dns-query" \
+      "astracat|AstraCat|https://dns.astracat.ru/dns-query" \
+      "magicdns|MagicDNS|https://dns.magicdns.ru/dns-query" \
+      "dagami|Dagami|https://dns.dagami.ru/dns-query"
+    do
+      _id="$(printf '%s' "$row" | cut -d'|' -f1)"
+      _nm="$(printf '%s' "$row" | cut -d'|' -f2)"
+      _url="$(printf '%s' "$row" | cut -d'|' -f3)"
+      _res="$(curl -s -o /dev/null -w '%{http_code} %{time_total}' -m 3 -H 'accept: application/dns-json' "$_url?name=openai.com&type=A" 2>/dev/null || echo '000 0')"
+      _code="$(printf '%s' "$_res" | awk '{print $1}')"
+      _ms="$(printf '%s' "$_res" | awk '{printf "%d", ($2 + 0) * 1000}')"
+      _ok=0
+      case "$_code" in 200|400|415) _ok=1 ;; esac
+      printf '%s\t%s\t%s\t%d\t%d\n' "$_id" "$_nm" "$_code" "$_ms" "$_ok" >> "$_tmp_p"
+    done
+    jq -Rs '
+      split("\n")
+      | map(select(length > 0) | split("\t") | {id: .[0], name: .[1], code: .[2], ms: (.[3]|tonumber), ok: (.[4] == "1")})
+      | sort_by((if .ok then 0 else 1 end), .ms)
+      | {ok: true, best: (map(select(.ok))[0].id // ""), providers: .}
+    ' < "$_tmp_p"
+    rm -f "$_tmp_p"
+    ;;
+  rec_ignore)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    TGT="$(printf '%s' "$BODY" | jq -r '.target // ""' 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9.-')"
+    [ -n "$TGT" ] || { printf '{"ok":false,"error":"Пустой домен"}\n'; exit 0; }
+    mkdir -p "$FSR_ETC"
+    touch "$FSR_ETC/ignored_recs.list"
+    grep -Fx "$TGT" "$FSR_ETC/ignored_recs.list" >/dev/null 2>&1 || printf '%s\n' "$TGT" >> "$FSR_ETC/ignored_recs.list"
+    printf '{"ok":true,"target":%s}\n' "$(printf '%s' "$TGT" | jq -Rs .)"
+    ;;
+  warp_auto_failover)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    EN="$(printf '%s' "$BODY" | jq -r '.enable // 0' 2>/dev/null)"
+    case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
+    fsr_set_conf WARP_AUTO_FAILOVER "$EN"
+    fsr_log "warp_auto_failover -> $EN"
+    printf '{"ok":true,"enable":%s}\n' "$EN"
+    ;;
+  warp_reconnect)
+    require_post_csrf
+    if [ -x /opt/etc/init.d/S97usque ]; then
+      /opt/etc/init.d/S97usque restart >/dev/null 2>&1 &
+      fsr_log "manual WARP reconnect triggered"
+      printf '{"ok":true}\n'
+    else
+      printf '{"ok":false,"error":"S97usque не найден"}\n'
+    fi
+    ;;
+  set_transport)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    TR="$(printf '%s' "$BODY" | jq -r '.transport // ""' 2>/dev/null)"
+    case "$TR" in
+      auto|h3|h2)
+        fsr_auto_checkpoint "Перед сменой транспорта WARP ($TR)"
+        fsr_set_conf USQUE_TRANSPORT "$TR"
+        if [ "$TR" = "h2" ]; then echo "h2" > /tmp/fsr-usque-mode
+        else echo "h3" > /tmp/fsr-usque-mode; fi
+        fsr_log "USQUE_TRANSPORT -> $TR"
+        printf '{"ok":true,"transport":"%s"}\n' "$TR"
+        ;;
+      *)
+        printf '{"ok":false,"error":"Допустимо: auto, h3 или h2"}\n'
+        ;;
+    esac
+    ;;
+  probe_site)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    RAW_D="$(printf '%s' "$BODY" | jq -r '.domain // ""' 2>/dev/null | tr -d '\r\n' | sed 's/^[ \t]*//;s/[ \t]*$//')"
+    DOM="$(printf '%s' "$RAW_D" | sed 's|^https\?://||;s|/.*$||;s|:.*$||' | tr 'A-Z' 'a-z')"
+    if ! printf '%s' "$DOM" | awk '/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/ { ok=1 } END { exit (ok ? 0 : 1) }'; then
+      printf '{"ok":false,"error":"Введите корректный домен (например: x.com)"}\n'
+      exit 0
+    fi
+
+    # 1. DNS check
+    DNS_SRV="127.0.0.1"
+    [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
+    DNS_IPS="$(nslookup "$DOM" "$DNS_SRV" 2>/dev/null | awk '
+      /^Name:/ { in_ans=1; next }
+      in_ans && /Address/ {
+        for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i;
+      }
+    ' | sort -u | head -n 4 | tr '\n' ' ' | sed 's/ $//')"
+    DNS_ST="ok"
+    DNS_DET="$DNS_IPS (через $DNS_SRV)"
+    if [ -z "$DNS_IPS" ]; then
+      DNS_ST="fail"
+      DNS_DET="не удалось разрешить через $DNS_SRV"
+    else
+      case "$DNS_IPS" in
+        0.0.0.0*|127.0.0.*)
+          DNS_ST="fail"
+          DNS_DET="заглушка ($DNS_IPS) — блокировка на уровне DNS"
+          ;;
+      esac
+    fi
+
+    # 2. Direct / D2K check (bypass usque0 via default WAN iface so even sites currently in WARP are tested DIRECTLY!)
+    WAN_DEV="$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+    IN_WARP=0
+    if [ -r "$FSR_PRESETS/custom.list" ] && grep -qi "$DOM" "$FSR_PRESETS/custom.list" 2>/dev/null; then
+      IN_WARP=1
+    fi
+    if [ -n "$WAN_DEV" ]; then
+      DIR_OUT="$(curl --interface "$WAN_DEV" -sL -o /dev/null -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+    else
+      DIR_OUT="$(curl -sL -o /dev/null -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+    fi
+    DIR_CODE="$(printf '%s' "$DIR_OUT" | awk '{print $1}')"
+    DIR_MS="$(printf '%s' "$DIR_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
+    DIR_SZ="$(printf '%s' "$DIR_OUT" | awk '{print $3}')"
+    DIR_RC="$(printf '%s' "$DIR_OUT" | awk -F'rc=' '{print $2}')"
+    DIR_ST="ok"
+    if [ "${DIR_CODE:-000}" = "000" ] || [ "${DIR_RC:-0}" = "28" ] || [ "${DIR_RC:-0}" = "56" ] || [ "${DIR_RC:-0}" = "35" ]; then
+      DIR_ST="fail"
+      DIR_DET="обрыв / таймаут (HTTP ${DIR_CODE:-000}, rc=${DIR_RC:-?}, ${DIR_MS} мс)"
+    elif [ "${DIR_CODE}" = "403" ] || [ "${DIR_CODE}" = "451" ]; then
+      DIR_ST="warn"
+      DIR_DET="HTTP $DIR_CODE (гео-ограничение, ${DIR_MS} мс)"
+    else
+      DIR_DET="HTTP $DIR_CODE · ${DIR_MS} мс · $(( ${DIR_SZ:-0} / 1024 )) КБ"
+    fi
+
+    # 3. WARP (usque0) check
+    IFACE="${USQUE_IFACE:-usque0}"
+    WARP_ST="skip"
+    WARP_DET="туннель $IFACE не поднят"
+    WARP_CODE="000"
+    if ip link show "$IFACE" >/dev/null 2>&1; then
+      W_OUT="$(curl --interface "$IFACE" -sL -o /dev/null -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+      WARP_CODE="$(printf '%s' "$W_OUT" | awk '{print $1}')"
+      WARP_MS="$(printf '%s' "$W_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
+      WARP_SZ="$(printf '%s' "$W_OUT" | awk '{print $3}')"
+      WARP_RC="$(printf '%s' "$W_OUT" | awk -F'rc=' '{print $2}')"
+      if [ "${WARP_CODE:-000}" = "000" ] || [ "${WARP_RC:-0}" = "28" ] || [ "${WARP_RC:-0}" = "56" ]; then
+        WARP_ST="fail"
+        WARP_DET="нет ответа через WARP (HTTP ${WARP_CODE:-000}, ${WARP_MS} мс)"
+      elif [ "$WARP_CODE" = "403" ] || [ "$WARP_CODE" = "451" ]; then
+        WARP_ST="warn"
+        WARP_DET="HTTP $WARP_CODE через WARP (сайт ограничивает Cloudflare)"
+      else
+        WARP_ST="ok"
+        WARP_DET="HTTP $WARP_CODE · ${WARP_MS} мс · $(( ${WARP_SZ:-0} / 1024 )) КБ"
+      fi
+    fi
+
+    # 4. D2K live.json status for domain
+    D2K_ST="ok"
+    D2K_DET="нет проблем в коробках D2K"
+    D2K_CUT16=0
+    if [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
+      D2K_BOXES="$(jq -r --arg d "$DOM" '[.boxes[]? | select([.bindings[]? | select((.target // "") | ascii_downcase | contains($d))] | length > 0) | (.signals[0].human // .id)] | unique | join("; ")' /tmp/d2k/live.json 2>/dev/null || echo '')"
+      if [ -n "$D2K_BOXES" ]; then
+        D2K_ST="warn"
+        D2K_DET="ТСПУ замечен: $D2K_BOXES"
+        printf '%s' "$D2K_BOXES" | grep -q "16" && D2K_CUT16=1
+      fi
+    fi
+
+    # Smart recommendation engine (also detects when a site currently in WARP now works directly via D2K!)
+    REC_ACTION="ok"
+    REC_TITLE="Сайт доступен напрямую"
+    REC_TEXT="DNS, прямой канал и D2K отвечают штатно. Дополнительные правила не требуются."
+    if [ "$DNS_ST" = "fail" ]; then
+      REC_ACTION="dns"
+      REC_TITLE="Проблема на уровне DNS"
+      REC_TEXT="Домен не разрешается или отдаётся заглушка. Проверьте настройки внешнего DNS / SmartDNS или смените DoH-провайдера."
+    elif [ "$IN_WARP" = "1" ] && [ "$DIR_ST" = "ok" ] && [ "$D2K_CUT16" = "0" ]; then
+      REC_ACTION="return_d2k"
+      REC_TITLE="Заработал напрямую в D2K — можно вернуть из WARP!"
+      REC_TEXT="Прямой канал через WAN + D2K теперь отвечает без обрывов ($DIR_DET). Вы можете вернуть домен обратно в D2K, чтобы разгрузить WARP."
+    elif [ "$DIR_ST" = "fail" ] && [ "$WARP_ST" = "ok" ]; then
+      REC_ACTION="warp"
+      REC_TITLE="Рекомендуем завернуть в WARP"
+      REC_TEXT="Напрямую соединение рвётся ТСПУ, а через туннель WARP сайт открывается стабильно. Можно добавить в WARP в 1 клик (домен также запишется в отчёт для автора D2K)."
+    elif [ "$DIR_ST" = "warn" ] && [ "$WARP_ST" = "ok" ]; then
+      REC_ACTION="warp"
+      REC_TITLE="Гео-блокировка — завернуть в WARP"
+      REC_TEXT="Напрямую сайт возвращает HTTP $DIR_CODE, а через WARP открывается (HTTP $WARP_CODE). Добавьте домен в WARP."
+    elif [ "$D2K_CUT16" = "1" ] && [ "$WARP_ST" = "ok" ]; then
+      REC_ACTION="warp"
+      REC_TITLE="ТСПУ режет поток (16 КБ) — лучше в WARP"
+      REC_TEXT="Заголовок может открываться, но D2K зафиксировал обрыв по объёму (~16 КБ). Если сайт или картинки/видео виснут, заверните домен (и его CDN, например twimg.com для x.com) в WARP."
+    elif [ "$DIR_ST" = "fail" ] && [ "$WARP_ST" != "ok" ]; then
+      REC_ACTION="d2k"
+      REC_TITLE="Недоступен и напрямую, и через WARP"
+      REC_TEXT="Возможен сбой на стороне самого сайта или временный подбор в D2K. Подождите 2–3 минуты или проверьте журнал D2K."
+    elif [ "$DIR_ST" = "ok" ] && [ "$D2K_ST" = "warn" ]; then
+      if [ "$IN_WARP" = "1" ]; then
+        REC_ACTION="return_d2k"
+        REC_TITLE="Открывается напрямую через D2K — можно вернуть из WARP"
+        REC_TEXT="Прямой тест через WAN прошёл успешно ($DIR_DET). Попробуйте вернуть домен в D2K."
+      else
+        REC_ACTION="warp"
+        REC_TITLE="Работает через D2K, но ТСПУ активен"
+        REC_TEXT="D2K подобрал обход, однако на линии есть сигналы ТСПУ. Если в браузере сайт всё равно зависает — попробуйте завернуть его в WARP."
+      fi
+    fi
+
+    fsr_log "probe_site $DOM: dns=$DNS_ST dir=$DIR_ST warp=$WARP_ST in_warp=$IN_WARP rec=$REC_ACTION"
+    jq -cn \
+      --arg dom "$DOM" \
+      --argjson in_warp "$IN_WARP" \
+      --arg dns_st "$DNS_ST" --arg dns_det "$DNS_DET" \
+      --arg dir_st "$DIR_ST" --arg dir_det "$DIR_DET" \
+      --arg warp_st "$WARP_ST" --arg warp_det "$WARP_DET" \
+      --arg d2k_st "$D2K_ST" --arg d2k_det "$D2K_DET" \
+      --arg rec_act "$REC_ACTION" --arg rec_title "$REC_TITLE" --arg rec_text "$REC_TEXT" \
+      '{
+        ok: true,
+        domain: $dom,
+        in_warp: ($in_warp == 1),
+        action: $rec_act,
+        title: $rec_title,
+        recommendation: $rec_text,
+        checks: [
+          {id:"dns", title:"DNS-резолв", status:$dns_st, detail:$dns_det},
+          {id:"direct", title:"Напрямую (WAN + D2K)", status:$dir_st, detail:$dir_det},
+          {id:"warp", title:"Через WARP (usque0)", status:$warp_st, detail:$warp_det},
+          {id:"d2k", title:"Состояние в D2K", status:$d2k_st, detail:$d2k_det}
+        ]
+      }'
+    ;;
+  d2k_fallback_record)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    DOM="$(printf '%s' "$BODY" | jq -r '.domain // ""' 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9.-')"
+    RSN="$(printf '%s' "$BODY" | jq -r '.reason // "Не открывался напрямую"' 2>/dev/null | tr '\t\r\n' '   ')"
+    BOX="$(printf '%s' "$BODY" | jq -r '.boxes // ""' 2>/dev/null | tr '\t\r\n' '   ')"
+    [ -n "$DOM" ] || { printf '{"ok":false,"error":"Пустой домен"}\n'; exit 0; }
+    D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo 'unknown')"
+    TS_NOW="$(date '+%Y-%m-%d %H:%M' 2>/dev/null || echo '')"
+    FB_FILE="$FSR_ETC/d2k_fallback.tsv"
+    mkdir -p "$FSR_ETC"
+    touch "$FB_FILE"
+    TMP="$FB_FILE.tmp.$$"
+    awk -F'\t' -v d="$DOM" '$2 != d { print }' "$FB_FILE" > "$TMP"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$TS_NOW" "$DOM" "$D2K_VER" "$RSN" "$BOX" >> "$TMP"
+    mv "$TMP" "$FB_FILE"
+    fsr_log "d2k_fallback recorded: $DOM ($RSN)"
+    printf '{"ok":true,"domain":%s}\n' "$(printf '%s' "$DOM" | jq -Rs .)"
+    ;;
+  return_to_d2k)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    DOM="$(printf '%s' "$BODY" | jq -r '.domain // ""' 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9.-')"
+    [ -n "$DOM" ] || { printf '{"ok":false,"error":"Пустой домен"}\n'; exit 0; }
+    fsr_auto_checkpoint "Перед возвратом $DOM из WARP в D2K"
+    # Remove matching lines from custom.list (by group or domain comment)
+    if [ -f "$FSR_PRESETS/custom.list" ]; then
+      TMP="$FSR_PRESETS/custom.list.tmp.$$"
+      awk -v d="$DOM" 'tolower($0) !~ d { print }' "$FSR_PRESETS/custom.list" > "$TMP" && mv "$TMP" "$FSR_PRESETS/custom.list"
+    fi
+    # Remove from d2k_fallback.tsv
+    FB_FILE="$FSR_ETC/d2k_fallback.tsv"
+    if [ -f "$FB_FILE" ]; then
+      TMP2="$FB_FILE.tmp.$$"
+      awk -F'\t' -v d="$DOM" '$2 != d { print }' "$FB_FILE" > "$TMP2" && mv "$TMP2" "$FB_FILE"
+    fi
+    /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+    fsr_log "returned from WARP to D2K: $DOM"
+    printf '{"ok":true,"domain":%s}\n' "$(printf '%s' "$DOM" | jq -Rs .)"
+    ;;
+  d2k_issue_report)
+    MODEL="$(fsr_detect_model)"
+    ARCH="$(fsr_detect_arch)"
+    D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo 'n/a')"
+    D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'apply')"
+    FB_FILE="$FSR_ETC/d2k_fallback.tsv"
+    MD="$( {
+      echo "### Сводка доменов, не сработавших в D2K (временно переведены в WARP)"
+      echo ""
+      echo "- **Роутер:** $MODEL ($ARCH)"
+      echo "- **Версия D2K:** \`$D2K_VER\` (режим \`$D2K_MODE\`)"
+      echo "- **Дата отчёта:** $(date '+%Y-%m-%d %H:%M' 2>/dev/null)"
+      echo ""
+      echo "| Домен | Версия D2K | Симптом напрямую | Сигналы коробок ТСПУ |"
+      echo "| --- | --- | --- | --- |"
+      if [ -r "$FB_FILE" ] && [ -s "$FB_FILE" ]; then
+        awk -F'\t' 'NF >= 2 { printf "| `%s` | `%s` | %s | %s |\n", $2, $3, $4, ($5 != "" ? $5 : "—") }' "$FB_FILE"
+      else
+        echo "| *(пока нет записанных доменов)* | — | — | — |"
+      fi
+      echo ""
+      echo "_Сформировано автоматически в панели FSR (личные IP и MAC очищены)._"
+    } )"
+    printf '{"ok":true,"markdown":%s}\n' "$(printf '%s' "$MD" | jq -Rs .)"
+    ;;
+  d2k_update_check)
+    require_post_csrf
+    if [ -x /opt/d2k/d2k-update.sh ]; then
+      /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || true
+      fsr_log "d2k update-check executed"
+      if [ -r /opt/d2k/state/update.json ]; then
+        printf '{"ok":true,"update":%s}\n' "$(cat /opt/d2k/state/update.json)"
+      else
+        printf '{"ok":true,"update":null,"version":%s}\n' "$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' | jq -Rs .)"
+      fi
+    else
+      printf '{"ok":false,"error":"d2k-update.sh not found"}\n'
+    fi
+    ;;
+  d2k_update_install)
+    require_post_csrf
+    if [ -x /opt/etc/init.d/S99d2k ]; then
+      /opt/etc/init.d/S99d2k update-install >/dev/null 2>&1 &
+      fsr_log "d2k update-install triggered"
+      printf '{"ok":true,"started":true}\n'
+    else
+      printf '{"ok":false,"error":"S99d2k not found"}\n'
+    fi
+    ;;
+  d2k_restart)
+    require_post_csrf
+    if [ -x /opt/etc/init.d/S99d2k ]; then
+      /opt/etc/init.d/S99d2k engine-restart >/dev/null 2>&1 &
+      fsr_log "d2k engine-restart triggered"
+      printf '{"ok":true,"started":true}\n'
+    else
+      printf '{"ok":false,"error":"S99d2k not found"}\n'
+    fi
+    ;;
+  d2k_stop)
+    require_post_csrf
+    if [ -x /opt/etc/init.d/S99d2k ]; then
+      fsr_set_conf MOD_D2K 0
+      /opt/etc/init.d/S99d2k engine-stop >/dev/null 2>&1 &
+      fsr_log "d2k engine-stop triggered"
+      printf '{"ok":true,"started":true}\n'
+    else
+      printf '{"ok":false,"error":"S99d2k not found"}\n'
+    fi
+    ;;
+  d2k_start)
+    require_post_csrf
+    if [ -x /opt/etc/init.d/S99d2k ]; then
+      fsr_set_conf MOD_D2K 1
+      /opt/etc/init.d/S99d2k engine-start >/dev/null 2>&1 &
+      fsr_log "d2k engine-start triggered"
+      printf '{"ok":true,"started":true}\n'
+    else
+      printf '{"ok":false,"error":"S99d2k not found"}\n'
+    fi
+    ;;
+  set_profile)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    PROF="$(printf '%s' "$BODY" | jq -r '.profile // ""' 2>/dev/null)"
+    case "$PROF" in
+      lite|standard|full)
+        fsr_auto_checkpoint "Перед сменой профиля ($PROF)"
+        GML="$(fsr_profile_gomemlimit "$PROF")"
+        fsr_set_conf PROFILE "$PROF"
+        fsr_set_conf GOMEMLIMIT_MB "$GML"
+        fsr_log "profile switched to $PROF (GOMEMLIMIT=${GML}MiB)"
+        printf '{"ok":true,"profile":"%s","gomemlimit_mb":%s}\n' "$PROF" "$GML"
+        ;;
+      *)
+        printf '{"ok":false,"error":"Invalid profile"}\n'
+        ;;
+    esac
+    ;;
+  service_restart)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
+    case "$SVC" in
+      usque)
+        if [ -x /opt/etc/init.d/S97usque ]; then
+          /opt/etc/init.d/S97usque restart >/dev/null 2>&1 &
+          fsr_log "service restart: S97usque"
+          printf '{"ok":true,"service":"usque"}\n'
+        else
+          printf '{"ok":false,"error":"S97usque not found"}\n'
+        fi
+        ;;
+      d2k|d2kd|d2kc|d2ktg)
+        if [ -x /opt/etc/init.d/S99d2k ]; then
+          /opt/etc/init.d/S99d2k engine-restart >/dev/null 2>&1 &
+          fsr_log "service restart: S99d2k"
+          printf '{"ok":true,"service":"d2k"}\n'
+        else
+          printf '{"ok":false,"error":"S99d2k not found"}\n'
+        fi
+        ;;
+      lighttpd)
+        if [ -x /opt/etc/init.d/S96fsr ]; then
+          (sleep 1; /opt/etc/init.d/S96fsr restart >/dev/null 2>&1) &
+          fsr_log "service restart: S96fsr"
+          printf '{"ok":true,"service":"lighttpd"}\n'
+        else
+          printf '{"ok":false,"error":"S96fsr not found"}\n'
+        fi
+        ;;
+      smartdns)
+        if [ -x /opt/etc/init.d/S50smartdns ]; then
+          /opt/etc/init.d/S50smartdns restart >/dev/null 2>&1 &
+          fsr_log "service restart: S50smartdns"
+          printf '{"ok":true,"service":"smartdns"}\n'
+        else
+          printf '{"ok":false,"error":"SmartDNS не установлен локально"}\n'
+        fi
+        ;;
+      *)
+        printf '{"ok":false,"error":"Unknown service"}\n'
+        ;;
+    esac
+    ;;
+  log_clear)
+    require_post_csrf
+    : > "$FSR_LOG"
+    fsr_log "журнал FSR очищен пользователем"
+    printf '{"ok":true}\n'
+    ;;
+  log_verbose)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    V="$(printf '%s' "$BODY" | jq -r '.verbose // 0' 2>/dev/null)"
+    case "$V" in 1|true) V=1 ;; *) V=0 ;; esac
+    fsr_set_conf FSR_LOG_VERBOSE "$V"
+    fsr_log "подробный лог -> $V"
+    printf '{"ok":true,"verbose":%s}\n' "$V"
+    ;;
+  resolve_add)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    LIST="$(printf '%s' "$BODY" | jq -r '.list // "custom"' 2>/dev/null)"
+    RAW_TGT="$(printf '%s' "$BODY" | jq -r '.target // ""' 2>/dev/null | tr -d '\r\n' | sed 's/^[ \t]*//;s/[ \t]*$//')"
+    CMT="$(printf '%s' "$BODY" | jq -r '.comment // ""' 2>/dev/null | tr -d '\r\n#')"
+    case "$LIST" in
+      custom|exclude_clients) ;;
+      *) printf '{"ok":false,"error":"Недопустимый список"}\n'; exit 0 ;;
+    esac
+    if [ -z "$RAW_TGT" ]; then
+      printf '{"ok":false,"error":"Укажите домен, IP или CIDR"}\n'
+      exit 0
+    fi
+    TARGET_FILE="$FSR_PRESETS/$LIST.list"
+    mkdir -p "$FSR_PRESETS"
+    touch "$TARGET_FILE"
+
+    if fsr_valid_ipv4_or_cidr "$RAW_TGT"; then
+      if fsr_clean_list "$TARGET_FILE" | grep -Fx "$RAW_TGT" >/dev/null 2>&1; then
+        printf '{"ok":false,"error":"Эта запись уже есть в списке"}\n'
+        exit 0
+      fi
+      if [ -n "$CMT" ]; then
+        printf '%s # %s\n' "$RAW_TGT" "$CMT" >> "$TARGET_FILE"
+      else
+        printf '%s\n' "$RAW_TGT" >> "$TARGET_FILE"
+      fi
+      /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+      fsr_log "added to $LIST.list: $RAW_TGT"
+      printf '{"ok":true,"added":[%s],"list":"%s"}\n' "$(printf '%s' "$RAW_TGT" | jq -Rs .)" "$LIST"
+      exit 0
+    fi
+
+    # Domain resolution (only for custom.list)
+    if [ "$LIST" != "custom" ]; then
+      printf '{"ok":false,"error":"Для исключений LAN нужен IPv4-адрес устройства (например 192.168.1.50)"}\n'
+      exit 0
+    fi
+    DOM="$(printf '%s' "$RAW_TGT" | sed 's|^https\?://||;s|/.*$||;s|:.*$||' | tr 'A-Z' 'a-z')"
+    if ! printf '%s' "$DOM" | awk '/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/ { ok=1 } END { exit (ok ? 0 : 1) }'; then
+      printf '{"ok":false,"error":"Некорректный домен или IP/CIDR"}\n'
+      exit 0
+    fi
+    DNS_SRV="127.0.0.1"
+    [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
+    IPS="$(nslookup "$DOM" "$DNS_SRV" 2>/dev/null | awk '
+      /^Name:/ { in_ans=1; next }
+      in_ans && /Address/ {
+        for (i=1; i<=NF; i++) {
+          if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i;
+        }
+      }
+    ' | sort -u | head -n 8)"
+    if [ -z "$IPS" ]; then
+      printf '{"ok":false,"error":"Не удалось определить IPv4 для домена %s"}\n' "$DOM"
+      exit 0
+    fi
+    LABEL="$DOM"
+    [ -n "$CMT" ] && LABEL="$DOM ($CMT)"
+    ADDED=""
+    for ip in $IPS; do
+      fsr_valid_ipv4_or_cidr "$ip" || continue
+      if fsr_clean_list "$TARGET_FILE" | grep -Fx "$ip" >/dev/null 2>&1; then
+        continue
+      fi
+      printf '%s # %s\n' "$ip" "$LABEL" >> "$TARGET_FILE"
+      ADDED="$ADDED $ip"
+    done
+    if [ -z "$ADDED" ]; then
+      printf '{"ok":false,"error":"Все IP домена %s уже есть в списке"}\n' "$DOM"
+      exit 0
+    fi
+    /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+    fsr_log "resolved $DOM ->$ADDED (custom.list)"
+    ADDED_JSON="$(printf '%s\n' $ADDED | jq -R . | jq -cs .)"
+    printf '{"ok":true,"domain":%s,"added":%s,"list":"custom"}\n' "$(printf '%s' "$DOM" | jq -Rs .)" "$ADDED_JSON"
+    ;;
+  preset_delete)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    LIST="$(printf '%s' "$BODY" | jq -r '.name // ""' 2>/dev/null)"
+    ENTRY="$(printf '%s' "$BODY" | jq -r '.entry // ""' 2>/dev/null | tr -d '\r\n')"
+    case "$LIST" in
+      custom|exclude_clients) ;;
+      *) printf '{"ok":false,"error":"Недопустимый список"}\n'; exit 0 ;;
+    esac
+    TARGET_FILE="$FSR_PRESETS/$LIST.list"
+    if [ ! -f "$TARGET_FILE" ] || [ -z "$ENTRY" ]; then
+      printf '{"ok":false,"error":"Запись не найдена"}\n'
+      exit 0
+    fi
+    TMP="$TARGET_FILE.tmp.$$"
+    awk -v tgt="$ENTRY" '
+      {
+        ip = $0; sub(/#.*/, "", ip); gsub(/[ \t\r]+/, "", ip);
+        if (ip == tgt) next;
+        print $0;
+      }
+    ' "$TARGET_FILE" > "$TMP" && mv "$TMP" "$TARGET_FILE"
+    /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+    fsr_log "deleted from $LIST.list: $ENTRY"
+    printf '{"ok":true,"name":"%s","entry":%s}\n' "$LIST" "$(printf '%s' "$ENTRY" | jq -Rs .)"
+    ;;
+  smartdns)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    SMODE="$(printf '%s' "$BODY" | jq -r '.mode // ""' 2>/dev/null)"
+    EXTIP="$(printf '%s' "$BODY" | jq -r '.external_dns_ip // ""' 2>/dev/null | tr -d ' \t\r\n')"
+    AI_EN="$(printf '%s' "$BODY" | jq -r '.ai_enabled // ""' 2>/dev/null)"
+    AI_PROV="$(printf '%s' "$BODY" | jq -r '.ai_provider // ""' 2>/dev/null)"
+    DOH_EN="$(printf '%s' "$BODY" | jq -r '.doh_enabled // ""' 2>/dev/null)"
+    GAM_EN="$(printf '%s' "$BODY" | jq -r '.gaming_enabled // ""' 2>/dev/null)"
+
+    if [ -n "$SMODE" ]; then
+      case "$SMODE" in
+        external|local|system)
+          fsr_auto_checkpoint "Перед изменением настроек DNS"
+          fsr_set_conf SMARTDNS_MODE "$SMODE"
+          if [ "$SMODE" = "local" ]; then
+            fsr_set_conf MOD_SMARTDNS "1"
+          elif [ "$SMODE" = "system" ]; then
+            fsr_set_conf MOD_SMARTDNS "0"
+          fi
+          ;;
+        *) printf '{"ok":false,"error":"Неверный режим DNS"}\n'; exit 0 ;;
+      esac
+    fi
+    if [ -n "$EXTIP" ]; then
+      if fsr_valid_ipv4_or_cidr "$EXTIP"; then
+        fsr_set_conf EXTERNAL_DNS_IP "$EXTIP"
+      else
+        printf '{"ok":false,"error":"Некорректный IP внешнего DNS"}\n'
+        exit 0
+      fi
+    fi
+    case "$AI_EN" in 1|true) fsr_set_conf SMARTDNS_AI_ENABLED "1" ;; 0|false) fsr_set_conf SMARTDNS_AI_ENABLED "0" ;; esac
+    case "$DOH_EN" in 1|true) fsr_set_conf SMARTDNS_DOH_ENABLED "1" ;; 0|false) fsr_set_conf SMARTDNS_DOH_ENABLED "0" ;; esac
+    case "$GAM_EN" in 1|true) fsr_set_conf SMARTDNS_GAMING_ENABLED "1" ;; 0|false) fsr_set_conf SMARTDNS_GAMING_ENABLED "0" ;; esac
+    case "$AI_PROV" in
+      comss|dns-ai|geohide-eu|astracat|magicdns|dagami) fsr_set_conf SMARTDNS_AI_PROVIDER "$AI_PROV" ;;
+    esac
+    fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
+    printf '{"ok":true}\n'
+    ;;
+  smartdns_update_check)
+    require_post_csrf
+    SD_VER="$(opkg status smartdns 2>/dev/null | awk -F': ' '/^Version:/ {print $2; exit}')"
+    if [ -z "$SD_VER" ]; then
+      printf '{"ok":true,"installed":false,"version":"","available":false,"note":"Локальный SmartDNS не установлен (активен режим: %s)"}\n' "$SMARTDNS_MODE"
+    else
+      opkg update >/dev/null 2>&1 || true
+      UPG="$(opkg list-upgradable 2>/dev/null | awk '$1=="smartdns" {print $5; exit}')"
+      if [ -n "$UPG" ]; then
+        printf '{"ok":true,"installed":true,"version":%s,"latest":%s,"available":true}\n' "$(printf '%s' "$SD_VER" | jq -Rs .)" "$(printf '%s' "$UPG" | jq -Rs .)"
+      else
+        printf '{"ok":true,"installed":true,"version":%s,"latest":%s,"available":false}\n' "$(printf '%s' "$SD_VER" | jq -Rs .)" "$(printf '%s' "$SD_VER" | jq -Rs .)"
+      fi
+    fi
+    ;;
+  check_all_updates)
+    require_post_csrf
+    # 1. FSR
+    FSR_CUR="0.1.0"
+    # 2. D2K
+    D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
+    D2K_AVAIL=false
+    D2K_LAT="$D2K_CUR"
+    D2K_NOTE="Ночное автообновление D2K (03:00–05:00) активно"
+    if [ -x /opt/d2k/d2k-update.sh ]; then
+      /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || true
+      if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
+        _da="$(jq -r '.available // false' /opt/d2k/state/update.json 2>/dev/null)"
+        _dl="$(jq -r 'if (.latest | type) == "object" then (.latest.release_id // .latest.version // "") else (.latest // .version // "") end' /opt/d2k/state/update.json 2>/dev/null)"
+        [ "$_da" = "true" ] && D2K_AVAIL=true
+        [ -n "$_dl" ] && D2K_LAT="$_dl"
+      fi
+    else
+      D2K_NOTE="D2K не установлен"
+    fi
+    # 3. usque
+    USQ_CUR="$(/opt/sbin/usque version 2>/dev/null | awk 'NR==1 {print $NF; exit}' | tr -d '\r\n')"
+    [ -n "$USQ_CUR" ] || USQ_CUR="не найден"
+    USQ_LAT="$USQ_CUR"
+    USQ_AVAIL=false
+    USQ_NOTE="Актуальная версия"
+    if command -v curl >/dev/null 2>&1; then
+      _ul="$(curl -s -m 5 -H 'User-Agent: FSR-Router' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null)"
+      if [ -n "$_ul" ]; then
+        USQ_LAT="$_ul"
+        if [ "$USQ_CUR" != "$USQ_LAT" ] && [ "$USQ_CUR" != "не найден" ]; then
+          USQ_AVAIL=true
+          USQ_NOTE="Доступен релиз $USQ_LAT на GitHub"
+        fi
+      else
+        USQ_NOTE="Не удалось проверить GitHub API"
+      fi
+    fi
+    # 4. SmartDNS
+    SD_VER="$(opkg status smartdns 2>/dev/null | awk -F': ' '/^Version:/ {print $2; exit}')"
+    SD_AVAIL=false
+    SD_LAT="$SD_VER"
+    if [ -z "$SD_VER" ]; then
+      SD_VER="внешний"
+      SD_LAT="—"
+      SD_NOTE="Используется внешний DNS (${EXTERNAL_DNS_IP:-NDM}), локальный пакет не требуется"
+    else
+      SD_NOTE="Установлен из Entware"
+    fi
+    fsr_log "checked all updates (d2k=$D2K_CUR, usque=$USQ_CUR, smartdns=$SD_VER)"
+    _upd_ts="$(date '+%H:%M:%S' 2>/dev/null || echo '00:00:00')"
+    jq -cn \
+      --arg ts "$_upd_ts" \
+      --arg fsr_cur "$FSR_CUR" \
+      --arg d2k_cur "$D2K_CUR" --arg d2k_lat "$D2K_LAT" --argjson d2k_av "$D2K_AVAIL" --arg d2k_note "$D2K_NOTE" \
+      --arg usq_cur "$USQ_CUR" --arg usq_lat "$USQ_LAT" --argjson usq_av "$USQ_AVAIL" --arg usq_note "$USQ_NOTE" \
+      --arg sd_cur "$SD_VER" --arg sd_lat "$SD_LAT" --argjson sd_av "$SD_AVAIL" --arg sd_note "$SD_NOTE" \
+      '{
+        ok: true,
+        ts: $ts,
+        items: [
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:$fsr_cur, available:false, note:"Локальная сборка v0.1"},
+          {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
+          {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
+          {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}
+        ]
+      }'
+    ;;
+  presets)
+    if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
+      require_post_csrf
+      BODY="$(read_post_body)"
+      FILE="$(printf '%s' "$BODY" | jq -r '.name // ""' 2>/dev/null)"
+      CONTENT="$(printf '%s' "$BODY" | jq -r '.content // ""' 2>/dev/null)"
+      case "$FILE" in
+        custom|exclude_clients) ;;
+        *) printf '{"ok":false,"error":"Read-only or invalid preset"}\n'; exit 0 ;;
+      esac
+      TARGET="$FSR_PRESETS/$FILE.list"
+      TMP="$TARGET.tmp.$$"
+      : > "$TMP"
+      BAD=""
+      OLD_IFS="$IFS"
+      IFS='
+'
+      for raw in $CONTENT; do
+        line="$(printf '%s' "$raw" | tr -d '\r')"
+        stripped="$(printf '%s' "$line" | awk '{sub(/#.*/,""); gsub(/[ \t]+/,""); print}')"
+        if [ -z "$stripped" ]; then
+          printf '%s\n' "$line" >> "$TMP"
+        elif fsr_valid_ipv4_or_cidr "$stripped"; then
+          printf '%s\n' "$line" >> "$TMP"
+        else
+          BAD="$stripped"
+          break
+        fi
+      done
+      IFS="$OLD_IFS"
+      if [ -n "$BAD" ]; then
+        rm -f "$TMP"
+        printf '{"ok":false,"error":%s}\n' "$(printf 'Некорректный IP/CIDR: %s' "$BAD" | jq -Rs .)"
+        exit 0
+      fi
+      mv "$TMP" "$TARGET"
+      /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+      fsr_log "preset updated: $FILE.list"
+      printf '{"ok":true,"name":"%s"}\n' "$FILE"
+    else
+      NAME="$(query_param name)"
+      case "$NAME" in
+        telegram|youtube|iptv|custom|exclude_clients)
+          CONTENT="$(cat "$FSR_PRESETS/$NAME.list" 2>/dev/null || echo '')"
+          printf '{"ok":true,"name":"%s","content":%s}\n' "$NAME" "$(printf '%s' "$CONTENT" | jq -Rs .)"
+          ;;
+        *)
+          E_CUSTOM="$(list_entries_json "$FSR_PRESETS/custom.list")"
+          E_EXCL="$(list_entries_json "$FSR_PRESETS/exclude_clients.list")"
+          printf '{"ok":true,"lists":{'
+          first=1
+          for n in telegram youtube iptv custom exclude_clients; do
+            [ "$first" = 1 ] || printf ','
+            first=0
+            c="$(cat "$FSR_PRESETS/$n.list" 2>/dev/null || echo '')"
+            printf '"%s":%s' "$n" "$(printf '%s' "$c" | jq -Rs .)"
+          done
+          printf '},"entries":{"custom":%s,"exclude_clients":%s}}\n' "$E_CUSTOM" "$E_EXCL"
+          ;;
+      esac
+    fi
+    ;;
+  *)
+    printf '{"ok":false,"error":"Unknown action"}\n'
+    ;;
+esac

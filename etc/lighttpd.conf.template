@@ -1,0 +1,34 @@
+# FSR isolated lighttpd configuration (LAN only, minimal RAM)
+server.modules = (
+  "mod_cgi"
+)
+
+server.document-root = "/opt/share/fsr/www"
+server.bind = "__LAN_IP__"
+server.port = __FSR_PORT__
+server.pid-file = "/opt/var/run/fsr-lighttpd.pid"
+server.errorlog = "/tmp/fsr-lighttpd.log"
+server.max-worker = 0
+server.max-connections = 32
+server.max-fds = 128
+
+$SERVER["socket"] == "127.0.0.1:__FSR_PORT__" {
+  server.document-root = "/opt/share/fsr/www"
+}
+
+index-file.names = ( "index.html" )
+
+mimetype.assign = (
+  ".html" => "text/html; charset=utf-8",
+  ".css"  => "text/css; charset=utf-8",
+  ".js"   => "application/javascript; charset=utf-8",
+  ".json" => "application/json; charset=utf-8",
+  ".svg"  => "image/svg+xml",
+  ".png"  => "image/png",
+  ".webp" => "image/webp",
+  ".ico"  => "image/x-icon"
+)
+
+cgi.assign = ( ".cgi" => "/bin/sh" )
+static-file.exclude-extensions = ( ".cgi" )
+url.access-deny = ( "~", ".conf", ".bak" )

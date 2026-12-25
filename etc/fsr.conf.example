@@ -1,0 +1,18 @@
+# Конфигурация FSR (Free Smart / Clear Router)
+# Файл хранится в /opt/etc/fsr/fsr.conf и не перезаписывается при обновлениях.
+
+FSR_PORT="8095"
+PROFILE="auto"            # auto | lite | standard | full
+LAN_IFACE="br0"
+LAN_SUBNET="192.168.1.0/24"
+ROUTE_TABLE="199"
+USQUE_IFACE="usque0"
+TG_BACKEND="usque"        # usque (по умолчанию, -38 МБ RAM, без VPS) | d2ktg
+MOD_TELEGRAM="1"
+MOD_YOUTUBE_IPTV="1"
+MOD_D2K="1"
+MOD_SMARTDNS="0"
+SMARTDNS_MODE="standby"   # standby | local | external
+EXTERNAL_DNS_IP=""
+USQUE_TRANSPORT="h3"      # h3 (HTTP/3 QUIC) | h2 (HTTP/2 TLS 1.3 fallback)
+GOMEMLIMIT_MB="16"

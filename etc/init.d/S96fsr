@@ -1,0 +1,68 @@
+#!/bin/sh
+# FSR web panel service (isolated lighttpd instance, never touches S80lighttpd)
+PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+. /opt/share/fsr/scripts/lib.sh
+fsr_load_conf
+
+LIGHTTPD_BIN=""
+for cand in /opt/sbin/lighttpd /usr/sbin/lighttpd; do
+  [ -x "$cand" ] && { LIGHTTPD_BIN="$cand"; break; }
+done
+CONF="$FSR_ETC/lighttpd.conf"
+
+render_conf() {
+  lan_ip="$(fsr_detect_lan_ip "$LAN_IFACE")"
+  [ -n "$lan_ip" ] || lan_ip="192.168.1.1"
+  sed -e "s|__LAN_IP__|$lan_ip|g" -e "s|__FSR_PORT__|$FSR_PORT|g" \
+    "$FSR_ETC/lighttpd.conf.template" > "$CONF"
+}
+
+start() {
+  if [ -f "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null; then
+    echo "fsr web already running (pid $(cat "$FSR_PID"))"
+    return 0
+  fi
+  if [ -z "$LIGHTTPD_BIN" ]; then
+    echo "lighttpd not found" >&2
+    return 1
+  fi
+  mkdir -p /opt/var/run
+  render_conf
+  "$LIGHTTPD_BIN" -f "$CONF"
+  sleep 1
+  if [ -f "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null; then
+    fsr_log "web panel started on http://$(fsr_detect_lan_ip "$LAN_IFACE"):$FSR_PORT (pid $(cat "$FSR_PID"))"
+    echo "fsr web started (pid $(cat "$FSR_PID"))"
+  else
+    echo "fsr web failed to start; check /tmp/fsr-lighttpd.log" >&2
+    return 1
+  fi
+}
+
+stop() {
+  if [ -f "$FSR_PID" ]; then
+    pid="$(cat "$FSR_PID")"
+    kill "$pid" 2>/dev/null || true
+    rm -f "$FSR_PID"
+    fsr_log "web panel stopped (pid $pid)"
+  fi
+  echo "fsr web stopped"
+}
+
+status() {
+  if [ -f "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null; then
+    echo "running pid=$(cat "$FSR_PID") port=$FSR_PORT"
+  else
+    echo "stopped"
+  fi
+}
+
+case "${1:-status}" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; sleep 1; start ;;
+  status) status ;;
+  *) echo "Usage: $0 {start|stop|restart|status}"; exit 1 ;;
+esac

@@ -1,0 +1,42 @@
+#!/bin/sh
+# FSR CLI utility
+PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+. /opt/share/fsr/scripts/lib.sh
+fsr_load_conf
+
+case "${1:-status}" in
+  status)
+    echo "FSR v0.1 — $(fsr_detect_model) ($(fsr_detect_arch), $(fsr_detect_ram_mb) MB RAM, profile=$PROFILE)"
+    echo "Web UI    : http://$(fsr_detect_lan_ip "$LAN_IFACE"):$FSR_PORT"
+    echo -n "Panel     : "; /opt/etc/init.d/S96fsr status
+    if [ -x /opt/etc/init.d/S97usque ]; then
+      echo "usque0    : $(/opt/etc/init.d/S97usque status | tr '\n' ' ')"
+    fi
+    if pidof d2kd >/dev/null 2>&1; then
+      echo "D2K       : running ($(cat /opt/d2k/release-id 2>/dev/null || echo unknown))"
+    else
+      echo "D2K       : stopped"
+    fi
+    ;;
+  start|stop|restart)
+    /opt/etc/init.d/S96fsr "$1"
+    ;;
+  sync)
+    /opt/share/fsr/scripts/routes-sync.sh up
+    ;;
+  selfcheck)
+    /opt/share/fsr/scripts/selfcheck.sh
+    ;;
+  backup)
+    fsr_backup_create
+    ;;
+  rollback)
+    /opt/share/fsr/scripts/rollback.sh "${2:-}"
+    ;;
+  *)
+    echo "Usage: fsr {status|start|stop|restart|sync|selfcheck|backup|rollback [label]}"
+    exit 1
+    ;;
+esac

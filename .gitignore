@@ -1,0 +1,10 @@
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+*.log
+*.swp
+backup/
+config.json
+fsr.conf
+local/

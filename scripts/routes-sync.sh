@@ -1,0 +1,115 @@
+#!/bin/sh
+# FSR idempotent routes & firewall sync (Fail-Open safe)
+PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
+fsr_load_conf
+
+TABLE="${ROUTE_TABLE:-199}"
+IFACE="${USQUE_IFACE:-usque0}"
+LAN="${LAN_IFACE:-br0}"
+LAN_NET="${LAN_SUBNET:-192.168.1.0/24}"
+
+fw_has_usque_forward() {
+  iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "usque-masque" -j ACCEPT 2>/dev/null && return 0
+  iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null && return 0
+  return 1
+}
+
+fw_up() {
+  if ! fw_has_usque_forward; then
+    iptables -I FORWARD 1 -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT
+    iptables -I FORWARD 1 -i "$IFACE" -o "$LAN" -m state --state RELATED,ESTABLISHED -m comment --comment "fsr-masque" -j ACCEPT
+  fi
+  if ! iptables -t mangle -C FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 -m comment --comment "usque-masque" 2>/dev/null && \
+     ! iptables -t mangle -C FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 -m comment --comment "fsr-masque" 2>/dev/null; then
+    iptables -t mangle -I FORWARD 1 -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -m comment --comment "fsr-masque" -j TCPMSS --set-mss 1240
+  fi
+  if ! iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "usque-masque" -j MASQUERADE 2>/dev/null && \
+     ! iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "fsr-masque" -j MASQUERADE 2>/dev/null; then
+    iptables -t nat -A POSTROUTING -o "$IFACE" -m comment --comment "fsr-masque" -j MASQUERADE
+  fi
+}
+
+fw_down_fsr_only() {
+  while iptables -D FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null; do :; done
+  while iptables -D FORWARD -i "$IFACE" -o "$LAN" -m state --state RELATED,ESTABLISHED -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null; do :; done
+  while iptables -t mangle -D FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -m comment --comment "fsr-masque" -j TCPMSS --set-mss 1240 2>/dev/null; do :; done
+  while iptables -t nat -D POSTROUTING -o "$IFACE" -m comment --comment "fsr-masque" -j MASQUERADE 2>/dev/null; do :; done
+}
+
+rules_flush_table() {
+  while ip rule del lookup "$TABLE" 2>/dev/null; do :; done
+  while ip rule del priority 1490 lookup main 2>/dev/null; do :; done
+  ip route flush table "$TABLE" 2>/dev/null || true
+}
+
+add_rule_if_missing() {
+  prio="$1"
+  to_net="$2"
+  fsr_valid_ipv4_or_cidr "$to_net" || return 0
+  if ! ip rule show | grep -q "from $LAN_NET to $to_net lookup $TABLE"; then
+    ip rule add from "$LAN_NET" to "$to_net" lookup "$TABLE" priority "$prio" 2>/dev/null || true
+  fi
+}
+
+sync_up() {
+  # Fail-Open check: interface must exist and be up
+  if ! ip link show "$IFACE" >/dev/null 2>&1; then
+    fsr_log "routes-sync: $IFACE is down -> Fail-Open (clearing table $TABLE)"
+    rules_flush_table
+    return 1
+  fi
+
+  # Rebuild rules atomically (short lockless swap is fine on Keenetic LAN)
+  ip route replace default dev "$IFACE" table "$TABLE"
+
+  # 1. Excluded clients (always direct via main table)
+  while ip rule del priority 1490 lookup main 2>/dev/null; do :; done
+  for cip in $(fsr_clean_list "$FSR_PRESETS/exclude_clients.list"); do
+    fsr_valid_ipv4_or_cidr "$cip" || continue
+    ip rule add from "$cip" lookup main priority 1490 2>/dev/null || true
+  done
+
+  # Clear existing priority 1500/1510 rules for clean rebuild
+  while ip rule del priority 1500 lookup "$TABLE" 2>/dev/null; do :; done
+  while ip rule del priority 1510 lookup "$TABLE" 2>/dev/null; do :; done
+
+  # 2. YouTube + IPTV + Custom subnets
+  if [ "$MOD_YOUTUBE_IPTV" = "1" ]; then
+    for listfile in "$FSR_PRESETS/youtube.list" "$FSR_PRESETS/iptv.list" "$FSR_PRESETS/custom.list"; do
+      for net in $(fsr_clean_list "$listfile"); do
+        add_rule_if_missing 1500 "$net"
+      done
+    done
+  fi
+
+  # 3. Telegram subnets via usque0 (only when TG_BACKEND=usque)
+  if [ "$MOD_TELEGRAM" = "1" ] && [ "$TG_BACKEND" = "usque" ]; then
+    for net in $(fsr_clean_list "$FSR_PRESETS/telegram.list"); do
+      add_rule_if_missing 1510 "$net"
+    done
+  fi
+
+  fw_up
+  cnt="$(ip rule show | grep -c "lookup $TABLE" 2>/dev/null || echo 0)"
+  fsr_log "routes-sync: table $TABLE synced ($cnt rules, tg_backend=$TG_BACKEND)"
+}
+
+case "${1:-up}" in
+  up|sync) sync_up ;;
+  down)
+    rules_flush_table
+    fw_down_fsr_only
+    fsr_log "routes-sync: Fail-Open down (table $TABLE cleared)"
+    ;;
+  fw)
+    ip link show "$IFACE" >/dev/null 2>&1 && fw_up
+    ;;
+  *)
+    echo "Usage: $0 {up|sync|down|fw}"
+    exit 1
+    ;;
+esac

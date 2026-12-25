@@ -1,0 +1,15 @@
+{
+  "name": "FSR — DPI · DNS · MASQUE",
+  "short_name": "FSR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f131a",
+  "theme_color": "#0a84ff",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

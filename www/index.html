@@ -1,0 +1,3403 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a84ff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="FSR" />
+  <title>FSR — DPI · DNS · MASQUE</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/favicon.svg" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100vh; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      transition: background 0.45s ease, color 0.35s ease;
+    }
+
+    /* Themes */
+    body.theme-light {
+      background:
+        radial-gradient(ellipse 70% 55% at 10% 8%, rgba(232, 214, 184, 0.58), transparent 60%),
+        radial-gradient(ellipse 65% 55% at 90% 15%, rgba(222, 208, 188, 0.48), transparent 60%),
+        radial-gradient(ellipse 70% 55% at 50% 95%, rgba(208, 220, 202, 0.42), transparent 65%),
+        linear-gradient(160deg, #ece4d5 0%, #e4dbc9 52%, #e9e1d2 100%);
+      color: #231f1a;
+      --muted: #4a4237;
+      --divider: rgba(54, 42, 26, 0.09);
+      --track: rgba(92, 78, 58, 0.15);
+      --glass-bg: rgba(246, 240, 228, 0.74);
+      --glass-border: rgba(255, 250, 240, 0.82);
+      --glass-shadow: 0 10px 28px -10px rgba(58, 44, 24, 0.10), 0 2px 6px rgba(58, 44, 24, 0.04), inset 0 1px 0 rgba(255, 251, 243, 0.92);
+      --sub-bg: rgba(240, 233, 219, 0.72);
+      --sub-border: rgba(255, 250, 240, 0.78);
+      --seg-bg: rgba(92, 78, 58, 0.12);
+      --seg-thumb: rgba(252, 248, 240, 0.94);
+      --nav-active-bg: rgba(252, 248, 240, 0.94);
+      --nav-active-fg: #0369a1;
+      --lens-bg: linear-gradient(180deg, rgba(255,255,255,0.56) 0%, rgba(186,230,253,0.26) 52%, rgba(255,255,255,0.42) 100%);
+      --lens-border: rgba(255, 255, 255, 0.88);
+      --lens-fg: #0369a1;
+      --plinth-bg: linear-gradient(180deg, rgba(247,241,229,0.82) 0%, rgba(232,223,206,0.88) 100%);
+      --input-bg: rgba(250, 245, 235, 0.88);
+      --scroll-thumb: rgba(78, 64, 44, 0.25);
+      --ok: #15803d;
+      --accent: #0369a1;
+      --warn: #b45309;
+      --danger: #b91c1c;
+      --indigo: #4338ca;
+      --pill-tg-fg: #0369a1;
+      --pill-tg-bg: rgba(14, 165, 233, 0.16);
+      --pill-yt-fg: #be123c;
+      --pill-yt-bg: rgba(225, 29, 72, 0.13);
+      --btn-green-bg: rgba(22, 163, 74, 0.13);
+      --btn-green-bd: rgba(22, 163, 74, 0.34);
+      --btn-green-fg: #15803d;
+      --btn-blue-bg: rgba(3, 105, 161, 0.12);
+      --btn-blue-bd: rgba(3, 105, 161, 0.32);
+      --btn-blue-fg: #0369a1;
+      --btn-red-bg: rgba(220, 38, 38, 0.11);
+      --btn-red-bd: rgba(220, 38, 38, 0.32);
+      --btn-red-fg: #b91c1c;
+      --btn-amber-bg: rgba(217, 119, 6, 0.13);
+      --btn-amber-bd: rgba(217, 119, 6, 0.34);
+      --btn-amber-fg: #b45309;
+      --cnt-fam-bg: rgba(79, 70, 229, 0.14);
+      --cnt-fam-bd: rgba(79, 70, 229, 0.34);
+      --cnt-fam-fg: #4338ca;
+      --cnt-box-bg: rgba(3, 105, 161, 0.14);
+      --cnt-box-bd: rgba(3, 105, 161, 0.34);
+      --cnt-box-fg: #0369a1;
+      --health-fg: #15803d;
+      --health-bg: rgba(16, 185, 129, 0.14);
+      --health-bd: rgba(16, 185, 129, 0.36);
+      --cyan-fg: #0369a1;
+      --cyan-bg: rgba(6, 182, 212, 0.14);
+      --cyan-bd: rgba(6, 182, 212, 0.34);
+      --chip-bg: linear-gradient(145deg, rgba(255,255,255,0.72) 0%, rgba(240,235,224,0.44) 55%, rgba(255,255,255,0.58) 100%);
+      --chip-border: rgba(255, 255, 255, 0.90);
+      --chip-side: rgba(168, 158, 142, 0.65);
+      --chip-side-deep: rgba(124, 114, 98, 0.42);
+      --chip-glyph: #1e293b;
+    }
+
+    body.theme-dark {
+      background:
+        radial-gradient(ellipse 70% 55% at 10% 8%, rgba(44, 86, 148, 0.44), transparent 60%),
+        radial-gradient(ellipse 65% 55% at 90% 15%, rgba(76, 64, 132, 0.36), transparent 60%),
+        radial-gradient(ellipse 70% 55% at 50% 95%, rgba(36, 94, 102, 0.32), transparent 65%),
+        linear-gradient(160deg, #0d1118 0%, #131823 55%, #0f141d 100%);
+      color: #f8fafc;
+      --muted: #cbd5e1;
+      --divider: rgba(255, 255, 255, 0.10);
+      --track: rgba(255, 255, 255, 0.14);
+      --glass-bg: rgba(255, 255, 255, 0.075);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      --sub-bg: rgba(255, 255, 255, 0.085);
+      --sub-border: rgba(255, 255, 255, 0.14);
+      --seg-bg: rgba(255, 255, 255, 0.09);
+      --seg-thumb: rgba(255, 255, 255, 0.18);
+      --nav-active-bg: rgba(10, 132, 255, 0.24);
+      --nav-active-fg: #7cc0ff;
+      --lens-bg: linear-gradient(180deg, rgba(186,230,253,0.34) 0%, rgba(56,189,248,0.16) 52%, rgba(255,255,255,0.22) 100%);
+      --lens-border: rgba(186, 230, 253, 0.56);
+      --lens-fg: #bae6fd;
+      --plinth-bg: linear-gradient(180deg, rgba(255,255,255,0.11) 0%, rgba(255,255,255,0.04) 100%);
+      --input-bg: rgba(15, 23, 42, 0.65);
+      --scroll-thumb: rgba(255, 255, 255, 0.22);
+      --ok: #4ade80;
+      --accent: #60a5fa;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --indigo: #a5b4fc;
+      --pill-tg-fg: #7dd3fc;
+      --pill-tg-bg: rgba(56, 189, 248, 0.20);
+      --pill-yt-fg: #fda4af;
+      --pill-yt-bg: rgba(244, 63, 94, 0.20);
+      --btn-green-bg: rgba(34, 197, 94, 0.16);
+      --btn-green-bd: rgba(74, 222, 128, 0.36);
+      --btn-green-fg: #86efac;
+      --btn-blue-bg: rgba(56, 189, 248, 0.16);
+      --btn-blue-bd: rgba(96, 165, 250, 0.38);
+      --btn-blue-fg: #93c5fd;
+      --btn-red-bg: rgba(239, 68, 68, 0.16);
+      --btn-red-bd: rgba(248, 113, 113, 0.38);
+      --btn-red-fg: #fca5a5;
+      --btn-amber-bg: rgba(245, 158, 11, 0.16);
+      --btn-amber-bd: rgba(251, 191, 36, 0.36);
+      --btn-amber-fg: #fcd34d;
+      --cnt-fam-bg: rgba(129, 140, 248, 0.22);
+      --cnt-fam-bd: rgba(165, 180, 252, 0.42);
+      --cnt-fam-fg: #c7d2fe;
+      --cnt-box-bg: rgba(56, 189, 248, 0.20);
+      --cnt-box-bd: rgba(125, 211, 252, 0.42);
+      --cnt-box-fg: #bae6fd;
+      --health-fg: #6ee7b7;
+      --health-bg: rgba(16, 185, 129, 0.18);
+      --health-bd: rgba(52, 211, 153, 0.38);
+      --cyan-fg: #67e8f9;
+      --cyan-bg: rgba(6, 182, 212, 0.18);
+      --cyan-bd: rgba(34, 211, 238, 0.38);
+      --chip-bg: linear-gradient(145deg, rgba(255,255,255,0.18) 0%, rgba(148,163,184,0.08) 55%, rgba(255,255,255,0.12) 100%);
+      --chip-border: rgba(226, 232, 240, 0.34);
+      --chip-side: rgba(100, 116, 139, 0.55);
+      --chip-side-deep: rgba(15, 23, 42, 0.78);
+      --chip-glyph: #f1f5f9;
+    }
+
+    /* Core surfaces */
+    .glass {
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      backdrop-filter: blur(22px) saturate(170%);
+      -webkit-backdrop-filter: blur(22px) saturate(170%);
+    }
+    .sub-pill {
+      background: var(--sub-bg);
+      border: 1px solid var(--sub-border);
+    }
+    .muted { color: var(--muted); }
+    .ok-txt { color: var(--ok); }
+    .accent-txt { color: var(--accent); }
+    .warn-txt { color: var(--warn); }
+    .indigo-txt { color: var(--indigo); }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
+    .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Shell layout */
+    .shell {
+      width: 100%;
+      min-height: 100vh;
+      padding: 18px;
+      display: flex;
+      gap: 18px;
+    }
+    .sidebar {
+      width: 344px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 18px;
+      height: calc(100vh - 36px);
+    }
+    .sidebar-card {
+      border-radius: 28px;
+      padding: 18px;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    body.expert-active .flow-row { padding: 8px 10px; gap: 5px; }
+    body.expert-active .flow-chip { padding: 4px 3px; }
+    body.expert-active .sidebar-card { gap: 10px; }
+    .workspace {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Buttons */
+    button { font-family: inherit; color: inherit; cursor: pointer; }
+    button:focus { outline: none; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .btn {
+      border-radius: 9999px;
+      padding: 7px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: var(--sub-bg);
+      border: 1px solid var(--sub-border);
+      transition: opacity 0.18s ease, transform 0.15s ease;
+    }
+    .btn:hover { opacity: 0.86; }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary {
+      background: linear-gradient(135deg, #0a84ff 0%, #0066dc 100%);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.30);
+      box-shadow: 0 5px 16px -4px rgba(0, 113, 227, 0.42), inset 0 1px 0 rgba(255,255,255,0.35);
+    }
+    .btn-green { background: var(--btn-green-bg); border-color: var(--btn-green-bd); color: var(--btn-green-fg); }
+    .btn-blue { background: var(--btn-blue-bg); border-color: var(--btn-blue-bd); color: var(--btn-blue-fg); }
+    .btn-red { background: var(--btn-red-bg); border-color: var(--btn-red-bd); color: var(--btn-red-fg); }
+    .btn-amber { background: var(--btn-amber-bg); border-color: var(--btn-amber-bd); color: var(--btn-amber-fg); }
+    .btn-sm { padding: 4px 10px; font-size: 11.5px; }
+    .btn-icon {
+      width: 36px; height: 36px; padding: 0;
+      border-radius: 9999px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 15px;
+    }
+    .btn-full { width: 100%; border-radius: 16px; padding: 10px 14px; }
+
+    /* Brand */
+    .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .brand-left { display: flex; align-items: center; gap: 11px; }
+    .brand-logo {
+      width: 44px; height: 44px; border-radius: 15px;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(145deg, #0a84ff, #005fd7);
+      box-shadow: 0 5px 14px rgba(0,113,227,0.32), inset 0 1px 0 rgba(255,255,255,0.45);
+      flex-shrink: 0;
+    }
+    .brand-title { font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+    .brand-sub { font-size: 12px; color: var(--muted); letter-spacing: 0.03em; margin-top: 2px; }
+    .ver-pill {
+      font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 9999px;
+      margin-left: 5px; vertical-align: middle;
+    }
+
+    /* Segmented mode switch */
+    .seg-track {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 4px;
+      border-radius: 9999px;
+      background: var(--seg-bg);
+    }
+    .seg-thumb {
+      position: absolute;
+      top: 4px; left: 4px;
+      width: calc(50% - 4px);
+      height: calc(100% - 8px);
+      border-radius: 9999px;
+      background: var(--seg-thumb);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.10);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .seg-thumb.expert { transform: translateX(100%); }
+    .seg-btn {
+      position: relative; z-index: 1;
+      border: 0; background: transparent;
+      padding: 7px 6px; border-radius: 9999px;
+      font-size: 12.5px; font-weight: 600;
+    }
+
+    /* Section divider & headers */
+    .sec-divider { border-top: 1px solid var(--divider); padding-top: 12px; }
+    .sec-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; padding: 0 2px; }
+    .sec-hdr-left { display: flex; align-items: center; gap: 8px; }
+    .sec-hdr-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+    .sec-badge {
+      position: relative;
+      width: 30px; height: 30px; border-radius: 10px;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: #fff; flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.32);
+      box-shadow: 0 4px 10px -2px rgba(15,23,42,0.22), inset 0 1px 1px rgba(255,255,255,0.55);
+      overflow: hidden;
+    }
+    .sec-badge::before {
+      content: ""; position: absolute; top: 0; left: 0; right: 0; height: 48%;
+      background: linear-gradient(180deg, rgba(255,255,255,0.34), transparent);
+      pointer-events: none;
+    }
+    .sec-badge svg { width: 15px; height: 15px; display: block; }
+    .nav-ico svg { width: 14px; height: 14px; display: block; }
+    .pill-mini {
+      font-size: 11px; font-weight: 700;
+      padding: 2px 8px; border-radius: 9999px;
+    }
+
+    /* Expert nav */
+    .expert-nav { display: flex; flex-direction: column; gap: 4px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      width: 100%; padding: 9px 11px;
+      border-radius: 15px; border: 1px solid transparent;
+      background: transparent;
+      font-size: 13px; font-weight: 500; text-align: left;
+      transition: background 0.18s ease;
+    }
+    .nav-item:hover { background: var(--sub-bg); }
+    .nav-item.active {
+      background: var(--nav-active-bg);
+      color: var(--nav-active-fg);
+      border-color: var(--sub-border);
+      font-weight: 650;
+      box-shadow: 0 4px 12px -4px rgba(24,39,75,0.12);
+    }
+    .nav-ico {
+      width: 24px; height: 24px; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 12px; flex-shrink: 0;
+    }
+
+    /* Module toggle cards */
+    .mod-list { display: flex; flex-direction: column; gap: 8px; }
+    .mod-card {
+      border-radius: 18px;
+      padding: 10px 11px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--sub-bg);
+      border: 1px solid var(--sub-border);
+      transition: border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease;
+    }
+    .mod-card.is-on {
+      border-color: var(--mod-border);
+      box-shadow: 0 7px 16px -10px var(--mod-glow), inset 0 1px 0 rgba(255,255,255,0.65);
+    }
+    .mod-card.is-off .mod-icon { opacity: 0.45; filter: grayscale(0.45); }
+    .mod-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .mod-icon {
+      position: relative;
+      width: 38px; height: 38px; border-radius: 13px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.34);
+      box-shadow:
+        0 6px 14px -3px var(--mod-glow),
+        0 2px 4px rgba(15, 23, 42, 0.22),
+        inset 0 1.5px 1px rgba(255,255,255,0.62),
+        inset 0 -2px 4px rgba(0,0,0,0.22);
+      overflow: hidden;
+    }
+    .mod-icon::before, .d2k-logo::before, .sec-icon::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 48%;
+      background: linear-gradient(180deg, rgba(255,255,255,0.36) 0%, rgba(255,255,255,0) 100%);
+      pointer-events: none;
+    }
+    .mod-name { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .mod-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .mod-pill { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 9999px; }
+    .mini-seg {
+      display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+      border-radius: 9999px; background: var(--seg-bg); border: 1px solid var(--sub-border);
+      margin-top: 4px;
+    }
+    .mini-seg button {
+      border: 0; background: transparent; border-radius: 9999px;
+      padding: 2px 8px; font-size: 11px; font-weight: 700; color: var(--muted);
+      transition: all 0.16s ease;
+    }
+    .mini-seg button.active {
+      background: var(--seg-thumb); color: var(--nav-active-fg);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+    }
+
+    /* Tactile toggle switch */
+    .toggle-btn {
+      position: relative; width: 46px; height: 26px;
+      border-radius: 9999px; flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.28);
+      background: rgba(120, 120, 128, 0.28);
+      padding: 0;
+      transition: background 0.25s ease, box-shadow 0.25s ease;
+    }
+    .toggle-btn.on {
+      background: var(--tgl-bg, linear-gradient(135deg, #0a84ff, #0066dc));
+      box-shadow: 0 3px 10px var(--mod-glow, rgba(10,132,255,0.35));
+    }
+    .toggle-btn::before {
+      content: ""; position: absolute; left: 8px; top: 50%;
+      width: 1.5px; height: 7px; transform: translateY(-50%);
+      border-radius: 2px; background: rgba(255,255,255,0.8); opacity: 0;
+    }
+    .toggle-btn.on::before { opacity: 1; }
+    .toggle-btn::after {
+      content: ""; position: absolute; right: 7px; top: 50%;
+      width: 5.5px; height: 5.5px; transform: translateY(-50%);
+      border-radius: 50%; border: 1.5px solid rgba(120,120,130,0.6); opacity: 1;
+    }
+    .toggle-btn.on::after { opacity: 0; }
+    .toggle-knob {
+      position: absolute; top: 2px; left: 2px;
+      width: 20px; height: 20px; border-radius: 9999px;
+      background: linear-gradient(180deg, #fff 0%, #eff4fa 100%);
+      box-shadow: 0 2px 5px rgba(0,0,0,0.22);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .toggle-btn.on .toggle-knob { transform: translateX(20px); }
+    .toggle-sm { width: 38px; height: 22px; }
+    .toggle-sm .toggle-knob { width: 16px; height: 16px; top: 2px; left: 2px; }
+    .toggle-sm.on .toggle-knob { transform: translateX(16px); }
+    .toggle-sm::before, .toggle-sm::after { display: none; }
+    .sel-mini {
+      border-radius: 10px; padding: 3px 8px; font-size: 12px; font-weight: 700;
+      border: 1px solid var(--cyan-bd); background: var(--cyan-bg); color: var(--cyan-fg);
+      font-family: inherit; cursor: pointer;
+    }
+    .sel-mini option { background: #1e293b; color: #f8fafc; }
+    body.theme-light .sel-mini option { background: #f6f0e4; color: #231f1a; }
+
+    /* Flow summary branded cards */
+    .flow-stack { flex: 1; display: flex; flex-direction: column; gap: 9px; }
+    .flow-row {
+      flex: 1;
+      border-radius: 18px;
+      padding: 11px 12px;
+      background: var(--sub-bg);
+      border: 1px solid var(--row-border);
+      box-shadow: 0 7px 16px -10px var(--row-glow), inset 0 1px 0 rgba(255,255,255,0.55);
+      display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+    }
+    .flow-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .flow-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .flow-title { font-size: 13.5px; font-weight: 700; }
+    .flow-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+    .flow-chip { border-radius: 11px; padding: 5px 4px; }
+    .flow-chip-lbl { font-size: 11.5px; color: var(--muted); }
+    .flow-chip-val { font-size: 13.5px; font-weight: 700; margin-top: 1px; }
+    .flow-d2k-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .flow-d2k-tile { border-radius: 14px; padding: 6px 9px; display: flex; align-items: center; gap: 8px; }
+    .flow-foot {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--muted);
+      border-top: 1px solid var(--divider); padding-top: 5px;
+    }
+
+    /* Live micro-animations */
+    .eq-bars { display: inline-flex; align-items: flex-end; gap: 2.5px; height: 14px; }
+    .eq-bars span { width: 3px; border-radius: 2px; background: linear-gradient(180deg, #38bdf8, #0284c7); animation: eqBounce 1.2s ease-in-out infinite alternate; }
+    .eq-bars span:nth-child(2) { animation-delay: 0.25s; }
+    .eq-bars span:nth-child(3) { animation-delay: 0.5s; }
+    .eq-bars span:nth-child(4) { animation-delay: 0.15s; }
+    @keyframes eqBounce { 0% { height: 4px; opacity: 0.55; } 100% { height: 14px; opacity: 1; } }
+
+    .dpi-radar { position: relative; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .dpi-radar::before, .dpi-radar::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid #6366f1; animation: radarWave 1.8s ease-out infinite; }
+    .dpi-radar::after { animation-delay: 0.9s; }
+    .dpi-radar i { width: 5px; height: 5px; border-radius: 50%; background: #6366f1; display: block; }
+    @keyframes radarWave { 0% { transform: scale(0.45); opacity: 0.9; } 100% { transform: scale(1.35); opacity: 0; } }
+
+    .dns-flow { display: inline-flex; align-items: center; gap: 3px; height: 14px; flex-shrink: 0; }
+    .dns-flow span { width: 4.5px; height: 4.5px; border-radius: 50%; background: #10b981; animation: dnsHop 1.3s ease-in-out infinite; }
+    .dns-flow span:nth-child(2) { animation-delay: 0.22s; }
+    .dns-flow span:nth-child(3) { animation-delay: 0.44s; }
+    @keyframes dnsHop { 0%, 100% { transform: translateY(2px); opacity: 0.4; } 50% { transform: translateY(-3px); opacity: 1; } }
+
+    .cpu-bars { display: inline-flex; align-items: flex-end; gap: 2.5px; height: 14px; flex-shrink: 0; }
+    .cpu-bars span { width: 3px; border-radius: 2px; background: linear-gradient(180deg, #fbbf24, #d97706); animation: eqBounce 1.5s ease-in-out infinite alternate; }
+    .cpu-bars span:nth-child(2) { animation-delay: 0.35s; }
+    .cpu-bars span:nth-child(3) { animation-delay: 0.7s; }
+
+    .mini-3d-orb {
+      width: 30px; height: 30px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 12px; color: #fff; flex-shrink: 0;
+      background: radial-gradient(circle at 32% 28%, #a5b4fc 0%, #6366f1 55%, #3730a3 100%);
+      border: 1.5px solid rgba(255,255,255,0.75);
+      box-shadow: 0 4px 10px -2px rgba(99,102,241,0.52), inset 0 2px 3px rgba(255,255,255,0.65);
+    }
+
+    /* Section accent cards */
+    .sec-card { position: relative; overflow: hidden; border-radius: 26px; padding: 16px 18px; }
+    .sec-card::before {
+      content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: 2.5px;
+      border-radius: 0 0 6px 6px;
+      background: var(--sec-accent, linear-gradient(90deg, #0a84ff, #38bdf8));
+      opacity: 0.8;
+    }
+    .sec-icon {
+      position: relative;
+      width: 36px; height: 36px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+      color: #fff; font-size: 14px; font-weight: 700;
+      background: var(--sec-accent);
+      border: 1px solid rgba(255,255,255,0.30);
+      box-shadow:
+        0 6px 14px -3px var(--sec-glow, rgba(10,132,255,0.4)),
+        0 2px 4px rgba(15,23,42,0.18),
+        inset 0 1.5px 1px rgba(255,255,255,0.55),
+        inset 0 -2px 3px rgba(0,0,0,0.18);
+      overflow: hidden;
+    }
+
+    /* Top header */
+    .top-bar {
+      border-radius: 24px;
+      padding: 13px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .top-bar h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.015em; }
+    .top-bar p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .status-chip {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 12px; border-radius: 9999px;
+      font-size: 12px; font-weight: 600;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .dot-ok { background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,0.6); }
+    .dot-off { background: #ef4444; }
+    .dot-warn { background: #f59e0b; }
+
+    /* Overview top trio */
+    .top-trio {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      align-items: stretch;
+    }
+    .top-trio > .sec-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .card-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+    .card-head-left > div:last-child { min-width: 0; flex: 1; }
+    .card-head h2 { margin: 0; font-size: 16.5px; font-weight: 700; line-height: 1.15; }
+    .card-head .sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .group-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 10px; border-radius: 12px; font-size: 13.5px;
+    }
+    .group-list { display: flex; flex-direction: column; gap: 6px; }
+    .group-ico {
+      width: 26px; height: 26px; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 1px 3px rgba(15,23,42,0.10);
+    }
+    .group-ico svg { width: 14px; height: 14px; display: block; }
+    .core-row { display: flex; align-items: center; gap: 9px; font-size: 12px; }
+    .core-lbl { width: 50px; color: var(--muted); font-weight: 600; flex-shrink: 0; }
+    .bar-track { flex: 1; height: 8px; border-radius: 9999px; background: var(--track); overflow: hidden; display: flex; }
+    .bar-fill { height: 100%; border-radius: 9999px; transition: width 0.55s ease; }
+    .core-val { width: 34px; text-align: right; font-weight: 700; }
+
+    /* D2K Hero Workspace */
+    .d2k-hero {
+      flex: 1; display: flex; flex-direction: column; gap: 16px;
+      border-radius: 28px; padding: 18px 20px;
+    }
+    .d2k-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--divider);
+    }
+    .d2k-logo {
+      position: relative;
+      width: 46px; height: 46px; border-radius: 15px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+      background: linear-gradient(145deg, #27251c, #14130d);
+      border: 1px solid rgba(255,255,255,0.22);
+      box-shadow:
+        0 7px 16px -4px rgba(20, 19, 13, 0.52),
+        0 2px 5px rgba(232, 71, 15, 0.25),
+        inset 0 1.5px 1px rgba(255,255,255,0.26),
+        inset 0 -2px 4px rgba(0,0,0,0.45);
+      overflow: hidden;
+    }
+    .d2k-title { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+    .d2k-sub { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); }
+    .subsec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+    .subsec-head h3 { margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .subsec-head span { font-size: 12.5px; color: var(--muted); }
+
+    /* Outer clip container prevents scrollbar thumbs from ever poking past rounded corners */
+    .scroll-clip {
+      position: relative;
+      border-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      flex: none;
+      min-height: 0;
+    }
+    .d2k-split .scroll-clip {
+      height: 536px;
+    }
+    .scroll-clip::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 18px;
+      background: linear-gradient(to bottom, transparent, var(--sub-bg));
+      pointer-events: none;
+      z-index: 3;
+    }
+    .scroll-clip.no-fade::after { display: none; }
+
+    /* Prominent counter pills (#6) */
+    .count-pill {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 34px; padding: 3px 11px; border-radius: 9999px;
+      font-size: 14px; font-weight: 800; line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+    }
+    .count-pill-fam { background: var(--cnt-fam-bg); border: 1px solid var(--cnt-fam-bd); color: var(--cnt-fam-fg); }
+    .count-pill-box { background: var(--cnt-box-bg); border: 1px solid var(--cnt-box-bd); color: var(--cnt-box-fg); }
+    .count-pill-search { background: var(--sub-bg); border: 1px solid var(--sub-border); color: var(--muted); font-size: 12px; font-weight: 700; padding: 2px 10px; }
+    .count-pill-search.active { background: var(--btn-amber-bg); border-color: var(--btn-amber-bd); color: var(--btn-amber-fg); }
+
+    /* Fixed-height Sliding Liquid Glass 7-step track (#8 — exact 3 full search rows) */
+    .searches-box {
+      padding: 9px; display: flex; flex-direction: column; gap: 7px;
+      height: 258px; min-height: 258px; max-height: 258px;
+      overflow-y: auto; border-radius: 0;
+    }
+    .searches-empty {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; gap: 6px; padding: 12px;
+    }
+    .searches-empty-title {
+      font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--ok);
+    }
+    .searches-empty-sub { font-size: 12.5px; color: var(--muted); }
+    .search-row { border-radius: 13px; padding: 6px 10px; background: rgba(120, 130, 150, 0.07); flex-shrink: 0; }
+    .search-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; margin-bottom: 6px; }
+    .lg-track-wrap {
+      position: relative;
+      display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+      padding: 4px; border-radius: 9999px;
+      background: var(--seg-bg);
+      border: 1px solid var(--sub-border);
+      overflow: hidden;
+    }
+    .lg-track-fill {
+      position: absolute; left: 4px; top: 4px; bottom: 4px;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, rgba(10,132,255,0.14), rgba(10,132,255,0.30));
+      transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    .lg-track-lens {
+      position: absolute; top: 2px; bottom: 2px; left: 4px;
+      width: calc((100% - 8px) / 7);
+      border-radius: 9999px;
+      background: var(--lens-bg);
+      border: 1px solid var(--lens-border);
+      backdrop-filter: blur(10px) saturate(200%);
+      -webkit-backdrop-filter: blur(10px) saturate(200%);
+      box-shadow:
+        0 4px 14px -2px rgba(10, 132, 255, 0.28),
+        0 1px 3px rgba(15, 23, 42, 0.12),
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+        inset 0 -1.5px 3px rgba(10, 132, 255, 0.18);
+      transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none; z-index: 1;
+      overflow: hidden;
+    }
+    .lg-track-lens::before {
+      content: "";
+      position: absolute;
+      top: 1px; left: 8%; right: 8%; height: 46%;
+      border-radius: 9999px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0) 100%);
+      pointer-events: none;
+    }
+    .lg-track-step {
+      position: relative; z-index: 2;
+      font-size: 11.5px; font-weight: 500; text-align: center;
+      padding: 4px 2px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      color: var(--muted);
+    }
+    .lg-track-step.active { color: var(--lens-fg); font-weight: 700; }
+
+    /* Bottom split: Families + 3D Chests */
+    .d2k-split {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 5fr 7fr;
+      gap: 16px;
+      min-height: 0;
+    }
+    .scroll-box {
+      border-radius: 0;
+      padding: 12px 12px 20px;
+      max-height: none;
+      height: 100%;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      flex: 1;
+    }
+    .scroll-box::-webkit-scrollbar,
+    .searches-box::-webkit-scrollbar,
+    .mono-box::-webkit-scrollbar,
+    .tbl-wrap::-webkit-scrollbar,
+    textarea.preset-ed::-webkit-scrollbar,
+    .sidebar-card::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scroll-box::-webkit-scrollbar-button,
+    .searches-box::-webkit-scrollbar-button,
+    .mono-box::-webkit-scrollbar-button,
+    .tbl-wrap::-webkit-scrollbar-button,
+    textarea.preset-ed::-webkit-scrollbar-button,
+    .sidebar-card::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    .scroll-box::-webkit-scrollbar-track,
+    .searches-box::-webkit-scrollbar-track,
+    .mono-box::-webkit-scrollbar-track,
+    .tbl-wrap::-webkit-scrollbar-track,
+    textarea.preset-ed::-webkit-scrollbar-track,
+    .sidebar-card::-webkit-scrollbar-track { background: transparent; margin: 12px 0; }
+    .scroll-box::-webkit-scrollbar-thumb,
+    .searches-box::-webkit-scrollbar-thumb,
+    .mono-box::-webkit-scrollbar-thumb,
+    .tbl-wrap::-webkit-scrollbar-thumb,
+    textarea.preset-ed::-webkit-scrollbar-thumb,
+    .sidebar-card::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 9999px; }
+    .mono-box::-webkit-scrollbar-corner,
+    .scroll-box::-webkit-scrollbar-corner { background: transparent; }
+
+    .fam-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px 8px;
+      place-items: start center;
+    }
+    .fam-item {
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      text-align: center; width: 100%;
+    }
+    .fam-crystal-stage {
+      position: relative;
+      width: 78px; height: 68px;
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+    .fam-item:hover .fam-crystal-stage {
+      transform: translateY(-5px) scale(1.07);
+    }
+    .fam-crystal-img {
+      width: 76px; height: 76px; object-fit: contain;
+      filter: drop-shadow(0 7px 10px rgba(24, 34, 58, 0.22));
+      pointer-events: none;
+    }
+    .fam-crystal-glyph {
+      position: absolute;
+      left: 50%; top: 41%;
+      transform: translate(-50%, -50%) scaleY(0.61) rotate(-45deg);
+      display: flex; align-items: center; justify-content: center;
+      color: var(--chip-fg, #334155);
+      pointer-events: none;
+    }
+    .fam-crystal-glyph svg {
+      width: 22px; height: 22px;
+    }
+    .fam-chip-mono {
+      font-size: 14px; font-weight: 800; letter-spacing: -0.02em;
+      line-height: 1;
+    }
+    .fam-name { font-size: 12.5px; font-weight: 700; max-width: 100%; margin-top: -2px; }
+    .fam-cnt { font-size: 11.5px; font-weight: 600; }
+
+    /* 3D Cubic Chests on diagonal glass pedestals */
+    .crates-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    .scifi-crate { border-radius: 18px; }
+    .scifi-crate summary {
+      list-style: none; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center;
+      padding: 4px;
+    }
+    .scifi-crate summary::-webkit-details-marker { display: none; }
+    .chest-pedestal { display: flex; flex-direction: column; align-items: center; width: 100%; }
+    .chest-stage {
+      position: relative; width: 110px; height: 116px;
+      display: flex; align-items: center; justify-content: center;
+      z-index: 2; margin-bottom: -14px;
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+    .scifi-crate:hover .chest-stage { transform: translateY(-4px) scale(1.05); }
+    .scifi-crate[open] .chest-stage { transform: translateY(-5px) scale(1.07); }
+    .chest-stage img.crate-3d { width: 100%; height: 100%; object-fit: contain; }
+    .chest-glass-num {
+      position: absolute; left: 30%; top: 63%;
+      transform: translate(-50%, -50%) skewY(26deg);
+      font-size: 16px; font-weight: 800; color: #fff; letter-spacing: -0.02em;
+      padding: 0; background: none; border: 0; box-shadow: none;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.75), 0 0 8px rgba(0,0,0,0.45), 0 0 12px var(--chest-glow, rgba(10,132,255,0.9));
+      pointer-events: none; line-height: 1;
+    }
+    .chest-glass-num.num-3 { font-size: 14px; }
+    .chest-plinth {
+      width: 100%; border-radius: 14px; padding: 16px 8px 7px; text-align: center;
+      background: var(--plinth-bg);
+      border: 1px solid var(--sub-border);
+      transform: perspective(360px) rotateX(12deg);
+      box-shadow: 0 6px 14px -6px rgba(15,28,56,0.16);
+    }
+    .crate-name { font-size: 12.5px; font-weight: 700; }
+    .crate-kind { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+    .scifi-drawer {
+      margin: 4px 2px 2px; border-radius: 11px; padding: 8px 9px;
+      font-size: 12px; color: var(--muted); text-align: left;
+      background: var(--sub-bg); border: 1px solid var(--sub-border);
+      overflow-wrap: anywhere; line-height: 1.45;
+    }
+
+    /* Tables / Expert panels */
+    .panel-card { border-radius: 26px; padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 100%; }
+    .panel-card h2 { margin: 0; font-size: 18px; font-weight: 700; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; min-width: 0; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; min-width: 0; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; min-width: 0; }
+    .grid-2 > *, .grid-3 > *, .grid-5 > * { min-width: 0; max-width: 100%; }
+    .stat-tile { border-radius: 20px; padding: 14px 16px; }
+    .stat-tile .lbl { font-size: 12px; color: var(--muted); }
+    .stat-tile .val { font-size: 24px; font-weight: 800; margin-top: 3px; }
+    .tbl-wrap { overflow-x: auto; position: relative; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12.5px; padding: 0 8px 10px; border-bottom: 1px solid var(--divider); white-space: nowrap; }
+    td { padding: 10px 8px; border-bottom: 1px solid var(--divider); }
+    td.nowrap { white-space: nowrap; }
+    tr:last-child td { border-bottom: 0; }
+    .mono-box {
+      border-radius: 0; padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px; line-height: 1.55;
+      max-height: 520px; min-height: 420px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    textarea.preset-ed {
+      width: 100%; min-height: 140px; border-radius: 14px; padding: 10px 12px;
+      border: 1px solid var(--sub-border);
+      background: var(--input-bg); color: inherit;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px; resize: vertical;
+    }
+    .standby-banner {
+      border-radius: 14px; padding: 12px 14px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+      font-size: 13px;
+    }
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      border-radius: 9999px; padding: 10px 20px;
+      font-size: 12.5px; font-weight: 600;
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease; z-index: 80;
+    }
+    .toast.show { opacity: 1; }
+    .fade-in { animation: fadeUp 0.24s ease; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Chips, inputs, clickable cards */
+    .chip-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .chip-btn {
+      border-radius: 9999px; padding: 5px 12px; font-size: 12px; font-weight: 600;
+      background: var(--sub-bg); border: 1px solid var(--sub-border); color: var(--muted);
+      transition: all 0.16s ease;
+    }
+    .chip-btn.active { background: var(--btn-blue-bg); border-color: var(--btn-blue-bd); color: var(--btn-blue-fg); font-weight: 700; }
+    .inp {
+      width: 100%; border-radius: 14px; padding: 9px 12px;
+      border: 1px solid var(--sub-border); background: var(--input-bg); color: inherit;
+      font-family: inherit; font-size: 13px;
+    }
+    .inp:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .entry-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; min-width: 0; max-width: 100%; }
+    .entry-list::-webkit-scrollbar { width: 6px; }
+    .entry-list::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    .entry-list::-webkit-scrollbar-track { background: transparent; margin: 6px 0; }
+    .entry-list::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 9999px; }
+    .entry-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; border-radius: 12px; background: var(--input-bg); border: 1px solid var(--sub-border);
+      font-size: 12.5px; min-width: 0; max-width: 100%; overflow: hidden; flex-shrink: 0;
+    }
+    .entry-del {
+      width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--btn-red-bd);
+      background: var(--btn-red-bg); color: var(--btn-red-fg); font-size: 11px; font-weight: 800;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .prof-card {
+      border-radius: 18px; padding: 14px; text-align: left; width: 100%;
+      background: var(--sub-bg); border: 1.5px solid var(--sub-border);
+      transition: border-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+    }
+    .prof-card:hover { transform: translateY(-2px); border-color: var(--btn-blue-bd); }
+    .prof-card.active { border-color: var(--accent); box-shadow: 0 6px 18px -8px rgba(10,132,255,0.45); }
+    .health-card { cursor: pointer; transition: transform 0.18s ease, border-color 0.2s ease; }
+    .health-card:hover { transform: translateY(-1px); border-color: var(--health-bd); }
+    .health-kpi { font-size: 14px; font-weight: 800; padding: 3px 10px; border-radius: 9999px; border: 1px solid transparent; white-space: nowrap; flex-shrink: 0; }
+    .health-kpi-ok { background: var(--health-bg); border-color: var(--health-bd); color: var(--health-fg); }
+    .health-txt { color: var(--health-fg); }
+
+    /* Selfcheck modal */
+    .sc-overlay {
+      position: fixed; inset: 0; z-index: 90;
+      background: rgba(15, 12, 8, 0.38);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .sc-overlay.open { display: flex; }
+    .sc-card {
+      width: min(660px, 100%); max-height: 86vh;
+      border-radius: 26px; padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .sc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .sc-title { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.015em; }
+    .sc-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .sc-list {
+      max-height: 52vh; overflow-y: auto; padding: 6px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .sc-list::-webkit-scrollbar { width: 6px; }
+    .sc-list::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    .sc-list::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
+    .sc-list::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 9999px; }
+    .sc-row {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 9px 11px; border-radius: 14px;
+      background: var(--sub-bg); border: 1px solid var(--sub-border);
+    }
+    .sc-row.warn { background: rgba(245, 158, 11, 0.10); border-color: rgba(245, 158, 11, 0.35); }
+    .sc-row.fail { background: rgba(239, 68, 68, 0.10); border-color: rgba(239, 68, 68, 0.38); }
+    .sc-ico {
+      width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800; color: #fff; margin-top: 1px;
+    }
+    .sc-ico.ok { background: #22c55e; }
+    .sc-ico.warn { background: #f59e0b; }
+    .sc-ico.fail { background: #ef4444; }
+    .sc-ico.skip { background: #64748b; }
+    .sc-body { min-width: 0; flex: 1; }
+    .sc-line1 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+    .sc-name { font-size: 13.5px; font-weight: 700; }
+    .sc-detail { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .sc-what { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .sc-loading {
+      padding: 28px 16px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      color: var(--muted); font-size: 13px;
+    }
+    .sc-spinner {
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 3px solid var(--track); border-top-color: var(--accent);
+      animation: scSpin 0.8s linear infinite;
+    }
+    @keyframes scSpin { to { transform: rotate(360deg); } }
+    .sc-how { font-size: 11.5px; color: var(--muted); padding: 6px 10px; border-radius: 12px; background: var(--sub-bg); border: 1px solid var(--sub-border); }
+    .sc-how summary { cursor: pointer; font-weight: 600; }
+    .sc-how p { margin: 6px 0 2px; line-height: 1.45; }
+    .sc-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .btn-danger { color: var(--danger); border-color: rgba(239, 68, 68, 0.35); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Mobile bottom dock */
+    .mobile-dock { display: none; }
+    .dock-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      padding: 6px 8px; border-radius: 14px; font-size: 10px; font-weight: 600;
+      border: 0; background: transparent; color: var(--muted); min-width: 50px;
+    }
+    .dock-btn.active { background: var(--nav-active-bg); color: var(--nav-active-fg); }
+
+    /* Responsive breakpoints */
+    @media (max-width: 1380px) {
+      .d2k-split { grid-template-columns: 1fr; }
+      .fam-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    }
+    @media (max-width: 1120px) {
+      .top-trio { grid-template-columns: 1fr; }
+      .grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-5 > :last-child { grid-column: 1 / -1; }
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 1023px) {
+      .shell { flex-direction: column; padding: 12px; gap: 12px; }
+      .sidebar { width: 100%; position: static; height: auto; }
+      .sidebar-card { overflow-y: visible; }
+      #expertNav { display: none !important; }
+      body.expert-active .mobile-dock {
+        display: flex; position: fixed; bottom: 10px; left: 10px; right: 10px;
+        border-radius: 22px; padding: 5px; justify-content: space-around; z-index: 50;
+      }
+      body.expert-active .shell { padding-bottom: 84px; }
+      .d2k-split .scroll-clip { height: 360px; }
+      .crates-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .fam-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+      .chest-stage { width: 92px; height: 96px; margin-bottom: -10px; }
+      .chest-glass-num { font-size: 13px; }
+      .chest-glass-num.num-3 { font-size: 12px; }
+      .chest-plinth { transform: none; padding: 12px 6px 6px; }
+      .fam-crystal-stage { width: 62px; height: 54px; }
+      .fam-crystal-img { width: 62px; height: 62px; }
+      .fam-crystal-glyph svg { width: 18px; height: 18px; }
+      .lg-track-step { font-size: 9.5px; padding: 4px 1px; }
+      .toast { bottom: 82px; max-width: 92vw; text-align: center; }
+      .tbl-wrap { -webkit-overflow-scrolling: touch; box-shadow: inset -12px 0 12px -12px rgba(0,0,0,0.22); }
+      .sc-card { max-height: 88vh; padding: 14px 15px; }
+      .sc-foot { justify-content: stretch; }
+      .sc-foot .btn { flex: 1; text-align: center; }
+    }
+  </style>
+</head>
+<body id="pageBody" class="theme-light">
+
+  <div class="shell">
+
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar">
+      <div class="glass sidebar-card">
+
+        <!-- Brand -->
+        <div class="brand-row">
+          <div class="brand-left">
+            <div class="brand-logo" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3C7.5 8 6 12.5 6 16.5a6 6 0 0 0 12 0C18 12.5 16.5 8 12 3z"/>
+                <path d="M12 10v9"/>
+              </svg>
+            </div>
+            <div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion">v0.1</span></div>
+              <div class="brand-sub">DPI · DNS · MASQUE</div>
+            </div>
+          </div>
+          <button class="btn btn-icon" onclick="toggleTheme()" title="Сменить тему"><span id="themeIcon">☾</span></button>
+        </div>
+
+        <!-- Mode Switcher -->
+        <div class="seg-track" role="tablist">
+          <div id="segThumb" class="seg-thumb"></div>
+          <button class="seg-btn" id="btnAuto" onclick="setMode('auto')">Автопилот</button>
+          <button class="seg-btn muted" id="btnExpert" onclick="setMode('expert')">Эксперт</button>
+        </div>
+
+        <!-- Expert Navigation (5 dedicated expert tabs, no duplicate Overview) -->
+        <nav id="expertNav" class="expert-nav hidden">
+          <button class="nav-item active" data-tab="d2k" onclick="openTab('d2k', true)">
+            <span class="nav-ico sub-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg></span><span>D2K Движок</span>
+            <span id="navD2kMode" class="pill-mini ok-txt" style="margin-left:auto;background:rgba(34,197,94,0.12);">—</span>
+          </button>
+          <button class="nav-item" data-tab="groups" onclick="openTab('groups', true)">
+            <span class="nav-ico sub-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6h5a4 4 0 0 1 0 8h-3a4 4 0 0 0 0 8h5"/></svg></span><span>Группы и маршруты</span>
+          </button>
+          <button class="nav-item" data-tab="smartdns" onclick="openTab('smartdns', true)">
+            <span class="nav-ico sub-pill"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5 14.4 9.1 21 11.5 14.4 13.9 12 20.5 9.6 13.9 3 11.5 9.6 9.1 12 2.5Z"/></svg></span><span>DNS / SmartDNS</span>
+          </button>
+          <button class="nav-item" data-tab="logs" onclick="openTab('logs', true)">
+            <span class="nav-ico sub-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span><span>Журнал событий</span>
+          </button>
+          <button class="nav-item" data-tab="expert" onclick="openTab('expert', true)">
+            <span class="nav-ico sub-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="18" r="2" fill="currentColor"/></svg></span><span>Транспорт и лимиты</span>
+          </button>
+        </nav>
+
+        <!-- Module Toggles -->
+        <div class="sec-divider">
+          <div class="sec-hdr">
+            <div class="sec-hdr-left">
+              <span class="sec-badge" style="background:linear-gradient(145deg,#38bdf8,#0284c7);"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="white"/><circle cx="15" cy="17" r="2.5" fill="white"/></svg></span>
+              <span class="sec-hdr-title">Управление модулями</span>
+            </div>
+            <span id="modActiveBadge" class="pill-mini ok-txt" style="background:rgba(34,197,94,0.12);">— / 3</span>
+          </div>
+
+          <div class="mod-list">
+            <!-- Telegram (with direct WARP / D2K route switch on main screen) -->
+            <div id="mc-telegram" class="mod-card is-on" style="--mod-border:rgba(42,171,238,0.44);--mod-glow:rgba(42,171,238,0.34);--tgl-bg:linear-gradient(135deg,#38bdf8,#0284c7);">
+              <div class="mod-left">
+                <div class="mod-icon" style="background:linear-gradient(145deg,#38bdf8,#0284c7);">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M21.5 4.2 3.4 11.2c-1.2.5-1.2 1.2-.2 1.5l4.6 1.4 1.8 5.4c.2.6.1.9.8.9.5 0 .8-.2 1.1-.6l2.6-2.5 5.4 4c1 .5 1.7.3 1.9-.9l3.1-14.6c.4-1.4-.5-2.1-1.4-1.6Z"/></svg>
+                </div>
+                <div style="min-width:0">
+                  <div class="mod-name"><span>Telegram</span><span id="mp-telegram" class="mod-pill" style="background:var(--pill-tg-bg);color:var(--pill-tg-fg);">Вкл</span></div>
+                  <div class="mini-seg" role="group" aria-label="Маршрут Telegram">
+                    <button id="sideTg-usque" type="button" onclick="setTgBackend('usque')">WARP</button>
+                    <button id="sideTg-d2ktg" type="button" onclick="setTgBackend('d2ktg')">D2K</button>
+                  </div>
+                </div>
+              </div>
+              <button id="tg-telegram" class="toggle-btn on" aria-label="Telegram" onclick="toggleMod('telegram')"><span class="toggle-knob"></span></button>
+            </div>
+
+            <!-- WARP Tunnel (usque0) -->
+            <div id="mc-youtube_iptv" class="mod-card is-on" style="--mod-border:rgba(249,115,22,0.42);--mod-glow:rgba(249,115,22,0.34);--tgl-bg:linear-gradient(135deg,#fb923c,#ea580c);">
+              <div class="mod-left">
+                <div class="mod-icon" style="background:linear-gradient(145deg,#fb923c,#ea580c);">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a5 5 0 1 1 1.4-9.8A6 6 0 0 1 21 12.5a3.5 3.5 0 0 1-3.5 6.5Z" fill="rgba(255,255,255,0.22)"/><path d="M13 10.5 10.5 14h3L11.5 17" stroke="white" stroke-width="2"/></svg>
+                </div>
+                <div style="min-width:0">
+                  <div class="mod-name"><span>WARP туннель</span><span id="mp-youtube_iptv" class="mod-pill" style="background:var(--btn-amber-bg);color:var(--btn-amber-fg);">Вкл</span></div>
+                  <div id="md-youtube_iptv" class="mod-desc truncate">usque0 • MASQUE</div>
+                </div>
+              </div>
+              <button id="tg-youtube_iptv" class="toggle-btn on" aria-label="WARP туннель" onclick="toggleMod('youtube_iptv')"><span class="toggle-knob"></span></button>
+            </div>
+
+            <!-- AI & SmartDNS -->
+            <div id="mc-smartdns" class="mod-card is-off" style="--mod-border:rgba(6,182,212,0.42);--mod-glow:rgba(6,182,212,0.32);--tgl-bg:linear-gradient(135deg,#22d3ee,#0284c7);">
+              <div class="mod-left">
+                <div class="mod-icon" style="background:linear-gradient(145deg,#22d3ee,#0284c7);">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M12 2.5 14.3 9.2 21 11.5 14.3 13.8 12 20.5 9.7 13.8 3 11.5 9.7 9.2 12 2.5Z"/><circle cx="18.5" cy="5.5" r="1.5" fill="rgba(255,255,255,0.9)"/></svg>
+                </div>
+                <div style="min-width:0">
+                  <div class="mod-name"><span>ИИ и SmartDNS</span><span id="mp-smartdns" class="mod-pill muted" style="background:rgba(100,116,139,0.16);">Внешн.</span></div>
+                  <div id="md-smartdns" class="mod-desc truncate">Проверка DNS...</div>
+                </div>
+              </div>
+              <button id="tg-smartdns" class="toggle-btn off" aria-label="SmartDNS" onclick="toggleMod('smartdns')"><span class="toggle-knob"></span></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Flow Summary (Full-height rich cards with themed animations) -->
+        <div class="sec-divider" style="flex:1;display:flex;flex-direction:column;">
+          <div class="sec-hdr">
+            <div class="sec-hdr-left">
+              <span class="sec-badge" style="background:linear-gradient(145deg,#22d3ee,#0284c7);"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span>
+              <span class="sec-hdr-title">Сводка потоков</span>
+            </div>
+            <span id="pollBadge" class="muted" style="font-size:11px;font-weight:600;">Ожидание...</span>
+          </div>
+
+          <div class="flow-stack tabular">
+            <!-- MASQUE -->
+            <div class="flow-row" style="--row-border:rgba(6,182,212,0.44);--row-glow:rgba(6,182,212,0.34);">
+              <div class="flow-head">
+                <div class="flow-title-wrap">
+                  <div class="eq-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                  <span class="flow-title truncate">Туннель MASQUE</span>
+                </div>
+                <span id="flColoBadge" class="pill-mini accent-txt" style="background:rgba(6,182,212,0.15);">usque0</span>
+              </div>
+              <div class="flow-metrics">
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">Входящий</div><div class="flow-chip-val accent-txt" id="flDl">↓ 0.0</div></div>
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">Исходящий</div><div class="flow-chip-val" id="flUl">↑ 0.0</div></div>
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">Всего</div><div class="flow-chip-val" id="flTotal">0 МБ</div></div>
+              </div>
+              <div class="flow-foot">
+                <span id="flProto">HTTP/3 QUIC</span>
+                <span id="flRules" class="ok-txt" style="font-weight:600;">● 0 правил</span>
+              </div>
+            </div>
+
+            <!-- D2K -->
+            <div class="flow-row" style="--row-border:rgba(99,102,241,0.46);--row-glow:rgba(99,102,241,0.34);">
+              <div class="flow-head">
+                <div class="flow-title-wrap">
+                  <span class="dpi-radar" aria-hidden="true"><i></i></span>
+                  <span class="flow-title truncate">Обход DPI (D2K)</span>
+                </div>
+                <span id="flTargets" class="indigo-txt" style="font-size:15px;font-weight:800;">0</span>
+              </div>
+              <div class="flow-d2k-grid">
+                <div class="sub-pill flow-d2k-tile">
+                  <img id="sidebarFamChip" alt="" style="width:34px;height:34px;object-fit:contain;filter:drop-shadow(0 3px 5px rgba(15,28,56,0.22));flex-shrink:0;" />
+                  <div style="line-height:1.15;"><div id="flFamCount" style="font-size:12px;font-weight:700;">0 семейств</div><div class="muted" style="font-size:11px;">активно</div></div>
+                </div>
+                <div class="sub-pill flow-d2k-tile">
+                  <img id="sidebarNeutralChest" alt="" style="width:32px;height:32px;object-fit:contain;filter:drop-shadow(0 3px 5px rgba(15,28,56,0.22));flex-shrink:0;" />
+                  <div style="line-height:1.15;"><div id="flBoxCount" style="font-size:12px;font-weight:700;">0 коробок</div><div class="muted" style="font-size:11px;">ТСПУ</div></div>
+                </div>
+              </div>
+              <div class="flow-foot">
+                <span id="flQueue">Очередь 2000</span>
+                <span id="flD2kState" class="ok-txt" style="font-weight:600;">● Apply</span>
+              </div>
+            </div>
+
+            <!-- DNS & AI (clean status card — controls live in top SmartDNS card & Expert tab) -->
+            <div class="flow-row" style="--row-border:rgba(16,185,129,0.44);--row-glow:rgba(16,185,129,0.30);">
+              <div class="flow-head">
+                <div class="flow-title-wrap">
+                  <span class="dns-flow" aria-hidden="true"><span></span><span></span><span></span></span>
+                  <span class="flow-title truncate">DNS и сервисы ИИ</span>
+                </div>
+                <span class="pill-mini ok-txt" style="background:var(--btn-green-bg);">Активно</span>
+              </div>
+              <div class="flow-metrics">
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">Режим</div><div class="flow-chip-val ok-txt" id="flDnsMode">—</div></div>
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">Узел</div><div class="flow-chip-val" id="flDnsHost">—</div></div>
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">ИИ-DNS</div><div class="flow-chip-val" id="flAiDns">—</div></div>
+              </div>
+              <div class="flow-foot">
+                <span id="flDnsSub">AI напрямую (мимо WARP)</span>
+                <span id="flAiState" class="ok-txt" style="font-weight:700;">● ИИ: Вкл</span>
+              </div>
+            </div>
+
+            <!-- Router Pulse (#1 left sidebar pulse + CPU & Disk temp) -->
+            <div class="flow-row" style="--row-border:rgba(245,158,11,0.44);--row-glow:rgba(245,158,11,0.30);">
+              <div class="flow-head">
+                <div class="flow-title-wrap">
+                  <span class="cpu-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+                  <span id="flModel" class="flow-title truncate">Роутер</span>
+                </div>
+                <span id="flProfile" class="pill-mini warn-txt" style="background:rgba(245,158,11,0.15);">—</span>
+              </div>
+              <div class="flow-metrics">
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">CPU</div><div class="flow-chip-val warn-txt" id="flCpu">0%</div></div>
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">RAM</div><div class="flow-chip-val accent-txt" id="flRam">0 МБ</div></div>
+                <div class="sub-pill flow-chip"><div class="flow-chip-lbl">CPU °C</div><div class="flow-chip-val" id="flTemp">—</div></div>
+              </div>
+              <div class="flow-foot">
+                <span id="flDiskTemp">Диск: —</span>
+                <span id="flOpt">/opt —</span>
+                <span id="flCt">CT —</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Router & Unified Updates (#9) -->
+        <div class="sec-divider" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="sub-pill" style="border-radius:16px;padding:10px 12px;font-size:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong id="sideModel">—</strong>
+              <span id="sideArch" class="muted"></span>
+            </div>
+            <div id="sideUptime" class="muted" style="font-size:11px;margin-top:3px;">Аптайм —</div>
+            <div class="ok-txt" style="font-size:11px;font-weight:700;margin-top:4px;">● Fail-Open активен</div>
+          </div>
+          <button class="btn btn-green btn-full" onclick="checkAllUpdates()">Проверить все обновления</button>
+        </div>
+
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE -->
+    <div class="workspace">
+
+      <!-- Top Header Bar -->
+      <header class="glass top-bar">
+        <div>
+          <h1 id="pageTitle">Обзор</h1>
+          <p id="pageSub">Живая сводка обходов, D2K и ресурсов роутера</p>
+        </div>
+        <div class="top-actions">
+          <div class="sub-pill status-chip">
+            <span id="topDot" class="dot dot-ok"></span>
+            <span id="topTunnelTxt">usque0</span>
+          </div>
+          <button class="btn btn-blue" onclick="runSelfcheck()">Самодиагностика</button>
+          <button class="btn btn-green" onclick="openProbeModal()">Проверить сайт</button>
+          <button class="btn btn-amber" onclick="doBackup()">Бэкап</button>
+          <button class="btn btn-red" onclick="openRollbackModal()">Откат</button>
+        </div>
+      </header>
+
+      <!-- TAB 1: OVERVIEW -->
+      <main id="tab-overview" class="fade-in" style="flex:1;display:flex;flex-direction:column;gap:14px;">
+
+        <!-- Top 3 balanced cards -->
+        <section class="top-trio">
+          <!-- Card 1: Bypass Groups (#2 + Добавить) — Warm Amber -->
+          <div class="glass sec-card" style="--sec-accent:linear-gradient(135deg,#f59e0b,#d97706);--sec-glow:rgba(245,158,11,0.4);">
+            <div class="card-head">
+              <div class="card-head-left">
+                <div class="sec-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6h5a4 4 0 0 1 0 8h-3a4 4 0 0 0 0 8h5"/></svg></div>
+                <div><h2>Группы обхода</h2><div class="sub">Маршруты и пресеты</div></div>
+              </div>
+              <button class="btn btn-sm btn-amber" onclick="openAddRuleModal('custom')">+ Добавить</button>
+            </div>
+            <div class="group-list tabular">
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:rgba(225,29,72,0.13);color:#e11d48;"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C2 8.9 2 12 2 12s0 3.1.4 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8ZM10 15.2V8.8l5.3 3.2-5.3 3.2Z"/></svg></span><strong>YouTube</strong></div>
+                <span id="grpYt" style="font-weight:700;">—</span>
+              </div>
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:rgba(14,165,233,0.14);color:#0284c7;"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 4.2 3.4 11.2c-1.2.5-1.2 1.2-.2 1.5l4.6 1.4 1.8 5.4c.2.6.1.9.8.9.5 0 .8-.2 1.1-.6l2.6-2.5 5.4 4c1 .5 1.7.3 1.9-.9l3.1-14.6c.4-1.4-.5-2.1-1.4-1.6Z"/></svg></span><strong>Telegram</strong></div>
+                <span id="grpTg" style="font-weight:700;">—</span>
+              </div>
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:rgba(245,158,11,0.15);color:#d97706;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><path d="m9 3 3 3 3-3"/></svg></span><strong>IPTV</strong></div>
+                <span id="grpIptv" style="font-weight:700;">—</span>
+              </div>
+              <div class="sub-pill group-row" style="cursor:pointer;" onclick="openGroupsTab()" title="Открыть управление своими маршрутами и возврат в D2K">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:rgba(10,132,255,0.14);color:#0369a1;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><strong>Свои и исключ.</strong></div>
+                <span id="grpCustom" style="font-weight:700;">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Network Health (#1) — Calm Emerald Green -->
+          <div class="glass sec-card health-card" onclick="openHealthReport()" title="Нажмите, чтобы открыть последний отчёт самодиагностики" style="--sec-accent:linear-gradient(135deg,#10b981,#059669);--sec-glow:rgba(16,185,129,0.38);">
+            <div class="card-head">
+              <div class="card-head-left">
+                <div class="sec-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+                <div><h2>Здоровье сети</h2><div id="healthSub" class="sub">Нажмите для проверки</div></div>
+              </div>
+              <span id="healthKpi" class="health-kpi health-kpi-ok">—</span>
+            </div>
+            <div class="group-list tabular">
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--health-bg);color:var(--health-fg);"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="8,5 19,12 8,19"/></svg></span><strong>YouTube MASQUE</strong></div>
+                <span id="hlYt" class="health-txt" style="font-weight:700;">—</span>
+              </div>
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--health-bg);color:var(--health-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><strong>Прямой WAN</strong></div>
+                <span id="hlWan" class="health-txt" style="font-weight:700;">Fail-Open</span>
+              </div>
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--health-bg);color:var(--health-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9.5 4.5-1 8-4.5 8-9.5V7l-8-4Z"/></svg></span><strong>DNS и WARP</strong></div>
+                <span id="hlDns" style="font-weight:700;">—</span>
+              </div>
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--health-bg);color:var(--health-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><strong>D2K live.json</strong></div>
+                <span id="hlD2k" class="health-txt" style="font-weight:700;">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: SmartDNS & AI Quick Controls (Autopilot) -->
+          <div class="glass sec-card" style="--sec-accent:linear-gradient(135deg,#06b6d4,#0284c7);--sec-glow:rgba(6,182,212,0.4);">
+            <div class="card-head">
+              <div class="card-head-left">
+                <div class="sec-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="white"><path d="M12 2.5 14.4 9.1 21 11.5 14.4 13.9 12 20.5 9.6 13.9 3 11.5 9.6 9.1 12 2.5Z"/></svg></div>
+                <div><h2>SmartDNS и ИИ</h2><div id="sdCardSub" class="sub">Внешний DNS • AI</div></div>
+              </div>
+              <button class="btn btn-sm btn-blue" onclick="openSmartdnsSettings()">Настроить</button>
+            </div>
+            <div class="group-list tabular">
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--cyan-bg);color:var(--cyan-fg);"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5 14.4 9.1 21 11.5 14.4 13.9 12 20.5 9.6 13.9 3 11.5 9.6 9.1 12 2.5Z"/></svg></span><strong>Сервисы ИИ</strong></div>
+                <button id="qt-ai" class="toggle-btn toggle-sm on" style="--tgl-bg:linear-gradient(135deg,#22d3ee,#0284c7);--mod-glow:rgba(6,182,212,0.35);" aria-label="Сервисы ИИ" onclick="toggleQuickSdns('ai_enabled')"><span class="toggle-knob"></span></button>
+              </div>
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--cyan-bg);color:var(--cyan-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><strong>DoH-шифрование</strong></div>
+                <button id="qt-doh" class="toggle-btn toggle-sm off" style="--tgl-bg:linear-gradient(135deg,#22d3ee,#0284c7);--mod-glow:rgba(6,182,212,0.35);" aria-label="DoH-шифрование" onclick="toggleQuickSdns('doh_enabled')"><span class="toggle-knob"></span></button>
+              </div>
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--cyan-bg);color:var(--cyan-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="4"/><path d="M8 10v4M6 12h4"/><circle cx="15.5" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="13" r="1" fill="currentColor" stroke="none"/></svg></span><strong>Игры и медиа</strong></div>
+                <button id="qt-gaming" class="toggle-btn toggle-sm off" style="--tgl-bg:linear-gradient(135deg,#22d3ee,#0284c7);--mod-glow:rgba(6,182,212,0.35);" aria-label="Игры и медиа" onclick="toggleQuickSdns('gaming_enabled')"><span class="toggle-knob"></span></button>
+              </div>
+              <div class="sub-pill group-row">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--cyan-bg);color:var(--cyan-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7" cy="7" r="1" fill="currentColor" stroke="none"/><circle cx="7" cy="17" r="1" fill="currentColor" stroke="none"/></svg></span><strong>Провайдер ИИ</strong></div>
+                <select id="qtProvider" class="sel-mini" onchange="changeQuickProvider(this.value)" aria-label="Провайдер ИИ">
+                  <option value="comss">Comss.one</option>
+                  <option value="dns-ai">DNS-AI</option>
+                  <option value="geohide-eu">GeoHide EU</option>
+                  <option value="astracat">AstraCat</option>
+                  <option value="magicdns">MagicDNS</option>
+                  <option value="dagami">Dagami</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Full-Width D2K Hero Workspace -->
+        <section class="glass sec-card d2k-hero" style="--sec-accent:linear-gradient(90deg,#6366f1,#8b5cf6,#0a84ff);--sec-glow:rgba(99,102,241,0.45);">
+          <div class="d2k-head">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div class="d2k-logo" aria-hidden="true">
+                <svg width="30" height="30" viewBox="0 0 32 32" fill="none">
+                  <path d="M4 20h7c2 0 3-1.2 3.6-3l.8-2.4C16 12.8 17 12 18.6 12c1.6 0 2.6.8 3.2 2.6l.8 2.4c.6 1.8 1.6 3 3.6 3H28" stroke="#f1eee6" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="14.5" y="17.5" width="8" height="6" rx="1.1" fill="#e8470f"/>
+                </svg>
+              </div>
+              <div>
+                <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;">
+                  <h2 class="d2k-title">D2K</h2>
+                  <span id="d2kModeBadge" class="pill-mini ok-txt" style="background:rgba(34,197,94,0.14);font-size:12px;padding:3px 10px;">—</span>
+                  <span id="d2kVerBadge" class="sub-pill pill-mini muted" style="font-size:12px;padding:3px 10px;">—</span>
+                  <button id="d2kRecBadge" class="btn btn-sm btn-amber hidden" onclick="openGroupsTab()">Рекомендации в WARP: 0</button>
+                </div>
+                <p id="d2kHeroSub" class="d2k-sub">Ожидание данных из /tmp/d2k/live.json...</p>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-green" onclick="checkD2kUpdate()">Проверить обновления</button>
+              <button class="btn btn-blue" onclick="restartD2k()">Перезапуск D2K</button>
+              <button id="btnD2kPower" class="btn btn-red" onclick="stopD2k()">Остановить D2K</button>
+            </div>
+          </div>
+
+          <!-- Live Searches (#8 fixed-height) -->
+          <div>
+            <div class="subsec-head">
+              <h3>Текущие подборы</h3>
+              <span id="searchCountLbl" class="count-pill count-pill-search">0 активных</span>
+            </div>
+            <div class="scroll-clip sub-pill no-fade">
+              <div id="d2kSearchesBox" class="searches-box"></div>
+            </div>
+          </div>
+
+          <!-- Families & 3D Crates (#6 prominent counter pills + exact 2 rows) -->
+          <div class="d2k-split">
+            <div style="display:flex;flex-direction:column;">
+              <div class="subsec-head">
+                <h3>Семейства</h3>
+                <span id="famCountLbl" class="count-pill count-pill-fam">0</span>
+              </div>
+              <div class="scroll-clip sub-pill">
+                <div class="scroll-box">
+                  <div id="famMedallionsGrid" class="fam-grid"></div>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;">
+              <div class="subsec-head">
+                <h3>Коробки ТСПУ</h3>
+                <span id="boxCountLbl" class="count-pill count-pill-box">0</span>
+              </div>
+              <div class="scroll-clip sub-pill">
+                <div class="scroll-box">
+                  <div id="scifiCratesGrid" class="crates-grid"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- TAB 2: D2K ENGINE -->
+      <main id="tab-d2k" class="hidden fade-in" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="glass panel-card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
+            <div>
+              <h2>D2K — Dynamic2Keenetic</h2>
+              <div id="d2kTabMeta" class="muted" style="font-size:12.5px;margin-top:3px;">—</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-green" onclick="checkD2kUpdate()">Проверить обновления</button>
+              <button class="btn btn-blue" onclick="installD2kUpdate()">Установить обновление</button>
+              <button class="btn btn-blue" onclick="restartD2k()">Перезапуск</button>
+              <button id="btnD2kPower2" class="btn btn-red" onclick="stopD2k()">Остановить D2K</button>
+            </div>
+          </div>
+        </div>
+        <div class="grid-5 tabular">
+          <div class="glass stat-tile"><div class="lbl">Семейств</div><div id="dtFam" class="val indigo-txt">0</div></div>
+          <div class="glass stat-tile"><div class="lbl">Коробок</div><div id="dtBox" class="val accent-txt">0</div></div>
+          <div class="glass stat-tile"><div class="lbl">Целей</div><div id="dtTgt" class="val ok-txt">0</div></div>
+          <div class="glass stat-tile"><div class="lbl">Замеров</div><div id="dtMeas" class="val">0 / 0</div></div>
+          <div class="glass stat-tile"><div class="lbl">В очереди</div><div id="dtQueue" class="val">0</div></div>
+        </div>
+        <div class="glass panel-card">
+          <h2>Список семейств и планов</h2>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Доменный суффикс</th><th>Протокол</th><th>План</th><th>Целей</th><th>Статус</th></tr></thead>
+              <tbody id="d2kFamTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+
+      <!-- TAB 3: GROUPS & PRESETS (mass lists, Telegram route, LAN devices, D2K->WARP recommendations) -->
+      <main id="tab-groups" class="hidden fade-in" style="display:flex;flex-direction:column;gap:14px;">
+
+        <!-- Recommendations: D2K -> WARP (#10) -->
+        <div class="glass panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h2>Рекомендации в WARP (от D2K)</h2>
+              <div class="muted" style="font-size:12px;margin-top:2px;">Домены, для которых D2K долго не может подобрать стратегию. Переводите в WARP в 1 клик.</div>
+            </div>
+            <label class="sub-pill" style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:9999px;font-size:12px;cursor:pointer;">
+              <span>Авто-страховка WARP</span>
+              <button id="btnAutoFailover" type="button" class="toggle-btn toggle-sm off" style="--tgl-bg:linear-gradient(135deg,#f59e0b,#d97706);--mod-glow:rgba(245,158,11,0.35);" onclick="toggleAutoFailover()"><span class="toggle-knob"></span></button>
+            </label>
+          </div>
+          <div id="warpRecsBox" class="entry-list"><div class="muted" style="font-size:12.5px;">Сейчас проблемных кандидатов нет — D2K справляется со всеми целями.</div></div>
+        </div>
+
+        <!-- Temporary WARP Fallbacks -> GitHub Issue Report for D2K & Return to D2K -->
+        <div class="glass panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h2>Временно в WARP (отчёт для автора D2K)</h2>
+              <div class="muted" style="font-size:12px;margin-top:2px;">Список сайтов, переведённых из-за проблем D2K. Можно сформировать багрепорт на GitHub или проверить и вернуть обратно в D2K.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-blue" onclick="recheckAllFallbacks()">Проверить возврат в D2K</button>
+              <button class="btn btn-amber" onclick="openD2kIssueModal()">Отчёт автору D2K (GitHub)</button>
+            </div>
+          </div>
+          <div id="d2kFallbacksBox" class="entry-list"><div class="muted" style="font-size:12.5px;">Пока нет сайтов, временно переведённых в WARP через диагностику.</div></div>
+        </div>
+
+        <!-- Groups & LAN Devices (#5 & #6) -->
+        <div class="glass panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+              <h2>Группы маршрутов и устройства сети</h2>
+              <div class="muted" style="font-size:12px;margin-top:2px;">Добавляйте списки сайтов/IP целыми группами или выбирайте устройства прямо из списка роутера.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-green" onclick="openAddRuleModal('custom')">+ Добавить список / сайт</button>
+              <button class="btn btn-blue" onclick="openAddRuleModal('exclude_clients')">+ Выбрать устройство</button>
+              <button class="btn" onclick="loadPresets();loadLanDevices()">Обновить</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="sub-pill" style="border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>Свои группы (через usque0)</strong>
+                <span id="customCntPill" class="count-pill count-pill-box" style="font-size:12px;padding:2px 9px;">0</span>
+              </div>
+              <div id="customEntriesList" class="entry-list"><div class="muted" style="font-size:12px;">Загрузка...</div></div>
+            </div>
+            <div class="sub-pill" style="border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <strong>Устройства сети (исключения)</strong>
+                <span id="exclCntPill" class="count-pill count-pill-fam" style="font-size:12px;padding:2px 9px;">0</span>
+              </div>
+              <input id="lanDevSearch" class="inp" style="padding:6px 10px;font-size:12px;" placeholder="Поиск устройства по имени или IP..." oninput="renderLanDevices()" />
+              <div id="lanDevicesList" class="entry-list"><div class="muted" style="font-size:12px;">Загрузка устройств с роутера...</div></div>
+            </div>
+          </div>
+
+          <details class="sc-how" style="padding:10px 14px;">
+            <summary>Текстовый редактор списков (для опытных)</summary>
+            <div class="grid-2" style="margin-top:10px;">
+              <div>
+                <strong>custom.list</strong>
+                <textarea id="edCustom" class="preset-ed" style="margin-top:6px;" placeholder="# IP или CIDR по одному на строку"></textarea>
+                <button class="btn btn-green" style="margin-top:8px;" onclick="savePreset('custom')">Сохранить custom.list</button>
+              </div>
+              <div>
+                <strong>exclude_clients.list</strong>
+                <textarea id="edExclude" class="preset-ed" style="margin-top:6px;" placeholder="# IP клиентов LAN"></textarea>
+                <button class="btn btn-green" style="margin-top:8px;" onclick="savePreset('exclude_clients')">Сохранить exclude_clients.list</button>
+              </div>
+            </div>
+          </details>
+
+          <div class="grid-3">
+            <div class="sub-pill" style="border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:rgba(225,29,72,0.13);color:#e11d48;"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C2 8.9 2 12 2 12s0 3.1.4 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8ZM10 15.2V8.8l5.3 3.2-5.3 3.2Z"/></svg></span><strong>YouTube</strong></div>
+                <span id="preYtCnt" class="count-pill count-pill-box" style="font-size:11.5px;padding:2px 8px;">0</span>
+              </div>
+              <div id="preYt" class="entry-list" style="max-height:160px;"></div>
+            </div>
+            <div class="sub-pill" style="border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:rgba(14,165,233,0.14);color:#0284c7;"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 4.2 3.4 11.2c-1.2.5-1.2 1.2-.2 1.5l4.6 1.4 1.8 5.4c.2.6.1.9.8.9.5 0 .8-.2 1.1-.6l2.6-2.5 5.4 4c1 .5 1.7.3 1.9-.9l3.1-14.6c.4-1.4-.5-2.1-1.4-1.6Z"/></svg></span><strong>Telegram</strong></div>
+                <span id="preTgCnt" class="count-pill count-pill-box" style="font-size:11.5px;padding:2px 8px;">0</span>
+              </div>
+              <div id="preTg" class="entry-list" style="max-height:160px;"></div>
+            </div>
+            <div class="sub-pill" style="border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:rgba(245,158,11,0.15);color:#d97706;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><path d="m9 3 3 3 3-3"/></svg></span><strong>IPTV</strong></div>
+                <span id="preIptvCnt" class="count-pill count-pill-box" style="font-size:11.5px;padding:2px 8px;">0</span>
+              </div>
+              <div id="preIptv" class="entry-list" style="max-height:160px;"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- TAB 4: DNS / SMARTDNS (#5) -->
+      <main id="tab-smartdns" class="hidden fade-in" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="glass panel-card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
+            <div>
+              <h2>DNS и SmartDNS (ИИ и обход гео-блокировок)</h2>
+              <div id="sdnsSub" class="muted" style="font-size:12.5px;margin-top:2px;">Управление DNS-режимом, DoH-провайдерами ИИ и проверкой обновлений SmartDNS.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-green" onclick="checkSmartdnsUpdate()">Проверить обновления SmartDNS</button>
+              <button class="btn btn-green" onclick="saveSmartdnsSettings()">Сохранить настройки DNS</button>
+            </div>
+          </div>
+
+          <div class="grid-3" style="font-size:12.5px;">
+            <button type="button" id="sdMode-external" class="prof-card" onclick="selectSdnsMode('external')">
+              <div style="display:flex;justify-content:space-between;align-items:center;"><strong>Внешний DNS</strong><span class="pill-mini ok-txt" style="background:var(--btn-green-bg);">AdGuard</span></div>
+              <div class="muted" style="margin-top:5px;">Используется ваш внешний DNS-сервер в LAN (например, AdGuard Home). Не конфликтует с существующей сетью.</div>
+            </button>
+            <button type="button" id="sdMode-local" class="prof-card" onclick="selectSdnsMode('local')">
+              <div style="display:flex;justify-content:space-between;align-items:center;"><strong>Локальный SmartDNS</strong><span id="sdLocalBadge" class="pill-mini muted" style="background:var(--sub-bg);">Entware</span></div>
+              <div class="muted" style="margin-top:5px;">Локальный кэширующий резолвер на роутере (порт 5353) с DoH-апстримами для ИИ и медиа.</div>
+            </button>
+            <button type="button" id="sdMode-system" class="prof-card" onclick="selectSdnsMode('system')">
+              <div style="display:flex;justify-content:space-between;align-items:center;"><strong>Системный (NDM)</strong><span class="pill-mini muted" style="background:var(--sub-bg);">Базовый</span></div>
+              <div class="muted" style="margin-top:5px;">Стандартный системный DNS прошивки Keenetic / Netcraze без локальных прокси.</div>
+            </button>
+          </div>
+
+          <div class="grid-2">
+            <div class="sub-pill" style="border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+              <strong>Параметры узла и провайдера ИИ</strong>
+              <label style="font-size:12px;" class="muted">IP внешнего DNS (для режима «Внешний DNS»):
+                <div style="display:flex;gap:6px;margin-top:4px;">
+                  <input id="inpExtDns" class="inp" placeholder="192.168.1.84" />
+                  <button type="button" class="btn btn-blue" style="white-space:nowrap;" onclick="detectRouterDns()">Автопоиск</button>
+                </div>
+              </label>
+              <label style="font-size:12px;" class="muted">Провайдер DoH для сервисов ИИ (из SmartDNS Manager):
+                <div style="display:flex;gap:6px;margin-top:4px;">
+                  <select id="selAiProvider" class="inp">
+                    <option value="comss">Comss.one — https://dns.comss.one/dns-query</option>
+                    <option value="dns-ai">DNS-AI — https://dns.dns-ai.ru/dns-query</option>
+                    <option value="geohide-eu">GeoHide EU — https://eu.geohide.ru/dns-query</option>
+                    <option value="astracat">AstraCat — https://dns.astracat.ru/dns-query</option>
+                    <option value="magicdns">MagicDNS — https://dns.magicdns.ru/dns-query</option>
+                    <option value="dagami">Dagami — https://dns.dagami.ru/dns-query</option>
+                  </select>
+                  <button id="btnTestAiProv" type="button" class="btn btn-amber" style="white-space:nowrap;" onclick="testAiProviders()">Тест мс</button>
+                </div>
+              </label>
+              <div id="aiProvTestBox" class="hidden" style="display:flex;flex-direction:column;gap:5px;font-size:12px;"></div>
+            </div>
+
+            <div class="sub-pill" style="border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+              <strong>Категории и функции DNS</strong>
+              <label class="group-row sub-pill" style="cursor:pointer;">
+                <span><strong>Сервисы ИИ</strong> <span class="muted">(ChatGPT, Gemini, Claude, Copilot)</span></span>
+                <input type="checkbox" id="chkSdnsAi" checked />
+              </label>
+              <label class="group-row sub-pill" style="cursor:pointer;">
+                <span><strong>DoH-шифрование запросов</strong> <span class="muted">(HTTPS DNS)</span></span>
+                <input type="checkbox" id="chkSdnsDoh" />
+              </label>
+              <label class="group-row sub-pill" style="cursor:pointer;">
+                <span><strong>Игровые и медиа-листы</strong> <span class="muted">(SmartDNS пресеты)</span></span>
+                <input type="checkbox" id="chkSdnsGaming" />
+              </label>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- TAB 5: LOGS (#4 filters, pause, verbose, clear, GitHub diag download) -->
+      <main id="tab-logs" class="hidden fade-in">
+        <div class="glass panel-card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
+            <div>
+              <h2>Журнал событий</h2>
+              <div class="muted" style="font-size:12px;margin-top:2px;">События FSR, туннеля usque и движка D2K. Диагностика автоматически очищает WAN IP и ключи.</div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:7px;">
+              <button id="btnLogPause" class="btn btn-blue" onclick="toggleLogPause()">Автообновление: Вкл</button>
+              <button id="btnLogVerbose" class="btn" onclick="toggleLogVerbose()">Подробный лог: Выкл</button>
+              <button class="btn btn-red" onclick="clearFsrLog()">Очистить лог FSR</button>
+              <a class="btn btn-amber" href="/cgi-bin/api.cgi?action=diag_export" download style="text-decoration:none;display:inline-flex;align-items:center;">Скачать диагностику для GitHub</a>
+            </div>
+          </div>
+          <div class="chip-bar" id="logFilterBar">
+            <button class="chip-btn active" data-src="all" onclick="setLogFilter('all')">Все</button>
+            <button class="chip-btn" data-src="fsr" onclick="setLogFilter('fsr')">FSR</button>
+            <button class="chip-btn" data-src="usque" onclick="setLogFilter('usque')">usque</button>
+            <button class="chip-btn" data-src="d2k" onclick="setLogFilter('d2k')">D2K</button>
+          </div>
+          <div class="scroll-clip sub-pill no-fade">
+            <div id="logsBox" class="mono-box">Загрузка журнала...</div>
+          </div>
+        </div>
+      </main>
+
+      <!-- TAB 6: TRANSPORT, PROCESSES & PROFILES (#3 merged) -->
+      <main id="tab-expert" class="hidden fade-in" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="glass panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h2>Транспорт и системные лимиты</h2>
+              <div class="muted" style="font-size:12.5px;margin-top:2px;">В режиме «Авто» туннель работает по HTTP/3 (QUIC), а при блокировке UDP сам переходит на HTTP/2 (TCP).</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="chip-bar">
+                <button id="trBtn-auto" class="chip-btn" onclick="setUsqueTransport('auto')">Авто (H3 → H2)</button>
+                <button id="trBtn-h3" class="chip-btn" onclick="setUsqueTransport('h3')">Только HTTP/3</button>
+                <button id="trBtn-h2" class="chip-btn" onclick="setUsqueTransport('h2')">Только HTTP/2</button>
+              </div>
+              <button class="btn btn-blue" onclick="reconnectWarp()">Переподключить WARP</button>
+            </div>
+          </div>
+          <div id="expertInfoGrid" class="grid-2" style="font-size:13px;"></div>
+        </div>
+
+        <div class="glass panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h2>Активные процессы</h2>
+            <span id="procSumLbl" class="muted tabular" style="font-size:12.5px;">—</span>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Процесс</th><th>Статус</th><th>PID</th><th>RAM (VmRSS)</th><th>Управление</th></tr></thead>
+              <tbody id="procTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="glass panel-card">
+          <div>
+            <h2>Профили памяти</h2>
+            <div class="muted" style="font-size:12px;margin-top:2px;">Нажмите на профиль, чтобы переключить лимит GOMEMLIMIT и режим работы.</div>
+          </div>
+          <div class="grid-3" style="font-size:12.5px;">
+            <button type="button" id="prof-lite" class="prof-card" onclick="switchProfile('lite')">
+              <strong>Lite • 128 МБ</strong>
+              <div class="muted" style="margin-top:4px;">zram + usque (GOMEMLIMIT=12M: Telegram, YouTube, IPTV) ≈ 18 МБ</div>
+            </button>
+            <button type="button" id="prof-standard" class="prof-card" onclick="switchProfile('standard')">
+              <strong>Standard • 256 МБ</strong>
+              <div class="muted" style="margin-top:4px;">D2K (без d2ktg) + usque (16M) ≈ 38 МБ</div>
+            </button>
+            <button type="button" id="prof-full" class="prof-card" onclick="switchProfile('full')">
+              <strong>Full • 512+ МБ</strong>
+              <div class="muted" style="margin-top:4px;">Все модули без ограничений (24M)</div>
+            </button>
+          </div>
+        </div>
+      </main>
+
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Dock (visible only in Expert mode on <1024px — 5 expert tabs) -->
+  <nav id="mobileDock" class="mobile-dock glass">
+    <button class="dock-btn active" data-tab="d2k" onclick="openTab('d2k', true)"><span>⚡</span><span>D2K</span></button>
+    <button class="dock-btn" data-tab="groups" onclick="openTab('groups', true)"><span>▤</span><span>Группы</span></button>
+    <button class="dock-btn" data-tab="smartdns" onclick="openTab('smartdns', true)"><span>✦</span><span>DNS</span></button>
+    <button class="dock-btn" data-tab="logs" onclick="openTab('logs', true)"><span>≡</span><span>Логи</span></button>
+    <button class="dock-btn" data-tab="expert" onclick="openTab('expert', true)"><span>⚙</span><span>Лимиты</span></button>
+  </nav>
+
+  <!-- Add Rule / Bulk List / LAN Device Picker Modal (#5 & #6) -->
+  <div id="addRuleModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="addRuleTitle" onclick="if(event.target===this)closeAddRuleModal()">
+    <div class="glass sc-card" style="width:min(540px,100%);">
+      <div class="sc-head">
+        <div>
+          <h2 id="addRuleTitle" class="sc-title">Добавить маршруты или исключения</h2>
+          <div class="sc-sub">Вставьте один домен или сразу список IP/сайтов — либо выберите устройство из сети роутера</div>
+        </div>
+        <button class="btn btn-icon" aria-label="Закрыть" onclick="closeAddRuleModal()">✕</button>
+      </div>
+      <div class="chip-bar">
+        <button id="arTab-custom" class="chip-btn active" onclick="switchAddRuleTab('custom')">Сайты и списки (в WARP)</button>
+        <button id="arTab-exclude_clients" class="chip-btn" onclick="switchAddRuleTab('exclude_clients')">Устройства LAN (напрямую)</button>
+      </div>
+
+      <!-- Pane 1: Bulk domains/IPs -->
+      <div id="arPane-custom" style="display:flex;flex-direction:column;gap:10px;">
+        <label style="font-size:12px;" class="muted">Название группы (необязательно):
+          <input id="addRuleGroup" class="inp" style="margin-top:4px;" placeholder="например: PlayStation, Roblox, Работа" />
+        </label>
+        <label style="font-size:12px;" class="muted">Сайты, IP или подсети (по одному на строку — можно вставить сразу списком):
+          <textarea id="addRuleBulkText" class="preset-ed" style="margin-top:4px;min-height:110px;" placeholder="example.com&#10;185.60.112.0/22&#10;1.2.3.4"></textarea>
+        </label>
+        <div class="sc-foot">
+          <button class="btn" onclick="closeAddRuleModal()">Отмена</button>
+          <button id="btnAddRuleSubmit" class="btn btn-green" onclick="submitBulkAdd()">Добавить в WARP</button>
+        </div>
+      </div>
+
+      <!-- Pane 2: Live LAN Devices picker -->
+      <div id="arPane-exclude_clients" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+        <input id="modalDevSearch" class="inp" style="padding:7px 10px;font-size:12.5px;" placeholder="Найти устройство по имени или IP..." oninput="renderModalDevices()" />
+        <div class="scroll-clip sub-pill no-fade">
+          <div id="modalDevicesList" class="sc-list" style="max-height:260px;"></div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <input id="modalManualIp" class="inp" style="padding:7px 10px;font-size:12.5px;" placeholder="IP вручную (192.168.1.x)" />
+          <button class="btn btn-blue" style="white-space:nowrap;" onclick="addManualExclude()">Исключить IP</button>
+        </div>
+        <div class="sc-foot">
+          <button class="btn btn-primary" onclick="closeAddRuleModal()">Готово</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smart Rollback Modal (#3) -->
+  <div id="rollbackModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="rbTitle" onclick="if(event.target===this)closeRollbackModal()">
+    <div class="glass sc-card" style="width:min(540px,100%);">
+      <div class="sc-head">
+        <div>
+          <h2 id="rbTitle" class="sc-title">Точки отката FSR</h2>
+          <div class="sc-sub">Авто-снимки создаются перед каждым изменением DNS, маршрутов или профиля</div>
+        </div>
+        <button class="btn btn-icon" aria-label="Закрыть" onclick="closeRollbackModal()">✕</button>
+      </div>
+      <div class="scroll-clip sub-pill no-fade">
+        <div id="rbList" class="sc-list"></div>
+      </div>
+      <div class="sc-foot">
+        <button class="btn btn-amber" onclick="doBackup().then(openRollbackModal)">Создать бэкап сейчас</button>
+        <button class="btn btn-primary" onclick="closeRollbackModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified Updates Modal (#9) -->
+  <div id="updModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="updTitle" onclick="if(event.target===this)closeUpdModal()">
+    <div class="glass sc-card" style="width:min(560px,100%);">
+      <div class="sc-head">
+        <div>
+          <h2 id="updTitle" class="sc-title">Обновления компонентов</h2>
+          <div id="updSummary" class="sc-sub">Проверка версий FSR, D2K, usque и SmartDNS</div>
+        </div>
+        <button class="btn btn-icon" aria-label="Закрыть" onclick="closeUpdModal()">✕</button>
+      </div>
+      <div class="scroll-clip sub-pill no-fade">
+        <div id="updList" class="sc-list"></div>
+      </div>
+      <div class="sc-foot">
+        <button class="btn btn-blue" onclick="checkAllUpdates()">Проверить снова</button>
+        <button class="btn btn-primary" onclick="closeUpdModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Selfcheck Modal -->
+  <div id="scModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="scTitle" onclick="if(event.target===this)closeSelfcheck()">
+    <div class="glass sc-card">
+      <div class="sc-head">
+        <div>
+          <h2 id="scTitle" class="sc-title">Самодиагностика FSR</h2>
+          <div id="scSummary" class="sc-sub">Готово к запуску</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span id="scBadge" class="sub-pill pill-mini muted">Проверка…</span>
+          <button class="btn btn-icon" aria-label="Закрыть" onclick="closeSelfcheck()">✕</button>
+        </div>
+      </div>
+
+      <div class="scroll-clip sub-pill no-fade">
+        <div id="scList" class="sc-list"></div>
+      </div>
+
+      <details class="sc-how">
+        <summary>Как работает самодиагностика</summary>
+        <p>Проверка выполняется прямо на роутере только в режиме чтения — она ничего не меняет в настройках и не перезапускает службы. Последовательно проверяются процессы, интерфейс туннеля и маршруты, правила firewall, реальные запросы через Cloudflare WARP / YouTube 204 и прямой интернет (Fail-Open), DNS, состояние и свежесть D2K, Telegram и свободные ресурсы роутера.</p>
+      </details>
+
+      <div class="sc-foot">
+        <button class="btn btn-green" onclick="closeSelfcheck();openProbeModal()">Проверить сайт</button>
+        <button id="scRetry" class="btn" onclick="runSelfcheck()">Повторить проверку</button>
+        <button id="scCopy" class="btn" onclick="copySelfcheck()" disabled>Скопировать отчёт</button>
+        <button class="btn btn-primary" onclick="closeSelfcheck()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Probe Specific Site Modal -->
+  <div id="probeModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="probeTitle" onclick="if(event.target===this)closeProbeModal()">
+    <div class="glass sc-card" style="width:min(560px,100%);">
+      <div class="sc-head">
+        <div>
+          <h2 id="probeTitle" class="sc-title">Диагностика сайта</h2>
+          <div class="sc-sub">Проверяет DNS, прямой канал / D2K, туннель WARP и коробки ТСПУ прямо с роутера</div>
+        </div>
+        <button class="btn btn-icon" aria-label="Закрыть" onclick="closeProbeModal()">✕</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <input id="probeDomainInp" class="inp" placeholder="например: x.com, instagram.com, discord.com" onkeydown="if(event.key==='Enter')runSiteProbe()" />
+        <button id="btnRunProbe" class="btn btn-green" style="white-space:nowrap;" onclick="runSiteProbe()">Проверить</button>
+      </div>
+      <div id="probeResultBox" style="display:flex;flex-direction:column;gap:8px;">
+        <div class="muted" style="font-size:12.5px;padding:6px 2px;">Введите адрес проблемного сайта и нажмите «Проверить» — роутер определит причину и предложит решение в 1 клик.</div>
+      </div>
+      <div class="sc-foot">
+        <button class="btn btn-primary" onclick="closeProbeModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GitHub Issue Report Modal for D2K Author -->
+  <div id="d2kIssueModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="d2kIssueTitle" onclick="if(event.target===this)closeD2kIssueModal()">
+    <div class="glass sc-card" style="width:min(620px,100%);">
+      <div class="sc-head">
+        <div>
+          <h2 id="d2kIssueTitle" class="sc-title">Отчёт автору D2K для GitHub</h2>
+          <div class="sc-sub">Готовый Markdown-текст без личных IP/MAC — скопируйте или сразу откройте Issue</div>
+        </div>
+        <button class="btn btn-icon" aria-label="Закрыть" onclick="closeD2kIssueModal()">✕</button>
+      </div>
+      <textarea id="d2kIssueText" class="preset-ed" style="min-height:220px;" readonly></textarea>
+      <div class="sc-foot">
+        <button class="btn btn-blue" onclick="copyD2kIssue()">Скопировать Markdown</button>
+        <a id="d2kIssueGhLink" class="btn btn-green" href="https://github.com/necronicle/d2k/issues/new" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">Открыть GitHub Issues D2K</a>
+        <button class="btn btn-primary" onclick="closeD2kIssueModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast glass"></div>
+
+  <script src="/assets.js?v=4"></script>
+  <script>
+    (function () {
+      "use strict";
+      const ASSETS = window.FSR_ASSETS || {};
+      const STEP_NAMES = ["Очередь", "Форма", "Распознаём", "Свойства", "Планы", "Проверка", "Готово"];
+      const TITLES = {
+        overview: ["Обзор", "Живая сводка обходов, здоровья сети и D2K"],
+        d2k: ["D2K Движок", "Семейства, коробки, подборы и обновления"],
+        groups: ["Группы и маршруты", "Добавление сайтов, IP и исключений устройств"],
+        smartdns: ["DNS / SmartDNS", "Режим DNS, DoH-провайдеры ИИ и обновления SmartDNS"],
+        logs: ["Журнал событий", "События FSR, usque0, D2K и экспорт диагностики"],
+        expert: ["Транспорт и лимиты", "Параметры туннеля, процессы и профили памяти"]
+      };
+
+      const spark = new Array(24).fill(0);
+      const monogramCache = {};
+      const openCrates = new Set();
+      let lastFamsSig = "";
+      let lastBoxesSig = "";
+      let lastLogsSig = "";
+      let lastStatus = null;
+      let presetsLoaded = false;
+      let lanDevicesCache = [];
+      let logFilter = "all";
+      let logPaused = false;
+      let sdnsFormInit = false;
+      let selectedSdnsMode = "external";
+
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s == null ? "" : s)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+      function fmtBytes(b) {
+        if (!b || b < 0) return "0 МБ";
+        if (b >= 1073741824) return (b / 1073741824).toFixed(2) + " ГБ";
+        return (b / 1048576).toFixed(1) + " МБ";
+      }
+      function fmtUptime(sec) {
+        sec = Math.max(0, Number(sec) || 0);
+        const d = Math.floor(sec / 86400);
+        const h = Math.floor((sec % 86400) / 3600);
+        const m = Math.floor((sec % 3600) / 60);
+        return (d ? d + "д " : "") + h + "ч " + m + "м";
+      }
+      function hashStr(s) {
+        let h = 2166136261;
+        for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+        return h >>> 0;
+      }
+
+      // 3D Glass medallion generator for any domain without a built-in brand icon
+      function makeMonogram(label, active) {
+        const key = label + "|" + (active ? 1 : 0);
+        if (monogramCache[key]) return monogramCache[key];
+        const c = document.createElement("canvas");
+        c.width = 160; c.height = 160;
+        const ctx = c.getContext("2d");
+        const hue = hashStr(label) % 360;
+        const ring = active ? "#22c55e" : "#3b82f6";
+
+        // Outer metallic bezel
+        const gRim = ctx.createLinearGradient(20, 10, 140, 150);
+        gRim.addColorStop(0, "#f8fafc"); gRim.addColorStop(0.5, "#94a3b8"); gRim.addColorStop(1, "#e2e8f0");
+        ctx.beginPath(); ctx.arc(80, 80, 74, 0, Math.PI * 2); ctx.fillStyle = gRim; ctx.fill();
+
+        // Status ring
+        ctx.beginPath(); ctx.arc(80, 80, 62, 0, Math.PI * 2);
+        ctx.strokeStyle = ring; ctx.lineWidth = 6; ctx.stroke();
+
+        // Frosted inner glass dome
+        const gIn = ctx.createRadialGradient(60, 52, 8, 80, 80, 58);
+        gIn.addColorStop(0, "#ffffff"); gIn.addColorStop(0.7, "#e2e8f0"); gIn.addColorStop(1, "#cbd5e1");
+        ctx.beginPath(); ctx.arc(80, 80, 58, 0, Math.PI * 2); ctx.fillStyle = gIn; ctx.fill();
+
+        // 3D colored badge disk
+        const gBadge = ctx.createLinearGradient(44, 44, 116, 116);
+        gBadge.addColorStop(0, "hsl(" + hue + ",82%,62%)");
+        gBadge.addColorStop(1, "hsl(" + ((hue + 28) % 360) + ",78%,42%)");
+        ctx.beginPath(); ctx.arc(80, 80, 38, 0, Math.PI * 2);
+        ctx.shadowColor = "rgba(15,23,42,0.28)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+        ctx.fillStyle = gBadge; ctx.fill();
+        ctx.shadowColor = "transparent";
+
+        // Crisp 2-letter monogram
+        const clean = label.replace(/^\*\./, "").replace(/^www\./, "");
+        const txt = clean.slice(0, 2).toUpperCase();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "800 32px -apple-system, Segoe UI, sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(txt, 80, 82);
+
+        const url = c.toDataURL("image/png");
+        monogramCache[key] = url;
+        return url;
+      }
+
+      // Authentic 3D isometric glass crystal chips directly extracted from approved mockup #1
+      function famChipHtml(suffix) {
+        const s = (suffix || "").toLowerCase();
+        if (s.includes("youtube") || s.includes("googlevideo") || s.includes("ytimg")) {
+          return `<div class="fam-crystal-stage"><img class="fam-crystal-img" src="${ASSETS.chip_youtube || ''}" alt="YouTube" /></div>`;
+        }
+        if (s.includes("discord")) {
+          return `<div class="fam-crystal-stage"><img class="fam-crystal-img" src="${ASSETS.chip_discord || ''}" alt="Discord" /></div>`;
+        }
+        if (s === "x.com" || s.endsWith(".x.com") || s.includes("twimg") || s.includes("twitter")) {
+          return `<div class="fam-crystal-stage"><img class="fam-crystal-img" src="${ASSETS.chip_x || ''}" alt="X" /></div>`;
+        }
+        if (s.includes("github")) {
+          return `<div class="fam-crystal-stage"><img class="fam-crystal-img" src="${ASSETS.chip_github || ''}" alt="GitHub" /></div>`;
+        }
+        let base = ASSETS.chip_blank_blue || "";
+        let fg = "#3b4990", inner = "";
+        if (s.includes("instagram") || s.includes("cdninstagram")) {
+          base = ASSETS.chip_blank_red || base; fg = "#be185d";
+          inner = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/></svg>`;
+        } else if (s.includes("rutracker")) {
+          base = ASSETS.chip_blank_blue || base; fg = "#1d4ed8";
+          inner = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`;
+        } else if (s.includes("telegram") || s.includes("t.me")) {
+          base = ASSETS.chip_blank_blue || base; fg = "#0369a1";
+          inner = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 4.2 3.4 11.2c-1.2.5-1.2 1.2-.2 1.5l4.6 1.4 1.8 5.4c.2.6.1.9.8.9.5 0 .8-.2 1.1-.6l2.6-2.5 5.4 4c1 .5 1.7.3 1.9-.9l3.1-14.6c.4-1.4-.5-2.1-1.4-1.6Z"/></svg>`;
+        } else if (s.includes("google") || s.includes("gstatic") || s.includes("ggpht")) {
+          base = ASSETS.chip_blank_mint || base; fg = "#0f766e";
+          inner = `<span class="fam-chip-mono" style="font-size:17px;">G</span>`;
+        } else {
+          const palette = [
+            [ASSETS.chip_blank_blue, "#3b4990"],
+            [ASSETS.chip_blank_titan, "#1e293b"],
+            [ASSETS.chip_blank_mint, "#0f766e"],
+            [ASSETS.chip_blank_red, "#b91c1c"]
+          ];
+          const pick = palette[hashStr(suffix || "?") % palette.length];
+          base = pick[0] || base;
+          fg = pick[1];
+          const clean = (suffix || "?").replace(/^\*\./, "").replace(/^www\./, "");
+          const txt = clean.slice(0, 2).toUpperCase();
+          inner = `<span class="fam-chip-mono">${esc(txt)}</span>`;
+        }
+        return `<div class="fam-crystal-stage"><img class="fam-crystal-img" src="${base}" alt="" /><span class="fam-crystal-glyph" style="--chip-fg:${fg};">${inner}</span></div>`;
+      }
+
+      function shortFamName(suffix) {
+        let s = (suffix || "").replace(/^\*\./, "").replace(/^www\./, "");
+        if (s.length > 13) s = s.replace(/\.(com|net|org|ru|io|tv|me)$/, "");
+        return s;
+      }
+
+      function shortProto(proto) {
+        const p = (proto || "").toUpperCase();
+        if (p.includes("QUIC")) return "QUIC";
+        if (p.includes("ECH")) return "ECH";
+        if (p.includes("1.3")) return "TLS 1.3";
+        if (p.includes("1.2")) return "TLS 1.2";
+        if (p.includes("ГОЛОС")) return "Голос";
+        return proto || "TCP";
+      }
+
+      function shortBoxKind(kind) {
+        const k = (kind || "").toLowerCase();
+        if (k.includes("объёму около 16")) return "Отсечка ~16 КБ";
+        if (k.includes("объёму около 32")) return "Отсечка ~32 КБ";
+        if (k.includes("объёму")) return "Отсечка объёма";
+        if (k.includes("ответа на приветствие") || k.includes("тишин")) return "Тишина / Drop";
+        if (k.includes("приветствие повтор")) return "Повтор TLS";
+        if (k.includes("подделанный сброс") || k.includes("rst")) return "Поддельный RST";
+        return kind || "ТСПУ";
+      }
+
+      let toastTimer;
+      function toast(msg) {
+        const t = $("toast");
+        t.textContent = msg;
+        t.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+      }
+
+      async function apiPost(action, bodyObj) {
+        const r = await fetch("/cgi-bin/api.cgi?action=" + encodeURIComponent(action), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-FSR-Token": "1" },
+          body: bodyObj ? JSON.stringify(bodyObj) : "{}"
+        });
+        return r.json();
+      }
+
+      function updateSpark(val) {
+        spark.shift();
+        spark.push(Number(val) || 0);
+        const mx = Math.max(2, ...spark);
+        const pts = spark.map((v, i) => {
+          const x = (i / (spark.length - 1)) * 320;
+          const y = 50 - (v / mx) * 40;
+          return x.toFixed(1) + "," + y.toFixed(1);
+        });
+        $("sparkLine").setAttribute("d", "M" + pts.join(" L"));
+        $("sparkArea").setAttribute("d", "M" + pts.join(" L") + " L320,56 L0,56 Z");
+      }
+
+      function setModCard(id, enabled, pillTxt, descTxt) {
+        const card = $("mc-" + id);
+        const btn = $("tg-" + id);
+        const pill = $("mp-" + id);
+        const desc = $("md-" + id);
+        card.classList.toggle("is-on", enabled);
+        card.classList.toggle("is-off", !enabled);
+        btn.classList.toggle("on", enabled);
+        btn.classList.toggle("off", !enabled);
+        if (pillTxt != null) pill.textContent = pillTxt;
+        if (descTxt != null) desc.textContent = descTxt;
+      }
+
+      function render(data) {
+        lastStatus = data;
+        const sys = data.system || {};
+        const cfg = data.config || {};
+        const u = data.usque || {};
+        const d2k = data.d2k || {};
+        const pre = data.presets || {};
+
+        $("fsrVersion").textContent = "v" + (data.version || "0.1").split(".").slice(0, 2).join(".");
+        const now = new Date();
+        $("pollBadge").textContent = now.toTimeString().slice(0, 8);
+
+        // Modules (3 cards: Telegram, WARP, SmartDNS — D2K controlled in main block)
+        const activeCount = (cfg.mod_telegram ? 1 : 0) + (cfg.mod_youtube_iptv ? 1 : 0) + ((cfg.mod_smartdns || cfg.smartdns_mode === "external") ? 1 : 0);
+        $("modActiveBadge").textContent = activeCount + " / 3";
+        setModCard("telegram", !!cfg.mod_telegram, cfg.mod_telegram ? "Вкл" : "Выкл", null);
+        const sTgU = $("sideTg-usque"), sTgD = $("sideTg-d2ktg");
+        if (sTgU && sTgD) {
+          sTgU.classList.toggle("active", cfg.tg_backend !== "d2ktg");
+          sTgD.classList.toggle("active", cfg.tg_backend === "d2ktg");
+        }
+        setModCard("youtube_iptv", !!cfg.mod_youtube_iptv, cfg.mod_youtube_iptv ? "Вкл" : "Выкл",
+          "usque0 • " + ((pre.youtube || 0) + (pre.iptv || 0) + (pre.custom || 0)) + " подсетей");
+        const dnsModeLbl = cfg.smartdns_mode === "external" ? "Внешн." : (cfg.mod_smartdns ? "Вкл" : "Ожид.");
+        setModCard("smartdns", !!cfg.mod_smartdns || cfg.smartdns_mode === "external", dnsModeLbl,
+          cfg.external_dns_ip ? "AdGuard " + cfg.external_dns_ip : "Локальный резерв");
+
+        // Top bar status
+        $("topDot").className = "dot " + (u.up ? "dot-ok" : "dot-off");
+        $("topTunnelTxt").textContent = (u.iface || "usque0") + " " + (u.colo || "") + (u.up ? " • " + u.rules_count + " пр." : " • выключен");
+
+        // Sidebar Flow Summary
+        $("flColoBadge").textContent = (u.up ? (u.colo || "ON") : "OFF");
+        $("flDl").textContent = "↓ " + Number(u.dl_mbps || 0).toFixed(1);
+        $("flUl").textContent = "↑ " + Number(u.ul_mbps || 0).toFixed(1);
+        $("flTotal").textContent = fmtBytes((u.rx_bytes || 0) + (u.tx_bytes || 0));
+        $("flProto").textContent = cfg.usque_transport === "h2" ? "HTTP/2 TLS 1.3" : (cfg.usque_transport === "auto" ? "Авто (H3 → H2)" : "HTTP/3 QUIC");
+        $("flRules").textContent = u.up ? ("● " + (u.rules_count || 0) + " правил") : "● Fail-Open";
+
+        $("flTargets").textContent = d2k.targets_count || 0;
+        $("flFamCount").textContent = (d2k.families_count || 0) + " семейств";
+        $("flBoxCount").textContent = (d2k.boxes_count || 0) + " коробок";
+        $("flQueue").textContent = "Очередь " + (d2k.queue || 2000);
+        $("flD2kState").textContent = "● " + (d2k.mode || "off");
+        $("navD2kMode").textContent = d2k.mode || "off";
+
+        $("flDnsMode").textContent = cfg.smartdns_mode === "external" ? "Внешн." : (cfg.smartdns_mode === "local" ? "SmartDNS" : "Сист.");
+        $("flDnsHost").textContent = cfg.external_dns_ip ? cfg.external_dns_ip.replace(/^192\.168/, "") : "NDM";
+        $("flAiDns").textContent = cfg.smartdns_ai_enabled ? (cfg.smartdns_ai_provider || "comss") : "Выкл";
+        if ($("flAiState")) {
+          $("flAiState").textContent = cfg.smartdns_ai_enabled ? "● ИИ: Вкл" : "○ ИИ: Выкл";
+          $("flAiState").className = cfg.smartdns_ai_enabled ? "ok-txt" : "muted";
+        }
+
+        $("flModel").textContent = sys.model || "Роутер";
+        $("flProfile").textContent = (sys.profile || "auto").toUpperCase();
+        const cpuTot = (sys.cpu && sys.cpu.total) || 0;
+        $("flCpu").textContent = cpuTot + "%";
+        const mem = sys.mem || {};
+        $("flRam").textContent = (mem.used_mb || 0) + " МБ";
+        $("flTemp").textContent = sys.temp_c ? (sys.temp_c + " °C") : "—";
+        $("flDiskTemp").textContent = sys.disk_temp_c ? ("Диск: " + sys.disk_temp_c + " °C") : "Диск: н/д";
+        const disk = sys.disk_opt || {};
+        $("flOpt").textContent = "/opt " + (disk.used_mb || 0) + "/" + (disk.total_mb || 0) + " М";
+        $("flCt").textContent = "CT " + (sys.conntrack_cur || 0) + "/" + Math.round((sys.conntrack_max || 0) / 1000) + "k";
+
+        $("sideModel").textContent = sys.model || "Keenetic / Netcraze";
+        $("sideArch").textContent = (sys.arch || "").toUpperCase();
+        $("sideUptime").textContent = "Аптайм " + fmtUptime(sys.uptime_sec) + " • LA " + (sys.load1 || "0.00");
+
+        // Top Trio: Card 1 (Bypass Groups)
+        $("grpYt").textContent = (pre.youtube || 0) + " подсетей";
+        $("grpTg").textContent = cfg.tg_backend === "d2ktg" ? "через d2ktg" : ((pre.telegram || 0) + " подсетей");
+        $("grpIptv").textContent = (pre.iptv || 0) + " подсетей";
+        $("grpCustom").textContent = (pre.custom || 0) + " / " + (pre.excluded || 0);
+
+        // Top Trio: Card 2 (Network Health #1)
+        const sc = data.last_selfcheck;
+        const scMap = {};
+        if (sc && Array.isArray(sc.checks)) sc.checks.forEach((c) => { scMap[c.id] = c; });
+        const kpi = $("healthKpi");
+        if (sc && sc.total) {
+          kpi.textContent = (sc.passed || 0) + " / " + sc.total;
+          kpi.className = "health-kpi " + (sc.failed > 0 ? "btn-red" : (sc.warned > 0 ? "btn-amber" : "health-kpi-ok"));
+          $("healthSub").textContent = "Проверка в " + (sc.ts || "—") + " • нажмите для отчёта";
+        } else {
+          kpi.textContent = u.up ? "OK" : "Проверить";
+          kpi.className = "health-kpi " + (u.up ? "health-kpi-ok" : "btn-amber");
+          $("healthSub").textContent = "Нажмите для полной диагностики";
+        }
+        $("hlYt").textContent = scMap.youtube ? scMap.youtube.detail : (u.up ? "MASQUE активен" : "Туннель выкл.");
+        $("hlYt").className = scMap.youtube && scMap.youtube.status === "fail" ? "warn-txt" : "health-txt";
+        $("hlWan").textContent = scMap.wan_direct ? (scMap.wan_direct.detail + " · Fail-Open") : "Fail-Open активен";
+        $("hlDns").textContent = (cfg.external_dns_ip ? cfg.external_dns_ip : (cfg.smartdns_mode || "NDM")) + " · " + (u.colo || "—");
+        const age = typeof d2k.live_age_sec === "number" ? d2k.live_age_sec : -1;
+        $("hlD2k").textContent = age >= 0 ? ("свежий (" + age + " с) · " + (d2k.mode || "off")) : "нет данных";
+        $("hlD2k").className = age >= 0 && age < 60 ? "health-txt" : "warn-txt";
+
+        // Top Trio: Card 3 (SmartDNS & AI Quick Controls)
+        const sdModeLabel = cfg.smartdns_mode === "external"
+          ? ("Внешний " + (cfg.external_dns_ip || "DNS"))
+          : (cfg.smartdns_mode === "local" ? "Локальный SmartDNS" : "Системный DNS");
+        $("sdCardSub").textContent = sdModeLabel + " • " + (cfg.smartdns_ai_provider || "comss");
+        const setQt = (id, on) => { const el = $(id); if (el) { el.classList.toggle("on", !!on); el.classList.toggle("off", !on); } };
+        setQt("qt-ai", cfg.smartdns_ai_enabled);
+        setQt("qt-doh", cfg.smartdns_doh_enabled);
+        setQt("qt-gaming", cfg.smartdns_gaming_enabled);
+        const qp = $("qtProvider");
+        if (qp && document.activeElement !== qp) qp.value = cfg.smartdns_ai_provider || "comss";
+
+        // D2K Hero
+        $("d2kModeBadge").textContent = "Режим: " + (d2k.mode || "off");
+        $("d2kVerBadge").textContent = d2k.version || "не найден";
+        const m = d2k.measurements || {};
+        $("d2kHeroSub").textContent = d2k.present
+          ? ("Очередь " + d2k.queue + " • Замеров " + m.active + "/" + m.limit + " • В очереди " + m.queued + " • " + d2k.targets_count + " целей")
+          : "Файл /tmp/d2k/live.json не найден";
+
+        // Searches (#8 fixed-height + centered empty state)
+        const searches = d2k.searches || [];
+        const sLbl = $("searchCountLbl");
+        sLbl.textContent = searches.length ? (searches.length + " активн.") : "0 активных";
+        sLbl.className = "count-pill count-pill-search" + (searches.length ? " active" : "");
+        $("d2kSearchesBox").innerHTML = searches.length
+          ? searches.map((s) => `
+            <div class="search-row">
+              <div class="search-top">
+                <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+                  <span class="dot ${s.step === 6 ? 'dot-ok' : 'dot-warn'}"></span>
+                  <strong>${esc(s.target)}</strong>
+                  <span class="sub-pill pill-mini muted">${esc(s.proto)}</span>
+                  <span class="sub-pill pill-mini muted">${esc(s.family)}</span>
+                </div>
+                <span class="muted" style="font-size:11.5px;">${esc(s.phase)}</span>
+              </div>
+              <div class="lg-track-wrap">
+                <div class="lg-track-fill" style="width:calc((100% - 8px) * ${s.step + 0.5} / 7 + 4px);"></div>
+                <div class="lg-track-lens" style="transform:translateX(${s.step * 100}%);"></div>
+                ${STEP_NAMES.map((n, i) => `<div class="lg-track-step ${i === s.step ? 'active' : ''}">${n}</div>`).join("")}
+              </div>
+            </div>`).join("")
+          : `<div class="searches-empty"><div class="searches-empty-title">Сейчас нет поисков</div><div class="searches-empty-sub">Все активные цели подтверждены • движок наблюдает за потоками</div></div>`;
+
+        // Families (unique 3D medallions with protocol badge!) — rebuild only when changed
+        const fams = d2k.families || [];
+        $("famCountLbl").textContent = fams.length;
+        const famsSig = JSON.stringify(fams.map((f) => [f.suffix, f.proto, f.targets_count, f.active]));
+        if (famsSig !== lastFamsSig) {
+          lastFamsSig = famsSig;
+          $("famMedallionsGrid").innerHTML = fams.map((f) => `
+            <div class="fam-item" title="${esc(f.suffix)} — ${esc(f.proto)} / ${esc(f.family)} (${f.targets_count} цел.)">
+              ${famChipHtml(f.suffix, f.active)}
+              <div class="fam-name truncate">${esc(shortFamName(f.suffix))}</div>
+              <div class="fam-cnt ${f.active ? 'ok-txt' : 'muted'}">${esc(shortProto(f.proto))} · ${f.targets_count}</div>
+            </div>`).join("");
+        }
+
+        // Boxes (spotless 3D cubic chests on diagonal glass pedestals!) — preserve open state across polls
+        const boxes = d2k.boxes || [];
+        $("boxCountLbl").textContent = boxes.length;
+        const boxesSig = JSON.stringify(boxes.map((b) => [b.id, b.kind, b.targets, b.plans_count, b.top_plan, b.domains]));
+        if (boxesSig !== lastBoxesSig) {
+          lastBoxesSig = boxesSig;
+          const grid = $("scifiCratesGrid");
+          grid.innerHTML = boxes.map((b) => {
+            const hue = hashStr(b.id) % 360;
+            const accent = "hsl(" + ((210 + hue) % 360) + ",80%,55%)";
+            const isOpen = openCrates.has(b.id) ? " open" : "";
+            const skind = shortBoxKind(b.kind);
+            return `
+              <details class="scifi-crate" data-box-id="${esc(b.id)}"${isOpen}>
+                <summary title="${esc(b.id)} — ${esc(b.kind)}">
+                  <div class="chest-pedestal">
+                    <div class="chest-stage">
+                      <img class="crate-3d" src="${ASSETS.crate}" alt="${esc(b.id)}"
+                           style="filter:hue-rotate(${hue}deg) saturate(1.25) drop-shadow(0 10px 14px rgba(15,28,56,0.28));" />
+                      <span class="chest-glass-num${b.targets >= 100 ? ' num-3' : ''}" style="--chest-glow:${accent};">${b.targets}</span>
+                    </div>
+                    <div class="chest-plinth">
+                      <div class="crate-name truncate">${esc(b.id)}</div>
+                      <div class="crate-kind truncate">${esc(skind)}</div>
+                    </div>
+                  </div>
+                </summary>
+                <div class="scifi-drawer">
+                  <div style="margin-bottom:4px;">${esc(b.kind)}</div>
+                  <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><strong>${esc(b.top_plan)}</strong> · ${b.plans_count} пл.</div>
+                  <div style="margin-top:3px;">${esc(b.domains || "—")}</div>
+                </div>
+              </details>`;
+          }).join("");
+          grid.querySelectorAll("details.scifi-crate").forEach((el) => {
+            el.addEventListener("toggle", () => {
+              const id = el.getAttribute("data-box-id");
+              if (el.open) openCrates.add(id);
+              else openCrates.delete(id);
+            });
+          });
+        }
+
+        // Expert Tab: D2K
+        $("d2kTabMeta").textContent = (d2k.version || "—") + " • очередь " + (d2k.queue || 2000) + " • замеры " + m.active + "/" + m.limit + " • conntrack " + (m.conntrack_pct || 0) + "%";
+        $("dtFam").textContent = d2k.families_count || 0;
+        $("dtBox").textContent = d2k.boxes_count || 0;
+        $("dtTgt").textContent = d2k.targets_count || 0;
+        $("dtMeas").textContent = (m.active || 0) + " / " + (m.limit || 0);
+        $("dtQueue").textContent = m.queued || 0;
+        $("d2kFamTable").innerHTML = fams.map((f) => `
+          <tr>
+            <td><strong>${esc(f.suffix)}</strong></td>
+            <td class="muted nowrap">${esc(f.proto)} / ${esc(f.family)}</td>
+            <td class="muted nowrap">${esc(f.plan_id)}</td>
+            <td class="tabular nowrap">${f.targets_count}</td>
+            <td class="nowrap ${f.active ? 'ok-txt' : 'muted'}">${f.active ? 'Активно' : 'Пауза'}</td>
+          </tr>`).join("");
+
+        // Expert Tab: Processes & Profiles (merged into tab-expert #3)
+        const procs = data.processes || [];
+        const d2kdProc = procs.find((p) => p.name === "d2kd");
+        const d2kRunning = !!(d2kdProc && d2kdProc.running);
+        ["btnD2kPower", "btnD2kPower2"].forEach((bid) => {
+          const btn = $(bid);
+          if (!btn) return;
+          if (d2kRunning) {
+            btn.textContent = "Остановить D2K";
+            btn.className = "btn btn-red";
+            btn.onclick = window.stopD2k;
+          } else {
+            btn.textContent = "Запустить D2K";
+            btn.className = "btn btn-green";
+            btn.onclick = window.startD2k;
+          }
+        });
+        const sumRss = procs.reduce((a, p) => a + (p.running ? Number(p.rss_mb || 0) : 0), 0);
+        $("procSumLbl").textContent = "Суммарно: " + sumRss.toFixed(1) + " МБ VmRSS";
+        const restartMap = { usque: "usque", d2kd: "d2k", lighttpd: "lighttpd", smartdns: "smartdns" };
+        $("procTable").innerHTML = procs.map((p) => {
+          const svc = restartMap[p.name];
+          const actBtn = svc
+            ? `<button class="btn btn-sm btn-blue" onclick="restartService('${svc}')">Перезапуск</button>`
+            : `<span class="muted" style="font-size:11px;">через d2k</span>`;
+          return `
+          <tr>
+            <td><strong>${esc(p.name)}</strong></td>
+            <td class="${p.running ? 'ok-txt' : 'muted'}">${p.running ? '● Работает' : '○ Остановлен'}</td>
+            <td class="tabular muted">${p.pid || '—'}</td>
+            <td class="tabular">${p.running ? p.rss_mb.toFixed(1) + ' МБ' : '—'}</td>
+            <td class="nowrap">${actBtn}</td>
+          </tr>`;
+        }).join("");
+        ["lite", "standard", "full"].forEach((pf) => {
+          $("prof-" + pf).classList.toggle("active", sys.profile === pf);
+        });
+
+        // SmartDNS tab sync (#5)
+        if (!sdnsFormInit) {
+          sdnsFormInit = true;
+          selectedSdnsMode = cfg.smartdns_mode || "external";
+          $("inpExtDns").value = cfg.external_dns_ip || "";
+          $("selAiProvider").value = cfg.smartdns_ai_provider || "comss";
+          $("chkSdnsAi").checked = !!cfg.smartdns_ai_enabled;
+          $("chkSdnsDoh").checked = !!cfg.smartdns_doh_enabled;
+          $("chkSdnsGaming").checked = !!cfg.smartdns_gaming_enabled;
+        }
+        ["external", "local", "system"].forEach((md) => {
+          $("sdMode-" + md).classList.toggle("active", selectedSdnsMode === md);
+        });
+        $("sdLocalBadge").textContent = cfg.smartdns_installed ? "Установлен" : "Не установлен";
+
+        // D2K -> WARP Recommendations badge & list (#10)
+        const recs = data.warp_recommendations || [];
+        const recBadge = $("d2kRecBadge");
+        if (recBadge) {
+          recBadge.classList.toggle("hidden", recs.length === 0);
+          recBadge.textContent = "Рекомендации в WARP: " + recs.length;
+        }
+        renderWarpRecs(recs);
+        renderD2kFallbacks(data.d2k_fallbacks || []);
+        const btnAf = $("btnAutoFailover");
+        if (btnAf) {
+          btnAf.classList.toggle("on", !!cfg.warp_auto_failover);
+          btnAf.classList.toggle("off", !cfg.warp_auto_failover);
+        }
+        // Telegram backend chips (#4)
+        const tgUsq = $("tgBk-usque"), tgD2k = $("tgBk-d2ktg");
+        if (tgUsq && tgD2k) {
+          tgUsq.classList.toggle("active", cfg.tg_backend !== "d2ktg");
+          tgD2k.classList.toggle("active", cfg.tg_backend === "d2ktg");
+        }
+
+        // Expert Tab: Logs (#4 filtered + pause + verbose)
+        const btnV = $("btnLogVerbose");
+        if (btnV) {
+          btnV.textContent = "Подробный лог: " + (cfg.log_verbose ? "Вкл" : "Выкл");
+          btnV.className = "btn " + (cfg.log_verbose ? "btn-green" : "");
+        }
+        if (!logPaused) {
+          renderLogsBox(data);
+        }
+
+        // Expert Tab: Transport & limits
+        ["auto", "h3", "h2"].forEach((tr) => {
+          const b = $("trBtn-" + tr);
+          if (b) b.classList.toggle("active", (cfg.usque_transport || "auto") === tr);
+        });
+        $("expertInfoGrid").innerHTML = `
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>Туннель MASQUE</strong><div class="muted" style="margin-top:6px;">Интерфейс: ${esc(u.iface)}<br>Таблица маршрутов: ${cfg.route_table}<br>Транспорт: ${esc(cfg.usque_transport)}<br>Точка выхода: ${esc(u.colo || "—")}<br>Адрес endpoint: ${esc(u.endpoint || "auto")}</div></div>
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>Политики и лимиты</strong><div class="muted" style="margin-top:6px;">Профиль: ${esc(sys.profile)}<br>GOMEMLIMIT: ${cfg.gomemlimit_mb} МиБ<br>Telegram backend: ${esc(cfg.tg_backend)}<br>DNS режим: ${esc(cfg.smartdns_mode)} ${esc(cfg.external_dns_ip || "")}<br>Доступ к панели: http://${esc(sys.lan_ip)}:${sys.port} (только LAN)</div></div>
+        `;
+      }
+
+      function renderLogsBox(data) {
+        if (!data) return;
+        const by = data.logs_by_source || {};
+        let arr = [];
+        if (logFilter === "fsr") arr = by.fsr || [];
+        else if (logFilter === "usque") arr = by.usque || [];
+        else if (logFilter === "d2k") arr = by.d2k || [];
+        else arr = data.logs || [];
+        const logsTxt = arr.length ? arr.join("\n") : "В выбранном источнике пока нет записей.";
+        const sig = logFilter + "::" + logsTxt;
+        if (sig !== lastLogsSig) {
+          lastLogsSig = sig;
+          const lb = $("logsBox");
+          const atBottom = (lb.scrollHeight - lb.scrollTop - lb.clientHeight) < 36;
+          const prevTop = lb.scrollTop;
+          lb.textContent = logsTxt;
+          lb.scrollTop = atBottom ? lb.scrollHeight : prevTop;
+        }
+      }
+
+      async function poll() {
+        try {
+          const r = await fetch("/cgi-bin/api.cgi?action=status", { cache: "no-store" });
+          const data = await r.json();
+          if (data && data.ok) render(data);
+        } catch (e) {
+          $("pollBadge").textContent = "Нет связи";
+          $("topDot").className = "dot dot-off";
+        }
+      }
+
+      let lastExpertTab = "d2k";
+      window.setMode = function (mode) {
+        const isExp = mode === "expert";
+        $("segThumb").classList.toggle("expert", isExp);
+        $("expertNav").classList.toggle("hidden", !isExp);
+        $("pageBody").classList.toggle("expert-active", isExp);
+        $("btnAuto").classList.toggle("muted", isExp);
+        $("btnExpert").classList.toggle("muted", !isExp);
+        if (isExp) window.openTab(lastExpertTab || "d2k");
+        else window.openTab("overview");
+      };
+
+      window.openTab = function (id, fromUser) {
+        if (id !== "overview") lastExpertTab = id;
+        ["overview", "d2k", "groups", "smartdns", "logs", "expert"].forEach((t) => {
+          $("tab-" + t).classList.toggle("hidden", t !== id);
+        });
+        document.querySelectorAll(".nav-item, .dock-btn").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-tab") === id);
+        });
+        $("pageTitle").textContent = TITLES[id][0];
+        $("pageSub").textContent = TITLES[id][1];
+        if (id === "groups") {
+          if (!presetsLoaded) window.loadPresets();
+          window.loadLanDevices();
+        }
+        if (fromUser && window.innerWidth < 1024) {
+          const ws = document.querySelector(".workspace");
+          if (ws) ws.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      };
+
+      window.openSmartdnsSettings = function () {
+        window.setMode("expert");
+        window.openTab("smartdns", true);
+      };
+
+      window.toggleQuickAi = async function () {
+        await window.toggleQuickSdns("ai_enabled");
+      };
+
+      window.toggleQuickSdns = async function (field) {
+        const cfg = (lastStatus && lastStatus.config) || {};
+        const map = { ai_enabled: "smartdns_ai_enabled", doh_enabled: "smartdns_doh_enabled", gaming_enabled: "smartdns_gaming_enabled" };
+        const labels = { ai_enabled: "Сервисы ИИ", doh_enabled: "DoH-шифрование", gaming_enabled: "Игры и медиа" };
+        const cur = !!cfg[map[field]];
+        const payload = {};
+        payload[field] = cur ? 0 : 1;
+        try {
+          const r = await apiPost("smartdns", payload);
+          if (r.ok) {
+            toast(labels[field] + ": " + (cur ? "выключено" : "включено"));
+            sdnsFormInit = false;
+            poll();
+          } else toast("Ошибка: " + (r.error || "неизвестно"));
+        } catch (_) { toast("Ошибка запроса"); }
+      };
+
+      window.changeQuickProvider = async function (prov) {
+        try {
+          const r = await apiPost("smartdns", { ai_provider: prov });
+          if (r.ok) {
+            toast("Провайдер ИИ: " + prov);
+            sdnsFormInit = false;
+            poll();
+          } else toast("Ошибка: " + (r.error || "неизвестно"));
+        } catch (_) { toast("Ошибка запроса"); }
+      };
+
+      window.selectSdnsMode = function (md) {
+        selectedSdnsMode = md;
+        ["external", "local", "system"].forEach((m) => $("sdMode-" + m).classList.toggle("active", m === md));
+      };
+
+      window.saveSmartdnsSettings = async function () {
+        const payload = {
+          mode: selectedSdnsMode,
+          external_dns_ip: $("inpExtDns").value.trim(),
+          ai_provider: $("selAiProvider").value,
+          ai_enabled: $("chkSdnsAi").checked ? 1 : 0,
+          doh_enabled: $("chkSdnsDoh").checked ? 1 : 0,
+          gaming_enabled: $("chkSdnsGaming").checked ? 1 : 0
+        };
+        try {
+          const r = await apiPost("smartdns", payload);
+          if (r.ok) { toast("Настройки DNS сохранены"); sdnsFormInit = false; poll(); }
+          else toast("Ошибка: " + (r.error || "неизвестно"));
+        } catch (_) { toast("Ошибка сохранения DNS"); }
+      };
+
+      window.checkSmartdnsUpdate = async function () {
+        toast("Проверяю обновления SmartDNS...");
+        try {
+          const r = await apiPost("smartdns_update_check");
+          if (!r.ok) toast("Ошибка проверки SmartDNS");
+          else if (!r.installed) toast(r.note || "Локальный SmartDNS не установлен");
+          else if (r.available) toast("Доступен SmartDNS " + r.latest + " (текущая " + r.version + ")");
+          else toast("SmartDNS актуален: " + r.version);
+        } catch (_) { toast("Ошибка проверки SmartDNS"); }
+      };
+
+      window.openGroupsTab = function () {
+        window.setMode("expert");
+        window.openTab("groups", true);
+      };
+
+      // #2 Instant cached health report vs fresh selfcheck
+      function renderSelfcheckResult(r) {
+        const list = $("scList");
+        const badge = $("scBadge");
+        lastSelfcheck = r;
+        const total = r.total || r.checks.length;
+        const p = r.passed || 0, w = r.warned || 0, f = r.failed || 0;
+        const parts = [p + " из " + total + " в норме"];
+        if (w) parts.push(w + " предупрежд.");
+        if (f) parts.push(f + " ошиб.");
+        if (r.ts) parts.push(r.ts);
+        $("scSummary").textContent = parts.join(" • ");
+        if (f > 0) {
+          badge.textContent = "Есть проблемы";
+          badge.style.background = "rgba(239,68,68,0.16)";
+          badge.style.color = "var(--danger)";
+        } else if (w > 0) {
+          badge.textContent = "Есть предупреждения";
+          badge.style.background = "rgba(245,158,11,0.18)";
+          badge.style.color = "var(--warn)";
+        } else {
+          badge.textContent = "Всё работает";
+          badge.style.background = "rgba(34,197,94,0.16)";
+          badge.style.color = "var(--ok)";
+        }
+        list.innerHTML = r.checks.map((c) => `
+          <div class="sc-row ${esc(c.status)}">
+            <span class="sc-ico ${esc(c.status)}">${SC_ICONS[c.status] || "–"}</span>
+            <div class="sc-body">
+              <div class="sc-line1">
+                <span class="sc-name">${esc(c.title)}</span>
+                <span class="sc-detail">${esc(c.detail)}</span>
+              </div>
+              <div class="sc-what">Что проверяется: ${esc(c.what)}</div>
+            </div>
+          </div>`).join("");
+        $("scCopy").disabled = false;
+        $("scRetry").disabled = false;
+      }
+
+      window.openHealthReport = function () {
+        const cached = (lastStatus && lastStatus.last_selfcheck) || lastSelfcheck;
+        if (cached && Array.isArray(cached.checks) && cached.checks.length) {
+          $("scModal").classList.add("open");
+          renderSelfcheckResult(cached);
+        } else {
+          window.runSelfcheck();
+        }
+      };
+
+      // #3 Smart Rollback Modal with checkpoints
+      window.closeRollbackModal = function () { $("rollbackModal").classList.remove("open"); };
+      window.openRollbackModal = async function () {
+        $("rollbackModal").classList.add("open");
+        $("rbList").innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>Загружаю точки отката…</div></div>`;
+        try {
+          const r = await fetch("/cgi-bin/api.cgi?action=backups", { cache: "no-store" });
+          const d = await r.json();
+          const list = (d && d.backups) || [];
+          if (!list.length) {
+            $("rbList").innerHTML = `<div class="sc-row"><div class="sc-body"><div class="sc-name">Снимков пока нет</div><div class="sc-what">Нажмите «Создать бэкап сейчас» или внесите изменения — авто-точка появится автоматически.</div></div></div>`;
+            return;
+          }
+          $("rbList").innerHTML = list.map((b) => `
+            <div class="sc-row">
+              <span class="sc-ico ${b.is_initial ? 'ok' : 'skip'}">${b.is_initial ? '★' : '↺'}</span>
+              <div class="sc-body">
+                <div class="sc-line1">
+                  <span class="sc-name">${esc(b.reason)}</span>
+                  <span class="sc-detail">${esc(b.ts || b.id)}</span>
+                </div>
+                <div class="sc-what">ID: ${esc(b.id)}</div>
+              </div>
+              <button class="btn btn-sm btn-red" onclick="restoreBackup('${esc(b.id)}')">Откатить</button>
+            </div>`).join("");
+        } catch (_) {
+          $("rbList").innerHTML = `<div class="sc-row fail"><div class="sc-body"><div class="sc-name">Не удалось загрузить список бэкапов</div></div></div>`;
+        }
+      };
+      window.restoreBackup = async function (id) {
+        if (!confirm("Восстановить настройки из точки отката «" + id + "»?")) return;
+        try {
+          const r = await apiPost("rollback", { id });
+          toast(r.message || "Откат выполнен");
+          window.closeRollbackModal();
+          sdnsFormInit = false;
+          setTimeout(() => { poll(); window.loadPresets(); }, 1000);
+        } catch (_) { toast("Ошибка отката"); }
+      };
+
+      // #4 Telegram backend switcher
+      window.setTgBackend = async function (bk) {
+        const cur = lastStatus && lastStatus.config && lastStatus.config.tg_backend;
+        if (cur === bk) return;
+        toast("Переключаю Telegram на " + (bk === "usque" ? "WARP (usque0)" : "D2K (d2ktg)") + "...");
+        try {
+          const r = await apiPost("set_tg_backend", { backend: bk });
+          if (r.ok) { toast("Telegram переключён на " + bk); poll(); }
+          else toast("Ошибка: " + (r.error || "неизвестно"));
+        } catch (_) { toast("Ошибка переключения"); }
+      };
+
+      // #5 & #6 Bulk Rule / LAN Devices Picker Modal
+      window.switchAddRuleTab = function (tab) {
+        const isCust = tab !== "exclude_clients";
+        $("arTab-custom").classList.toggle("active", isCust);
+        $("arTab-exclude_clients").classList.toggle("active", !isCust);
+        $("arPane-custom").classList.toggle("hidden", !isCust);
+        $("arPane-exclude_clients").classList.toggle("hidden", isCust);
+        if (!isCust) window.loadLanDevices();
+      };
+
+      window.openAddRuleModal = function (listName) {
+        $("addRuleGroup").value = "";
+        $("addRuleBulkText").value = "";
+        $("modalManualIp").value = "";
+        $("addRuleModal").classList.add("open");
+        window.switchAddRuleTab(listName === "exclude_clients" ? "exclude_clients" : "custom");
+      };
+      window.closeAddRuleModal = function () { $("addRuleModal").classList.remove("open"); };
+
+      window.submitBulkAdd = async function () {
+        const group = $("addRuleGroup").value.trim();
+        const text = $("addRuleBulkText").value.trim();
+        if (!text) { toast("Вставьте хотя бы один домен, IP или подсеть"); return; }
+        const btn = $("btnAddRuleSubmit");
+        btn.disabled = true; btn.textContent = "Добавляю…";
+        try {
+          const r = await apiPost("bulk_add", { list: "custom", group, text });
+          if (r.ok) {
+            toast("Добавлено: " + r.added + (r.skipped ? (" • дублей: " + r.skipped) : "") + (r.errors ? (" • ошибок: " + r.errors) : ""));
+            if (r.added > 0) { window.closeAddRuleModal(); window.loadPresets(); poll(); }
+          } else toast("Ошибка: " + (r.error || "не удалось добавить"));
+        } catch (_) { toast("Ошибка запроса"); }
+        finally { btn.disabled = false; btn.textContent = "Добавить в WARP"; }
+      };
+
+      window.loadLanDevices = async function () {
+        try {
+          const r = await fetch("/cgi-bin/api.cgi?action=lan_devices", { cache: "no-store" });
+          const d = await r.json();
+          if (d && d.ok && Array.isArray(d.devices)) {
+            lanDevicesCache = d.devices;
+            window.renderLanDevices();
+            window.renderModalDevices();
+          }
+        } catch (_) {}
+      };
+
+      function buildDeviceRowHtml(dev) {
+        return `
+          <div class="entry-item">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <span class="dot ${dev.active ? 'dot-ok' : 'dot-off'}" title="${dev.active ? 'Онлайн' : 'Офлайн'}"></span>
+              <div style="min-width:0;">
+                <div class="truncate" style="font-weight:700;font-size:12.5px;">${esc(dev.name)}</div>
+                <div class="muted tabular" style="font-size:11px;">${esc(dev.ip)}${dev.mac ? ' · ' + esc(dev.mac) : ''}</div>
+              </div>
+            </div>
+            <button class="btn btn-sm ${dev.excluded ? 'btn-green' : ''}" style="white-space:nowrap;" onclick="toggleDeviceExclude('${esc(dev.ip)}','${esc(dev.name)}',${dev.excluded ? 'true' : 'false'})">${dev.excluded ? 'Напрямую ✓' : 'В исключ.'}</button>
+          </div>`;
+      }
+
+      window.renderLanDevices = function () {
+        const box = $("lanDevicesList");
+        if (!box) return;
+        const q = ($("lanDevSearch") ? $("lanDevSearch").value : "").trim().toLowerCase();
+        const filtered = lanDevicesCache.filter((d) => !q || d.name.toLowerCase().includes(q) || d.ip.includes(q));
+        const exclCnt = lanDevicesCache.filter((d) => d.excluded).length;
+        if ($("exclCntPill")) $("exclCntPill").textContent = exclCnt;
+        box.innerHTML = filtered.length
+          ? filtered.map(buildDeviceRowHtml).join("")
+          : `<div class="muted" style="font-size:12px;padding:6px 2px;">Устройства не найдены.</div>`;
+      };
+
+      window.renderModalDevices = function () {
+        const box = $("modalDevicesList");
+        if (!box) return;
+        const q = ($("modalDevSearch") ? $("modalDevSearch").value : "").trim().toLowerCase();
+        const filtered = lanDevicesCache.filter((d) => !q || d.name.toLowerCase().includes(q) || d.ip.includes(q));
+        box.innerHTML = filtered.length
+          ? filtered.map(buildDeviceRowHtml).join("")
+          : `<div class="muted" style="font-size:12px;padding:10px;">Устройства не найдены.</div>`;
+      };
+
+      window.toggleDeviceExclude = async function (ip, name, isExcluded) {
+        try {
+          const r = isExcluded
+            ? await apiPost("preset_delete", { name: "exclude_clients", entry: ip })
+            : await apiPost("resolve_add", { list: "exclude_clients", target: ip, comment: name });
+          if (r.ok) {
+            toast(isExcluded ? ("Убрано из исключений: " + name) : ("Устройство напрямую: " + name));
+            await window.loadLanDevices();
+            window.loadPresets();
+            poll();
+          } else toast("Ошибка: " + (r.error || "неизвестно"));
+        } catch (_) { toast("Ошибка запроса"); }
+      };
+
+      window.addManualExclude = async function () {
+        const ip = $("modalManualIp").value.trim();
+        if (!ip) { toast("Введите IPv4 устройства"); return; }
+        const r = await apiPost("resolve_add", { list: "exclude_clients", target: ip, comment: "вручную" });
+        if (r.ok) {
+          $("modalManualIp").value = "";
+          toast("Добавлено в исключения: " + ip);
+          window.loadLanDevices();
+          window.loadPresets();
+          poll();
+        } else toast("Ошибка: " + (r.error || "некорректный IP"));
+      };
+
+      window.deletePresetEntry = async function (name, entry) {
+        if (!confirm("Удалить запись " + entry + " из " + name + ".list?")) return;
+        try {
+          const r = await apiPost("preset_delete", { name, entry });
+          if (r.ok) { toast("Удалено: " + entry); window.loadPresets(); poll(); }
+          else toast("Ошибка: " + (r.error || "неизвестно"));
+        } catch (_) { toast("Ошибка удаления"); }
+      };
+
+      window.deletePresetGroup = async function (groupName) {
+        if (!confirm("Удалить всю группу «" + groupName + "» из custom.list?")) return;
+        try {
+          const r = await apiPost("preset_delete_group", { name: "custom", group: groupName });
+          if (r.ok) { toast("Группа удалена: " + groupName); window.loadPresets(); poll(); }
+          else toast("Ошибка: " + (r.error || "неизвестно"));
+        } catch (_) { toast("Ошибка удаления группы"); }
+      };
+
+      // #7 & #8 DNS auto-detect & AI DoH latency test
+      window.detectRouterDns = async function () {
+        toast("Ищу внешний DNS в настройках роутера...");
+        try {
+          const r = await apiPost("detect_dns");
+          if (r.ok && r.ip) {
+            $("inpExtDns").value = r.ip;
+            toast("Найден DNS роутера: " + r.ip);
+          } else toast(r.error || "Внешний DNS не найден");
+        } catch (_) { toast("Ошибка автопоиска DNS"); }
+      };
+
+      window.testAiProviders = async function () {
+        const btn = $("btnTestAiProv");
+        const box = $("aiProvTestBox");
+        btn.disabled = true; btn.textContent = "Тест…";
+        box.classList.remove("hidden");
+        box.innerHTML = `<div class="muted">Проверяю 6 DoH-провайдеров с роутера…</div>`;
+        try {
+          const r = await apiPost("test_ai_providers");
+          if (!r || !Array.isArray(r.providers)) throw new Error("bad");
+          box.innerHTML = r.providers.map((p, idx) => `
+            <div class="entry-item" style="padding:5px 9px;">
+              <div><strong>${esc(p.name)}</strong> ${idx === 0 && p.ok ? '<span class="pill-mini ok-txt" style="background:var(--btn-green-bg);margin-left:4px;">Лучший</span>' : ''}</div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="tabular ${p.ok ? 'ok-txt' : 'warn-txt'}" style="font-weight:700;">${p.ok ? (p.ms + ' мс') : ('HTTP ' + p.code)}</span>
+                ${p.ok ? `<button type="button" class="btn btn-sm btn-green" onclick="pickBestAiProvider('${esc(p.id)}')">Выбрать</button>` : ''}
+              </div>
+            </div>`).join("");
+        } catch (_) {
+          box.innerHTML = `<div class="warn-txt">Не удалось выполнить тест провайдеров</div>`;
+        } finally {
+          btn.disabled = false; btn.textContent = "Тест мс";
+        }
+      };
+
+      window.pickBestAiProvider = async function (id) {
+        $("selAiProvider").value = id;
+        const r = await apiPost("smartdns", { ai_provider: id });
+        if (r.ok) { toast("Выбран провайдер ИИ: " + id); sdnsFormInit = false; poll(); }
+      };
+
+      // #9 WARP manual reconnect & auto H3->H2 transport switch
+      window.setUsqueTransport = async function (tr) {
+        const r = await apiPost("set_transport", { transport: tr });
+        if (r.ok) {
+          const lbl = tr === "auto" ? "Авто (H3 → H2)" : (tr === "h2" ? "HTTP/2 (TCP)" : "HTTP/3 (QUIC)");
+          toast("Транспорт WARP: " + lbl + " (применится при следующем переподключении)");
+          poll();
+        } else toast("Ошибка: " + ((r && r.error) || "неизвестно"));
+      };
+
+      window.reconnectWarp = async function () {
+        if (!confirm("Мягко переподключить туннель WARP (usque0)? Обычный интернет не прервётся (Fail-Open).")) return;
+        const r = await apiPost("warp_reconnect");
+        toast(r.ok ? "Туннель WARP переподключается..." : ("Ошибка: " + (r.error || "неизвестно")));
+        setTimeout(poll, 2500);
+      };
+
+      // #10 D2K -> WARP smart recommendations
+      function renderWarpRecs(recs) {
+        const box = $("warpRecsBox");
+        if (!box) return;
+        if (!recs || !recs.length) {
+          box.innerHTML = `<div class="muted" style="font-size:12.5px;">Сейчас проблемных кандидатов нет — D2K справляется со всеми целями.</div>`;
+          return;
+        }
+        box.innerHTML = recs.map((r) => `
+          <div class="entry-item">
+            <div style="min-width:0;">
+              <strong>${esc(r.target)}</strong>
+              <span class="muted" style="margin-left:6px;font-size:11.5px;">${esc(r.reason)}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button class="btn btn-sm btn-green" onclick="sendRecToWarp('${esc(r.target)}')">→ В WARP</button>
+              <button class="btn btn-sm" onclick="ignoreRec('${esc(r.target)}')">✕ Скрыть</button>
+            </div>
+          </div>`).join("");
+      }
+
+      window.sendRecToWarp = async function (domain) {
+        toast("Добавляю " + domain + " в WARP...");
+        const r = await apiPost("bulk_add", { list: "custom", group: domain, text: domain });
+        if (r.ok && r.added > 0) {
+          await apiPost("d2k_fallback_record", { domain, reason: "D2K не подобрал (из рекомендаций)", boxes: "" });
+          toast(domain + " переведён в WARP (" + r.added + " IP) и записан в отчёт D2K");
+          window.loadPresets(); poll();
+        }
+        else toast("Не удалось добавить " + domain);
+      };
+
+      function renderD2kFallbacks(list) {
+        const box = $("d2kFallbacksBox");
+        if (!box) return;
+        if (!list || !list.length) {
+          box.innerHTML = `<div class="muted" style="font-size:12.5px;">Пока нет сайтов, временно переведённых в WARP через диагностику.</div>`;
+          return;
+        }
+        box.innerHTML = list.map((fb) => `
+          <div class="entry-item">
+            <div style="min-width:0;">
+              <strong>${esc(fb.domain)}</strong>
+              <span class="muted" style="margin-left:6px;font-size:11px;">${esc(fb.ts)} · ${esc(fb.d2k_ver)}</span>
+              <div class="muted truncate" style="font-size:11px;">${esc(fb.reason)}${fb.boxes ? ' · ' + esc(fb.boxes) : ''}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button class="btn btn-sm btn-blue" onclick="openProbeModal('${esc(fb.domain)}');setTimeout(runSiteProbe,120)">Проверить</button>
+              <button class="btn btn-sm btn-green" onclick="returnDomainToD2k('${esc(fb.domain)}')">↩ В D2K</button>
+            </div>
+          </div>`).join("");
+      }
+
+      window.returnDomainToD2k = async function (domain) {
+        if (!confirm("Вернуть " + domain + " обратно напрямую в D2K (убрать из WARP)?")) return;
+        const r = await apiPost("return_to_d2k", { domain });
+        if (r.ok) {
+          toast("Возвращено в D2K: " + domain);
+          window.closeProbeModal();
+          window.loadPresets();
+          poll();
+        } else toast("Ошибка: " + ((r && r.error) || "неизвестно"));
+      };
+
+      window.recheckAllFallbacks = async function () {
+        const list = (lastStatus && lastStatus.d2k_fallbacks) || [];
+        if (!list.length) { toast("Список временно переведённых сайтов пуст"); return; }
+        toast("Проверяю " + list.length + " сайт(ов) напрямую через WAN/D2K...");
+        const ready = [];
+        for (const fb of list) {
+          try {
+            const r = await apiPost("probe_site", { domain: fb.domain });
+            if (r && r.ok && (r.action === "return_d2k" || r.action === "ok")) ready.push(fb.domain);
+          } catch (_) {}
+        }
+        if (ready.length) {
+          if (confirm("Напрямую в D2K снова заработали: " + ready.join(", ") + ".\n\nВернуть их обратно в D2K (убрать из WARP)?")) {
+            for (const d of ready) await apiPost("return_to_d2k", { domain: d });
+            toast("Возвращено в D2K: " + ready.join(", "));
+            window.loadPresets();
+            poll();
+          }
+        } else {
+          toast("Пока ни один из сайтов не заработал стабильно без WARP");
+        }
+      };
+
+      window.closeD2kIssueModal = function () { $("d2kIssueModal").classList.remove("open"); };
+      window.openD2kIssueModal = async function () {
+        $("d2kIssueModal").classList.add("open");
+        $("d2kIssueText").value = "Формирую отчёт...";
+        try {
+          const r = await fetch("/cgi-bin/api.cgi?action=d2k_issue_report", { cache: "no-store" });
+          const d = await r.json();
+          const md = (d && d.markdown) || "Нет данных";
+          $("d2kIssueText").value = md;
+          const title = encodeURIComponent("Сайты не открываются напрямую в D2K (отчёт из FSR)");
+          const body = encodeURIComponent(md);
+          $("d2kIssueGhLink").href = "https://github.com/necronicle/d2k/issues/new?title=" + title + "&body=" + body;
+        } catch (_) {
+          $("d2kIssueText").value = "Не удалось сформировать отчёт";
+        }
+      };
+      window.copyD2kIssue = function () {
+        const txt = $("d2kIssueText").value;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => toast("Отчёт скопирован для GitHub")).catch(() => fallbackCopy(txt));
+        } else fallbackCopy(txt);
+      };
+
+      window.ignoreRec = async function (domain) {
+        const r = await apiPost("rec_ignore", { target: domain });
+        if (r.ok) { toast("Скрыто из рекомендаций: " + domain); poll(); }
+      };
+
+      window.toggleAutoFailover = async function () {
+        const cur = !!(lastStatus && lastStatus.config && lastStatus.config.warp_auto_failover);
+        const r = await apiPost("warp_auto_failover", { enable: cur ? 0 : 1 });
+        if (r.ok) { toast("Авто-страховка WARP: " + (cur ? "выкл" : "вкл")); poll(); }
+      };
+
+      // #3 Process restart & clickable RAM profile
+      window.restartService = async function (svc) {
+        if (!confirm("Перезапустить службу " + svc + "?")) return;
+        try {
+          const r = await apiPost("service_restart", { service: svc });
+          toast(r.ok ? ("Служба " + svc + " перезапускается...") : ("Ошибка: " + r.error));
+          setTimeout(poll, 2200);
+        } catch (_) { toast("Ошибка перезапуска"); }
+      };
+
+      window.switchProfile = async function (prof) {
+        if (lastStatus && lastStatus.system && lastStatus.system.profile === prof) {
+          toast("Профиль " + prof.toUpperCase() + " уже активен");
+          return;
+        }
+        if (!confirm("Переключить профиль памяти на " + prof.toUpperCase() + "?")) return;
+        try {
+          const r = await apiPost("set_profile", { profile: prof });
+          if (r.ok) { toast("Профиль переключён: " + prof.toUpperCase() + " (GOMEMLIMIT=" + r.gomemlimit_mb + "M)"); poll(); }
+          else toast("Ошибка: " + (r.error || "неизвестно"));
+        } catch (_) { toast("Ошибка смены профиля"); }
+      };
+
+      // #4 Logs filter, pause, verbose, clear
+      window.setLogFilter = function (src) {
+        logFilter = src;
+        document.querySelectorAll("#logFilterBar .chip-btn").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-src") === src);
+        });
+        lastLogsSig = "";
+        renderLogsBox(lastStatus);
+      };
+      window.toggleLogPause = function () {
+        logPaused = !logPaused;
+        const b = $("btnLogPause");
+        b.textContent = "Автообновление: " + (logPaused ? "Пауза" : "Вкл");
+        b.className = "btn " + (logPaused ? "btn-amber" : "btn-blue");
+        if (!logPaused) renderLogsBox(lastStatus);
+      };
+      window.toggleLogVerbose = async function () {
+        const cur = !!(lastStatus && lastStatus.config && lastStatus.config.log_verbose);
+        const r = await apiPost("log_verbose", { verbose: cur ? 0 : 1 });
+        if (r.ok) { toast("Подробный лог: " + (cur ? "выкл" : "вкл")); poll(); }
+      };
+      window.clearFsrLog = async function () {
+        if (!confirm("Очистить журнал событий FSR?")) return;
+        const r = await apiPost("log_clear");
+        if (r.ok) { toast("Журнал FSR очищен"); lastLogsSig = ""; poll(); }
+      };
+
+      // #9 Unified Updates Modal
+      window.closeUpdModal = function () { $("updModal").classList.remove("open"); };
+      window.checkAllUpdates = async function () {
+        $("updModal").classList.add("open");
+        $("updSummary").textContent = "Проверяю версии FSR, D2K, usque и SmartDNS…";
+        $("updList").innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>Запрос к роутеру и GitHub…</div></div>`;
+        try {
+          const r = await apiPost("check_all_updates");
+          if (!r || !Array.isArray(r.items)) throw new Error("bad");
+          const hasUpd = r.items.some((x) => x.available);
+          $("updSummary").textContent = (hasUpd ? "Доступны обновления" : "Все компоненты актуальны") + " • " + (r.ts || "");
+          $("updList").innerHTML = r.items.map((it) => `
+            <div class="sc-row ${it.available ? 'warn' : ''}">
+              <span class="sc-ico ${it.available ? 'warn' : 'ok'}">${it.available ? '↑' : '✓'}</span>
+              <div class="sc-body">
+                <div class="sc-line1">
+                  <span class="sc-name">${esc(it.name)}</span>
+                  <span class="sc-detail">${esc(it.current)}${it.available ? ' → ' + esc(it.latest) : ''}</span>
+                </div>
+                <div class="sc-what">${esc(it.note)}</div>
+              </div>
+              ${it.id === 'd2k' && it.available ? `<button class="btn btn-sm btn-green" onclick="installD2kUpdate()">Обновить</button>` : ''}
+            </div>`).join("");
+        } catch (_) {
+          $("updSummary").textContent = "Ошибка проверки";
+          $("updList").innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">Не удалось проверить обновления</div></div></div>`;
+        }
+      };
+
+      function syncThemeMeta(isDark) {
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", isDark ? "#0f141d" : "#e9e1d2");
+      }
+
+      window.toggleTheme = function () {
+        const b = $("pageBody");
+        const dark = b.classList.contains("theme-light");
+        b.classList.toggle("theme-light", !dark);
+        b.classList.toggle("theme-dark", dark);
+        $("themeIcon").textContent = dark ? "☀" : "☾";
+        syncThemeMeta(dark);
+        try { localStorage.setItem("fsr_theme", dark ? "dark" : "light"); } catch (_) {}
+      };
+
+      window.toggleMod = async function (mod) {
+        const btn = $("tg-" + mod);
+        const enable = btn.classList.contains("on") ? 0 : 1;
+        toast("Переключаю " + mod + "...");
+        try {
+          const res = await apiPost("toggle", { module: mod, enable });
+          if (res.ok) { toast("Готово: " + mod + (enable ? " включён" : " выключен")); poll(); }
+          else toast("Ошибка: " + (res.error || "неизвестно"));
+        } catch (_) { toast("Ошибка запроса к роутеру"); }
+      };
+
+      let lastSelfcheck = null;
+      const SC_ICONS = { ok: "✓", warn: "!", fail: "✕", skip: "–" };
+      const SC_LABELS = { ok: "OK", warn: "!!", fail: "XX", skip: "--" };
+
+      window.closeSelfcheck = function () {
+        $("scModal").classList.remove("open");
+      };
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          window.closeSelfcheck();
+          window.closeAddRuleModal();
+          window.closeUpdModal();
+          window.closeRollbackModal();
+          window.closeProbeModal();
+          window.closeD2kIssueModal();
+        }
+      });
+
+      // Specific Site Diagnostics & Smart Recommendations
+      window.openProbeModal = function (prefill) {
+        $("probeModal").classList.add("open");
+        if (prefill) $("probeDomainInp").value = prefill;
+        setTimeout(() => $("probeDomainInp").focus(), 60);
+      };
+      window.closeProbeModal = function () { $("probeModal").classList.remove("open"); };
+
+      window.runSiteProbe = async function () {
+        const dom = $("probeDomainInp").value.trim();
+        if (!dom) { toast("Введите домен сайта"); return; }
+        const btn = $("btnRunProbe");
+        const box = $("probeResultBox");
+        btn.disabled = true; btn.textContent = "Проверка…";
+        box.innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>Проверяю ${esc(dom)} через DNS, напрямую и через WARP…</div></div>`;
+        try {
+          const r = await apiPost("probe_site", { domain: dom });
+          if (!r || !r.ok) {
+            box.innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">${esc((r && r.error) || "Ошибка проверки")}</div></div></div>`;
+            return;
+          }
+          const PROBE_EXPLAIN = {
+            dns: "Преобразование имени сайта в IP-адрес через активный DNS.",
+            direct: "Запрос напрямую через провайдера с обходом D2K (тест до 64 КБ).",
+            warp: "Запрос через бесплатный резервный туннель Cloudflare WARP (usque0).",
+            d2k: "Если ТСПУ замечен (например, обрыв на 16 КБ), то короткий ответ HTTP 200 может проходить, но в браузере будут виснуть скрипты, картинки или видео."
+          };
+          const rows = (r.checks || []).map((c) => `
+            <div class="sc-row ${esc(c.status)}">
+              <span class="sc-ico ${esc(c.status)}">${SC_ICONS[c.status] || "–"}</span>
+              <div class="sc-body">
+                <div class="sc-line1">
+                  <span class="sc-name" style="font-size:13.5px;">${esc(c.title)}</span>
+                  <span class="sc-detail" style="font-size:12.5px;font-weight:600;color:inherit;">${esc(c.detail)}</span>
+                </div>
+                ${PROBE_EXPLAIN[c.id] ? `<div class="sc-what" style="font-size:12px;opacity:0.95;margin-top:3px;">${PROBE_EXPLAIN[c.id]}</div>` : ''}
+              </div>
+            </div>`).join("");
+          let actBtn = "";
+          const dirDet = ((r.checks || []).find((x) => x.id === "direct") || {}).detail || "";
+          const d2kDet = ((r.checks || []).find((x) => x.id === "d2k") || {}).detail || "";
+          if (r.in_warp) {
+            actBtn += `<button class="btn btn-red" onclick="returnDomainToD2k('${esc(r.domain)}')">↩ Вернуть ${esc(r.domain)} обратно в D2K (убрать из WARP)</button>`;
+          } else if (r.action === "warp") {
+            actBtn += `<button class="btn btn-green" onclick="applyProbeWarp('${esc(r.domain)}','${esc(dirDet)}','${esc(d2kDet)}')">→ Завернуть ${esc(r.domain)} в WARP (+ в отчёт D2K)</button>`;
+          }
+          if (r.action === "dns") {
+            actBtn += `<button class="btn btn-blue" onclick="closeProbeModal();openSmartdnsSettings()">Открыть DNS / SmartDNS</button>`;
+          } else if (r.action === "d2k" && !r.in_warp) {
+            actBtn += `<button class="btn btn-amber" onclick="closeProbeModal();setMode('expert');openTab('d2k',true)">Открыть D2K Движок</button>`;
+          }
+          const recCls = (r.action === "ok" || r.action === "return_d2k") ? "" : (r.action === "dns" ? "fail" : "warn");
+          const warpTag = r.in_warp ? `<span class="pill-mini" style="background:var(--btn-amber-bg);color:var(--btn-amber-fg);margin-left:8px;">Сейчас в WARP</span>` : "";
+          box.innerHTML = rows + `
+            <div class="sc-row ${recCls}" style="flex-direction:column;gap:10px;margin-top:6px;padding:13px 15px;">
+              <div>
+                <div style="font-size:15px;font-weight:800;letter-spacing:-0.01em;">Рекомендация: ${esc(r.title)}${warpTag}</div>
+                <div style="font-size:13.5px;line-height:1.5;margin-top:5px;color:inherit;">${esc(r.recommendation)}</div>
+              </div>
+              ${actBtn ? `<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">${actBtn}</div>` : ''}
+            </div>`;
+        } catch (_) {
+          box.innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">Не удалось выполнить проверку</div></div></div>`;
+        } finally {
+          btn.disabled = false; btn.textContent = "Проверить";
+        }
+      };
+
+      window.applyProbeWarp = async function (domain, reason, boxes) {
+        toast("Добавляю " + domain + " в WARP...");
+        const r = await apiPost("bulk_add", { list: "custom", group: domain, text: domain });
+        if (r.ok && r.added > 0) {
+          await apiPost("d2k_fallback_record", { domain, reason: reason || "Не открывался напрямую", boxes: boxes || "" });
+          toast("Готово: " + domain + " в WARP + записан в отчёт автору D2K");
+          window.closeProbeModal();
+          window.loadPresets();
+          poll();
+        } else toast("Ошибка: " + ((r && r.error) || "не удалось добавить"));
+      };
+
+      window.copySelfcheck = function () {
+        if (!lastSelfcheck || !Array.isArray(lastSelfcheck.checks)) return;
+        const lines = ["FSR самодиагностика (" + (lastSelfcheck.ts || "") + ") — " + lastSelfcheck.passed + " OK / " + lastSelfcheck.warned + " warn / " + lastSelfcheck.failed + " fail"];
+        lastSelfcheck.checks.forEach((c) => {
+          lines.push("[" + (SC_LABELS[c.status] || "--") + "] " + c.title + " — " + c.detail);
+        });
+        const text = lines.join("\n");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => toast("Отчёт скопирован")).catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      };
+
+      function fallbackCopy(text) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); toast("Отчёт скопирован"); }
+        catch (_) { toast("Не удалось скопировать отчёт"); }
+        document.body.removeChild(ta);
+      }
+
+      window.runSelfcheck = async function () {
+        const modal = $("scModal");
+        const list = $("scList");
+        const badge = $("scBadge");
+        modal.classList.add("open");
+        $("scSummary").textContent = "Выполняется на роутере (только чтение)";
+        badge.textContent = "Проверка…";
+        badge.className = "sub-pill pill-mini muted";
+        badge.style.background = "";
+        badge.style.color = "";
+        $("scRetry").disabled = true;
+        $("scCopy").disabled = true;
+        list.innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>Проверяю 15 пунктов… это займёт до 15 секунд</div></div>`;
+        try {
+          const r = await apiPost("selfcheck");
+          if (!r || !Array.isArray(r.checks)) throw new Error("bad response");
+          renderSelfcheckResult(r);
+          poll();
+        } catch (_) {
+          lastSelfcheck = null;
+          $("scSummary").textContent = "Ошибка запроса";
+          badge.textContent = "Ошибка";
+          badge.style.background = "rgba(239,68,68,0.16)";
+          badge.style.color = "var(--danger)";
+          list.innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">Не удалось связаться с роутером</div><div class="sc-what">Проверьте, что панель FSR доступна в вашей сети, и попробуйте ещё раз.</div></div></div>`;
+        } finally {
+          $("scRetry").disabled = false;
+        }
+      };
+
+      window.doBackup = async function () {
+        try {
+          const r = await apiPost("backup");
+          toast(r.ok ? ("Бэкап сохранён: " + r.path) : "Ошибка бэкапа");
+        } catch (_) { toast("Ошибка бэкапа"); }
+      };
+
+      window.doRollback = async function () {
+        if (!confirm("Откатить маршруты и конфиг из последнего бэкапа?")) return;
+        try {
+          const r = await apiPost("rollback");
+          toast(r.message || "Откат выполнен");
+          setTimeout(poll, 1200);
+        } catch (_) { toast("Ошибка отката"); }
+      };
+
+      window.checkD2kUpdate = async function () {
+        toast("Проверяю обновления D2K на GitHub...");
+        try {
+          const r = await apiPost("d2k_update_check");
+          if (r.ok && r.update && r.update.available) toast("Доступно обновление D2K: " + (r.update.latest || r.update.version || "new"));
+          else toast("D2K актуален: " + ((lastStatus && lastStatus.d2k && lastStatus.d2k.version) || "ok"));
+        } catch (_) { toast("Ошибка проверки обновлений"); }
+      };
+
+      window.installD2kUpdate = async function () {
+        if (!confirm("Запустить обновление D2K? Движок ненадолго перезапустится.")) return;
+        const r = await apiPost("d2k_update_install");
+        toast(r.ok ? "Обновление D2K запущено в фоне" : ("Ошибка: " + r.error));
+      };
+
+      window.restartD2k = async function () {
+        const r = await apiPost("d2k_restart");
+        toast(r.ok ? "D2K перезапускается..." : ("Ошибка: " + r.error));
+        setTimeout(poll, 2000);
+      };
+
+      window.stopD2k = async function () {
+        if (!confirm("Остановить движок D2K? Обход DPI для сайтов вне туннеля перестанет работать до повторного запуска.")) return;
+        const r = await apiPost("d2k_stop");
+        toast(r.ok ? "D2K останавливается..." : ("Ошибка: " + r.error));
+        setTimeout(poll, 2500);
+      };
+
+      window.startD2k = async function () {
+        const r = await apiPost("d2k_start");
+        toast(r.ok ? "D2K запускается..." : ("Ошибка: " + r.error));
+        setTimeout(poll, 2500);
+      };
+
+      function renderCustomGroups(entries) {
+        const el = $("customEntriesList");
+        $("customCntPill").textContent = (entries || []).length;
+        if (!entries || !entries.length) {
+          el.innerHTML = `<div class="muted" style="font-size:12px;padding:6px 2px;">Список пуст — нажмите «+ Добавить список / сайт» выше.</div>`;
+          return;
+        }
+        const groups = {};
+        entries.forEach((e) => {
+          const c = (e.comment || "").trim();
+          const idx = c.indexOf(" (");
+          const g = idx > 0 ? c.slice(0, idx) : (c || "Без группы");
+          if (!groups[g]) groups[g] = [];
+          groups[g].push(e);
+        });
+        el.innerHTML = Object.keys(groups).map((g) => {
+          const items = groups[g];
+          const canDelGrp = g !== "Без группы";
+          return `
+            <details class="sc-how" style="padding:7px 10px;">
+              <summary style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span><strong>${esc(g)}</strong> <span class="muted">(${items.length} IP)</span></span>
+                ${canDelGrp ? `<button type="button" class="entry-del" title="Удалить всю группу ${esc(g)}" onclick="event.preventDefault();deletePresetGroup('${esc(g)}')">✕</button>` : ''}
+              </summary>
+              <div style="display:flex;flex-direction:column;gap:4px;margin-top:6px;">
+                ${items.map((e) => `
+                  <div class="entry-item" style="padding:4px 8px;">
+                    <span class="tabular"><strong>${esc(e.ip)}</strong>${e.comment ? ' <span class="muted" style="font-size:11px;">' + esc(e.comment) + '</span>' : ''}</span>
+                    <button type="button" class="entry-del" style="width:20px;height:20px;font-size:10px;" onclick="deletePresetEntry('custom','${esc(e.ip)}')">✕</button>
+                  </div>`).join("")}
+              </div>
+            </details>`;
+        }).join("");
+      }
+
+      function renderReadonlyList(elId, cntId, rawTxt) {
+        const el = $(elId);
+        const lines = (rawTxt || "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+        if ($(cntId)) $(cntId).textContent = lines.length;
+        if (!el) return;
+        el.innerHTML = lines.length
+          ? lines.map((l) => {
+              const parts = l.split("#");
+              const cidr = parts[0].trim();
+              const note = parts.slice(1).join("#").trim();
+              return `<div class="entry-item" style="padding:5px 9px;"><strong class="tabular" style="font-size:12.5px;">${esc(cidr)}</strong>${note ? `<span class="muted truncate" style="font-size:11.5px;">${esc(note)}</span>` : ''}</div>`;
+            }).join("")
+          : `<div class="muted" style="font-size:12px;">Список пуст</div>`;
+      }
+
+      window.loadPresets = async function () {
+        try {
+          const r = await fetch("/cgi-bin/api.cgi?action=presets", { cache: "no-store" });
+          const d = await r.json();
+          if (d.ok && d.lists) {
+            $("edCustom").value = d.lists.custom || "";
+            $("edExclude").value = d.lists.exclude_clients || "";
+            renderReadonlyList("preYt", "preYtCnt", d.lists.youtube || "");
+            renderReadonlyList("preTg", "preTgCnt", d.lists.telegram || "");
+            renderReadonlyList("preIptv", "preIptvCnt", d.lists.iptv || "");
+            if (d.entries) {
+              renderCustomGroups(d.entries.custom);
+            }
+            presetsLoaded = true;
+          }
+        } catch (_) { toast("Не удалось загрузить пресеты"); }
+      };
+
+      window.savePreset = async function (name) {
+        const content = name === "custom" ? $("edCustom").value : $("edExclude").value;
+        try {
+          const r = await apiPost("presets", { name, content });
+          toast(r.ok ? ("Сохранено: " + name + ".list") : ("Ошибка: " + r.error));
+          if (r.ok) poll();
+        } catch (_) { toast("Ошибка сохранения"); }
+      };
+
+      // Init saved theme + neutral sidebar chest
+      try {
+        const isDark = localStorage.getItem("fsr_theme") === "dark";
+        if (isDark) {
+          $("pageBody").classList.replace("theme-light", "theme-dark");
+          $("themeIcon").textContent = "☀";
+        }
+        syncThemeMeta(isDark);
+      } catch (_) {}
+      if (ASSETS.crate_neutral) $("sidebarNeutralChest").src = ASSETS.crate_neutral;
+      if (ASSETS.chip_blank_blue) $("sidebarFamChip").src = ASSETS.chip_blank_blue;
+
+      poll();
+      setInterval(poll, 2500);
+    })();
+  </script>
+</body>
+</html>
