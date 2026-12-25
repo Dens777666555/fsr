@@ -180,6 +180,11 @@ if [ ! -f /opt/etc/fsr/fsr.conf ]; then
   fsr_set_conf PROFILE "$PROFILE"
   fsr_set_conf GOMEMLIMIT_MB "$GOMEM"
   fsr_set_conf LAN_SUBNET "$LAN_SUB"
+  # On 128/256 MB routers route Telegram through WARP to save ~40 MB RAM (skip d2ktg)
+  if [ "$PROFILE" = "lite" ] || [ "$PROFILE" = "standard" ]; then
+    fsr_set_conf TG_BACKEND "usque"
+    fsr_set_conf MOD_D2K "1"
+  fi
 fi
 
 # 5. Apply smart adopt / install / update actions
@@ -190,8 +195,10 @@ if [ -n "$EXT_DNS" ]; then
 fi
 
 if [ "$ADOPT" = "1" ]; then
-  if pidof d2ktg >/dev/null 2>&1; then
+  if [ "$PROFILE" = "full" ] && pidof d2ktg >/dev/null 2>&1; then
     fsr_set_conf TG_BACKEND "d2ktg"
+  elif [ "$PROFILE" = "lite" ] || [ "$PROFILE" = "standard" ]; then
+    fsr_set_conf TG_BACKEND "usque"
   fi
   if [ -f /opt/etc/usque/routes.sh ]; then
     excl_ip="$(awk -F'"' '/^TVBOX_IP=/ {print $2; exit}' /opt/etc/usque/routes.sh 2>/dev/null || true)"
