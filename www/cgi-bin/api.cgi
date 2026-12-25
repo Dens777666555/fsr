@@ -1141,6 +1141,16 @@ case "$ACTION" in
       printf '{"ok":false,"error":"S99d2k not found"}\n'
     fi
     ;;
+  d2k_clear_found)
+    require_post_csrf
+    if [ -x /opt/etc/init.d/S99d2k ]; then
+      /opt/etc/init.d/S99d2k clear-found >/dev/null 2>&1 &
+      fsr_log "d2k clear-found triggered (сброс подобранных коробок и планов)"
+      printf '{"ok":true,"started":true}\n'
+    else
+      printf '{"ok":false,"error":"S99d2k not found"}\n'
+    fi
+    ;;
   set_profile)
     require_post_csrf
     BODY="$(read_post_body)"

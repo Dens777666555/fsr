@@ -1451,6 +1451,7 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-green" onclick="checkD2kUpdate()">Проверить обновления</button>
               <button class="btn btn-blue" onclick="restartD2k()">Перезапуск D2K</button>
+              <button class="btn btn-amber" onclick="clearD2kFound()">Очистить подобранное</button>
               <button id="btnD2kPower" class="btn btn-red" onclick="stopD2k()">Остановить D2K</button>
             </div>
           </div>
@@ -1507,6 +1508,7 @@
               <button class="btn btn-green" onclick="checkD2kUpdate()">Проверить обновления</button>
               <button class="btn btn-blue" onclick="installD2kUpdate()">Установить обновление</button>
               <button class="btn btn-blue" onclick="restartD2k()">Перезапуск</button>
+              <button class="btn btn-amber" onclick="clearD2kFound()">Очистить подобранное</button>
               <button id="btnD2kPower2" class="btn btn-red" onclick="stopD2k()">Остановить D2K</button>
             </div>
           </div>
@@ -3386,6 +3388,13 @@
       window.startD2k = async function () {
         const r = await apiPost("d2k_start");
         toast(r.ok ? "D2K запускается..." : ("Ошибка: " + r.error));
+        setTimeout(poll, 2500);
+      };
+
+      window.clearD2kFound = async function () {
+        if (!confirm("Очистить все подобранные коробки и планы D2K? Движок заново подберёт стратегии для сайтов.")) return;
+        const r = await apiPost("d2k_clear_found");
+        toast(r.ok ? "Подобранные коробки D2K очищаются..." : ("Ошибка: " + r.error));
         setTimeout(poll, 2500);
       };
 
