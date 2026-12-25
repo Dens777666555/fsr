@@ -894,39 +894,48 @@ case "$ACTION" in
       esac
     fi
 
-    # 2. Direct / D2K check (bypass usque0 via default WAN iface so even sites currently in WARP are tested DIRECTLY!)
-    WAN_DEV="$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+    # 2. Check if already routed via WARP (ip route get checks real kernel routing!)
+    IFACE="${USQUE_IFACE:-usque0}"
+    FIRST_IP="$(printf '%s' "$DNS_IPS" | awk '{print $1}')"
     IN_WARP=0
     if [ -r "$FSR_PRESETS/custom.list" ] && grep -qi "$DOM" "$FSR_PRESETS/custom.list" 2>/dev/null; then
       IN_WARP=1
     fi
-    if [ -n "$WAN_DEV" ]; then
-      DIR_OUT="$(curl --interface "$WAN_DEV" -sL -o /dev/null -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
-    else
-      DIR_OUT="$(curl -sL -o /dev/null -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
-    fi
-    DIR_CODE="$(printf '%s' "$DIR_OUT" | awk '{print $1}')"
-    DIR_MS="$(printf '%s' "$DIR_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
-    DIR_SZ="$(printf '%s' "$DIR_OUT" | awk '{print $3}')"
-    DIR_RC="$(printf '%s' "$DIR_OUT" | awk -F'rc=' '{print $2}')"
-    DIR_ST="ok"
-    if [ "${DIR_CODE:-000}" = "000" ] || [ "${DIR_RC:-0}" = "28" ] || [ "${DIR_RC:-0}" = "56" ] || [ "${DIR_RC:-0}" = "35" ]; then
-      DIR_ST="fail"
-      DIR_DET="обрыв / таймаут (HTTP ${DIR_CODE:-000}, rc=${DIR_RC:-?}, ${DIR_MS} мс)"
-    elif [ "${DIR_CODE}" = "403" ] || [ "${DIR_CODE}" = "451" ]; then
-      DIR_ST="warn"
-      DIR_DET="HTTP $DIR_CODE (гео-ограничение, ${DIR_MS} мс)"
-    else
-      DIR_DET="HTTP $DIR_CODE · ${DIR_MS} мс · $(( ${DIR_SZ:-0} / 1024 )) КБ"
+    ROUTED_VIA_WARP=0
+    if [ -n "$FIRST_IP" ] && ip route get "$FIRST_IP" 2>/dev/null | grep -q "dev $IFACE"; then
+      ROUTED_VIA_WARP=1
     fi
 
-    # 3. WARP (usque0) check
-    IFACE="${USQUE_IFACE:-usque0}"
+    if [ "$ROUTED_VIA_WARP" = "1" ]; then
+      DIR_ST="skip"
+      DIR_CODE="000"
+      DIR_DET="сейчас идёт через WARP ($IFACE) — для прямой проверки верните сайт в D2K"
+    else
+      DIR_OUT="$(curl -sL -o /dev/null -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+      DIR_CODE="$(printf '%s' "$DIR_OUT" | awk '{print $1}')"
+      DIR_MS="$(printf '%s' "$DIR_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
+      DIR_SZ="$(printf '%s' "$DIR_OUT" | awk '{print $3}')"
+      DIR_RC="$(printf '%s' "$DIR_OUT" | awk -F'rc=' '{print $2}')"
+      DIR_ST="ok"
+      if [ "${DIR_CODE:-000}" = "000" ] || [ "${DIR_RC:-0}" = "28" ] || [ "${DIR_RC:-0}" = "56" ] || [ "${DIR_RC:-0}" = "35" ]; then
+        DIR_ST="fail"
+        DIR_DET="обрыв / таймаут (HTTP ${DIR_CODE:-000}, rc=${DIR_RC:-?}, ${DIR_MS} мс)"
+      elif [ "${DIR_CODE}" = "403" ] || [ "${DIR_CODE}" = "451" ]; then
+        DIR_ST="warn"
+        DIR_DET="HTTP $DIR_CODE (гео-ограничение, ${DIR_MS} мс)"
+      else
+        DIR_DET="HTTP $DIR_CODE · ${DIR_MS} мс · $(( ${DIR_SZ:-0} / 1024 )) КБ"
+      fi
+    fi
+
+    # 3. WARP (usque0) check + auto-discover linked CDN domains (CSS/JS/images)
     WARP_ST="skip"
     WARP_DET="туннель $IFACE не поднят"
     WARP_CODE="000"
+    CDN_DOMS=""
     if ip link show "$IFACE" >/dev/null 2>&1; then
-      W_OUT="$(curl --interface "$IFACE" -sL -o /dev/null -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+      _html_tmp="/tmp/fsr-probe.$$.html"
+      W_OUT="$(curl --interface "$IFACE" -sL -o "$_html_tmp" -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
       WARP_CODE="$(printf '%s' "$W_OUT" | awk '{print $1}')"
       WARP_MS="$(printf '%s' "$W_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
       WARP_SZ="$(printf '%s' "$W_OUT" | awk '{print $3}')"
@@ -940,8 +949,25 @@ case "$ACTION" in
       else
         WARP_ST="ok"
         WARP_DET="HTTP $WARP_CODE · ${WARP_MS} мс · $(( ${WARP_SZ:-0} / 1024 )) КБ"
+        # Extract linked CSS/JS asset domains (skip analytics/trackers and self)
+        if [ -s "$_html_tmp" ]; then
+          CDN_DOMS="$(grep -oE 'https?://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/[^"'"'"' <>]+\.(css|js)' "$_html_tmp" 2>/dev/null \
+            | sed 's|^https\?://||;s|/.*||' | tr 'A-Z' 'a-z' | sort -u \
+            | grep -vF "$DOM" \
+            | grep -viE 'yandex|google-analytics|googletagmanager|doubleclick|facebook\.net|mc\.|counter|metrica|liveinternet' \
+            | head -n 4 | tr '\n' ' ' | sed 's/ $//')"
+        fi
       fi
+      rm -f "$_html_tmp"
     fi
+    # Add known companion CDN domains for popular JS-heavy sites
+    case "$DOM" in
+      rutracker.org|*.rutracker.org) printf '%s' "$CDN_DOMS" | grep -q 'static.rutracker.cc' || CDN_DOMS="$CDN_DOMS static.rutracker.cc" ;;
+      x.com|*.x.com|twitter.com) CDN_DOMS="api.x.com abs.twimg.com pbs.twimg.com video.twimg.com" ;;
+      instagram.com|*.instagram.com) CDN_DOMS="static.cdninstagram.com scontent.cdninstagram.com" ;;
+    esac
+    CDN_DOMS="$(printf '%s' "$CDN_DOMS" | awk '{for(i=1;i<=NF;i++) if(!seen[$i]++){out=out (out?" ":"") $i}} END{print out}')"
+    CDN_JSON="$(if [ -n "$CDN_DOMS" ]; then printf '%s\n' $CDN_DOMS | jq -R . | jq -cs .; else echo '[]'; fi)"
 
     # 4. D2K live.json status for domain
     D2K_ST="ok"
@@ -956,7 +982,7 @@ case "$ACTION" in
       fi
     fi
 
-    # Smart recommendation engine (also detects when a site currently in WARP now works directly via D2K!)
+    # Smart recommendation engine
     REC_ACTION="ok"
     REC_TITLE="Сайт доступен напрямую"
     REC_TEXT="DNS, прямой канал и D2K отвечают штатно. Дополнительные правила не требуются."
@@ -964,14 +990,22 @@ case "$ACTION" in
       REC_ACTION="dns"
       REC_TITLE="Проблема на уровне DNS"
       REC_TEXT="Домен не разрешается или отдаётся заглушка. Проверьте настройки внешнего DNS / SmartDNS или смените DoH-провайдера."
-    elif [ "$IN_WARP" = "1" ] && [ "$DIR_ST" = "ok" ] && [ "$D2K_CUT16" = "0" ]; then
-      REC_ACTION="return_d2k"
-      REC_TITLE="Заработал напрямую в D2K — можно вернуть из WARP!"
-      REC_TEXT="Прямой канал через WAN + D2K теперь отвечает без обрывов ($DIR_DET). Вы можете вернуть домен обратно в D2K, чтобы разгрузить WARP."
+    elif [ "$ROUTED_VIA_WARP" = "1" ]; then
+      REC_ACTION="in_warp"
+      REC_TITLE="Сайт уже работает через WARP"
+      if [ -n "$CDN_DOMS" ]; then
+        REC_TEXT="Основной домен идёт через WARP ($WARP_DET). Если страница открывается голым текстом без стилей и картинок — добавьте в WARP его связанные домены оформления: $CDN_DOMS."
+      else
+        REC_TEXT="Домен уже направлен через WARP ($WARP_DET). Чтобы проверить, заработал ли он напрямую в D2K, нажмите «Вернуть в D2K» и повторите проверку."
+      fi
     elif [ "$DIR_ST" = "fail" ] && [ "$WARP_ST" = "ok" ]; then
       REC_ACTION="warp"
       REC_TITLE="Рекомендуем завернуть в WARP"
-      REC_TEXT="Напрямую соединение рвётся ТСПУ, а через туннель WARP сайт открывается стабильно. Можно добавить в WARP в 1 клик (домен также запишется в отчёт для автора D2K)."
+      if [ -n "$CDN_DOMS" ]; then
+        REC_TEXT="Напрямую соединение рвётся ТСПУ, а через WARP открывается стабильно. Кнопка ниже добавит сразу и $DOM, и его домены оформления ($CDN_DOMS), чтобы грузились стили и картинки."
+      else
+        REC_TEXT="Напрямую соединение рвётся ТСПУ, а через туннель WARP сайт открывается стабильно. Можно добавить в WARP в 1 клик (домен также запишется в отчёт для автора D2K)."
+      fi
     elif [ "$DIR_ST" = "warn" ] && [ "$WARP_ST" = "ok" ]; then
       REC_ACTION="warp"
       REC_TITLE="Гео-блокировка — завернуть в WARP"
@@ -979,27 +1013,22 @@ case "$ACTION" in
     elif [ "$D2K_CUT16" = "1" ] && [ "$WARP_ST" = "ok" ]; then
       REC_ACTION="warp"
       REC_TITLE="ТСПУ режет поток (16 КБ) — лучше в WARP"
-      REC_TEXT="Заголовок может открываться, но D2K зафиксировал обрыв по объёму (~16 КБ). Если сайт или картинки/видео виснут, заверните домен (и его CDN, например twimg.com для x.com) в WARP."
+      REC_TEXT="Заголовок может открываться, но D2K зафиксировал обрыв по объёму (~16 КБ). Заверните домен${CDN_DOMS:+ вместе с CDN ($CDN_DOMS)} в WARP."
     elif [ "$DIR_ST" = "fail" ] && [ "$WARP_ST" != "ok" ]; then
       REC_ACTION="d2k"
       REC_TITLE="Недоступен и напрямую, и через WARP"
       REC_TEXT="Возможен сбой на стороне самого сайта или временный подбор в D2K. Подождите 2–3 минуты или проверьте журнал D2K."
     elif [ "$DIR_ST" = "ok" ] && [ "$D2K_ST" = "warn" ]; then
-      if [ "$IN_WARP" = "1" ]; then
-        REC_ACTION="return_d2k"
-        REC_TITLE="Открывается напрямую через D2K — можно вернуть из WARP"
-        REC_TEXT="Прямой тест через WAN прошёл успешно ($DIR_DET). Попробуйте вернуть домен в D2K."
-      else
-        REC_ACTION="warp"
-        REC_TITLE="Работает через D2K, но ТСПУ активен"
-        REC_TEXT="D2K подобрал обход, однако на линии есть сигналы ТСПУ. Если в браузере сайт всё равно зависает — попробуйте завернуть его в WARP."
-      fi
+      REC_ACTION="warp"
+      REC_TITLE="Работает через D2K, но ТСПУ активен"
+      REC_TEXT="D2K подобрал обход, однако на линии есть сигналы ТСПУ. Если страница грузится долго или без картинок — заверните домен${CDN_DOMS:+ и его CDN ($CDN_DOMS)} в WARP."
     fi
 
-    fsr_log "probe_site $DOM: dns=$DNS_ST dir=$DIR_ST warp=$WARP_ST in_warp=$IN_WARP rec=$REC_ACTION"
+    fsr_log "probe_site $DOM: dns=$DNS_ST dir=$DIR_ST warp=$WARP_ST in_warp=$IN_WARP cdn=$CDN_DOMS rec=$REC_ACTION"
     jq -cn \
       --arg dom "$DOM" \
       --argjson in_warp "$IN_WARP" \
+      --argjson cdn "$CDN_JSON" \
       --arg dns_st "$DNS_ST" --arg dns_det "$DNS_DET" \
       --arg dir_st "$DIR_ST" --arg dir_det "$DIR_DET" \
       --arg warp_st "$WARP_ST" --arg warp_det "$WARP_DET" \
@@ -1009,6 +1038,7 @@ case "$ACTION" in
         ok: true,
         domain: $dom,
         in_warp: ($in_warp == 1),
+        cdn_domains: $cdn,
         action: $rec_act,
         title: $rec_title,
         recommendation: $rec_text,

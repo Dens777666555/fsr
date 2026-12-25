@@ -3247,23 +3247,31 @@
           let actBtn = "";
           const dirDet = ((r.checks || []).find((x) => x.id === "direct") || {}).detail || "";
           const d2kDet = ((r.checks || []).find((x) => x.id === "d2k") || {}).detail || "";
+          const cdns = Array.isArray(r.cdn_domains) ? r.cdn_domains : [];
+          const cdnStr = cdns.join(" ");
           if (r.in_warp) {
-            actBtn += `<button class="btn btn-red" onclick="returnDomainToD2k('${esc(r.domain)}')">↩ Вернуть ${esc(r.domain)} обратно в D2K (убрать из WARP)</button>`;
+            if (cdns.length) {
+              actBtn += `<button class="btn btn-green" onclick="applyProbeWarp('${esc(r.domain)}','${esc(dirDet)}','${esc(d2kDet)}','${esc(cdnStr)}')">+ Добавить CDN (${cdns.length}) в WARP</button>`;
+            }
+            actBtn += `<button class="btn btn-red" onclick="returnDomainToD2k('${esc(r.domain)}')">↩ Вернуть ${esc(r.domain)} обратно в D2K</button>`;
           } else if (r.action === "warp") {
-            actBtn += `<button class="btn btn-green" onclick="applyProbeWarp('${esc(r.domain)}','${esc(dirDet)}','${esc(d2kDet)}')">→ Завернуть ${esc(r.domain)} в WARP (+ в отчёт D2K)</button>`;
+            const lbl = cdns.length ? (`→ Завернуть ${r.domain} + ${cdns.length} CDN в WARP`) : (`→ Завернуть ${r.domain} в WARP (+ в отчёт D2K)`);
+            actBtn += `<button class="btn btn-green" onclick="applyProbeWarp('${esc(r.domain)}','${esc(dirDet)}','${esc(d2kDet)}','${esc(cdnStr)}')">${esc(lbl)}</button>`;
           }
           if (r.action === "dns") {
             actBtn += `<button class="btn btn-blue" onclick="closeProbeModal();openSmartdnsSettings()">Открыть DNS / SmartDNS</button>`;
           } else if (r.action === "d2k" && !r.in_warp) {
             actBtn += `<button class="btn btn-amber" onclick="closeProbeModal();setMode('expert');openTab('d2k',true)">Открыть D2K Движок</button>`;
           }
-          const recCls = (r.action === "ok" || r.action === "return_d2k") ? "" : (r.action === "dns" ? "fail" : "warn");
+          const recCls = (r.action === "ok" || r.action === "in_warp") ? "" : (r.action === "dns" ? "fail" : "warn");
           const warpTag = r.in_warp ? `<span class="pill-mini" style="background:var(--btn-amber-bg);color:var(--btn-amber-fg);margin-left:8px;">Сейчас в WARP</span>` : "";
+          const cdnNote = cdns.length ? `<div style="font-size:12.5px;margin-top:6px;"><strong>Найденные домены стилей/картинок (CDN):</strong> <span class="muted">${esc(cdns.join(", "))}</span></div>` : "";
           box.innerHTML = rows + `
             <div class="sc-row ${recCls}" style="flex-direction:column;gap:10px;margin-top:6px;padding:13px 15px;">
               <div>
                 <div style="font-size:15px;font-weight:800;letter-spacing:-0.01em;">Рекомендация: ${esc(r.title)}${warpTag}</div>
                 <div style="font-size:13.5px;line-height:1.5;margin-top:5px;color:inherit;">${esc(r.recommendation)}</div>
+                ${cdnNote}
               </div>
               ${actBtn ? `<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">${actBtn}</div>` : ''}
             </div>`;
@@ -3274,12 +3282,13 @@
         }
       };
 
-      window.applyProbeWarp = async function (domain, reason, boxes) {
-        toast("Добавляю " + domain + " в WARP...");
-        const r = await apiPost("bulk_add", { list: "custom", group: domain, text: domain });
-        if (r.ok && r.added > 0) {
+      window.applyProbeWarp = async function (domain, reason, boxes, cdnStr) {
+        const allList = [domain].concat((cdnStr || "").split(/\s+/).filter(Boolean));
+        toast("Добавляю " + allList.join(", ") + " в WARP...");
+        const r = await apiPost("bulk_add", { list: "custom", group: domain, text: allList.join("\n") });
+        if (r.ok && (r.added > 0 || r.skipped > 0)) {
           await apiPost("d2k_fallback_record", { domain, reason: reason || "Не открывался напрямую", boxes: boxes || "" });
-          toast("Готово: " + domain + " в WARP + записан в отчёт автору D2K");
+          toast("Готово: " + domain + (allList.length > 1 ? (" + CDN (" + r.added + " IP)") : (" (" + r.added + " IP)")) + " в WARP");
           window.closeProbeModal();
           window.loadPresets();
           poll();
