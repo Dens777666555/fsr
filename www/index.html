@@ -1282,7 +1282,8 @@
           </div>
           <button class="btn btn-blue" onclick="runSelfcheck()">Самодиагностика</button>
           <button class="btn btn-green" onclick="openProbeModal()">Проверить сайт</button>
-          <button class="btn btn-amber" onclick="doBackup()">Бэкап</button>
+          <button class="btn btn-amber" onclick="openFsrDiagModal()">Диагностика</button>
+          <button class="btn" onclick="doBackup()">Бэкап</button>
           <button class="btn btn-red" onclick="openRollbackModal()">Откат</button>
         </div>
       </header>
@@ -1899,6 +1900,32 @@
       </div>
       <div class="sc-foot">
         <button class="btn btn-primary" onclick="closeProbeModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simple FSR-only Diagnostic Modal for Autopilot -->
+  <div id="fsrDiagModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="fsrDiagTitle" onclick="if(event.target===this)closeFsrDiagModal()">
+    <div class="glass sc-card" style="width:min(540px,100%);">
+      <div class="sc-head">
+        <div>
+          <h2 id="fsrDiagTitle" class="sc-title">Диагностика FSR</h2>
+          <div class="sc-sub">Сбор отчёта только по панели FSR и туннелю WARP (без логов D2K и SmartDNS)</div>
+        </div>
+        <button class="btn btn-icon" aria-label="Закрыть" onclick="closeFsrDiagModal()">✕</button>
+      </div>
+      <div class="sc-row" style="flex-direction:column;gap:8px;padding:12px 14px;">
+        <div style="font-size:13.5px;line-height:1.5;">
+          <strong>Как отправить проблему разработчикам FSR:</strong><br>
+          1. Нажмите <strong>«Собрать и скачать диагностику FSR»</strong> — файл автоматически очистит ваш внешний IP, MAC-адреса и ключи.<br>
+          2. Нажмите <strong>«Открыть GitHub Issues FSR»</strong> и прикрепите скачанный файл к описанию проблемы.
+        </div>
+        <div class="muted" style="font-size:12px;">Полная диагностика вместе с D2K и SmartDNS доступна в режиме «Эксперт → Журнал событий».</div>
+      </div>
+      <div class="sc-foot">
+        <a class="btn btn-green" href="/cgi-bin/api.cgi?action=diag_export&scope=fsr" download style="text-decoration:none;display:inline-flex;align-items:center;" onclick="toast('Собираю и скачиваю диагностику FSR...')">Собрать и скачать диагностику FSR</a>
+        <a id="fsrIssueGhLink" class="btn btn-blue" href="https://github.com/Dens777666555/fsr/issues/new" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">Открыть GitHub Issues FSR</a>
+        <button class="btn" onclick="closeFsrDiagModal()">Закрыть</button>
       </div>
     </div>
   </div>
@@ -3118,8 +3145,23 @@
           window.closeRollbackModal();
           window.closeProbeModal();
           window.closeD2kIssueModal();
+          window.closeFsrDiagModal();
         }
       });
+
+      window.closeFsrDiagModal = function () { $("fsrDiagModal").classList.remove("open"); };
+      window.openFsrDiagModal = function () {
+        const sys = (lastStatus && lastStatus.system) || {};
+        const title = encodeURIComponent("Проблема с FSR на " + (sys.model || "роутере"));
+        const body = encodeURIComponent(
+          "### Описание проблемы\n(Напишите в 1–2 предложениях, что именно не работает)\n\n" +
+          "### Устройство\n- Роутер: " + (sys.model || "—") + " (" + (sys.arch || "—") + ", профиль " + (sys.profile || "—") + ")\n" +
+          "- Версия FSR: " + ((lastStatus && lastStatus.version) || "0.1.0") + "\n\n" +
+          "### Файл диагностики\n(Перетащите сюда скачанный файл `fsr-only-diag-*.txt`)\n"
+        );
+        $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
+        $("fsrDiagModal").classList.add("open");
+      };
 
       // Specific Site Diagnostics & Smart Recommendations
       window.openProbeModal = function (prefill) {

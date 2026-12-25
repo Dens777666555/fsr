@@ -49,9 +49,13 @@ sanitize_text() {
 }
 
 emit_diag_export() {
+  _scope="$(query_param scope)"
+  [ -n "$_scope" ] || _scope="full"
   ts_file="$(date '+%Y%m%d-%H%M' 2>/dev/null || echo 'diag')"
+  _fname="fsr-diag-${ts_file}.txt"
+  [ "$_scope" = "fsr" ] && _fname="fsr-only-diag-${ts_file}.txt"
   printf 'Content-Type: text/plain; charset=utf-8\r\n'
-  printf 'Content-Disposition: attachment; filename="fsr-diag-%s.txt"\r\n' "$ts_file"
+  printf 'Content-Disposition: attachment; filename="%s"\r\n' "$_fname"
   printf 'Cache-Control: no-store\r\n'
   printf '\r\n'
 
@@ -61,9 +65,13 @@ emit_diag_export() {
   fi
 
   {
-    echo "=== FSR Diagnostic Bundle (sanitized for GitHub Issues) ==="
+    if [ "$_scope" = "fsr" ]; then
+      echo "=== FSR Autopilot Diagnostic (FSR & WARP only, sanitized for GitHub) ==="
+    else
+      echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
+    fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.1.0"
+    echo "FSR Version: 0.1.0 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -72,8 +80,10 @@ emit_diag_export() {
     echo "--- /opt/etc/fsr/fsr.conf ---"
     [ -r "$FSR_CONF" ] && cat "$FSR_CONF"
     echo ""
-    echo "--- Processes ---"
-    for p in usque d2kd d2kc d2ktg lighttpd smartdns; do
+    echo "--- FSR Processes ---"
+    _plist="usque lighttpd"
+    [ "$_scope" != "fsr" ] && _plist="usque d2kd d2kc d2ktg lighttpd smartdns"
+    for p in $_plist; do
       pid="$(pidof "$p" 2>/dev/null | awk '{print $1}')"
       rss="0"
       [ -n "$pid" ] && [ -r "/proc/$pid/status" ] && rss="$(awk '/^VmRSS:/ {print $2 " kB"; exit}' "/proc/$pid/status")"
@@ -94,10 +104,6 @@ emit_diag_export() {
     iptables -L FORWARD -v -n 2>/dev/null | grep -E "usque-masque|fsr-masque" || true
     iptables -t nat -L POSTROUTING -v -n 2>/dev/null | grep -E "usque-masque|fsr-masque" || true
     echo ""
-    echo "--- D2K summary ---"
-    echo "Version: $(cat /opt/d2k/release-id 2>/dev/null || echo 'n/a')"
-    [ -r /opt/d2k/config ] && cat /opt/d2k/config
-    echo ""
     echo "--- Last Selfcheck ---"
     [ -r /tmp/fsr-last-selfcheck.json ] && cat /tmp/fsr-last-selfcheck.json || echo "not run yet"
     echo ""
@@ -106,10 +112,16 @@ emit_diag_export() {
     echo ""
     echo "--- usque Log (last 40) ---"
     [ -r /tmp/usque.log ] && tail -n 40 /tmp/usque.log
-    echo ""
-    echo "--- D2K Log (last 40) ---"
-    [ -r /opt/d2k/log/d2kd.log ] && tail -n 30 /opt/d2k/log/d2kd.log
-    [ -r /opt/d2k/log/service.log ] && tail -n 15 /opt/d2k/log/service.log
+    if [ "$_scope" != "fsr" ]; then
+      echo ""
+      echo "--- D2K summary (Expert only) ---"
+      echo "Version: $(cat /opt/d2k/release-id 2>/dev/null || echo 'n/a')"
+      [ -r /opt/d2k/config ] && cat /opt/d2k/config
+      echo ""
+      echo "--- D2K Log (last 40) ---"
+      [ -r /opt/d2k/log/d2kd.log ] && tail -n 30 /opt/d2k/log/d2kd.log
+      [ -r /opt/d2k/log/service.log ] && tail -n 15 /opt/d2k/log/service.log
+    fi
   } 2>&1 | sanitize_text | if [ -n "$wan_ip" ]; then sed "s/$wan_ip/<WAN_IP>/g"; else cat; fi
   exit 0
 }
