@@ -1032,6 +1032,19 @@
     }
     .dock-btn.active { background: var(--nav-active-bg); color: var(--nav-active-fg); }
 
+    /* Desktop viewport-locked dashboard on Autopilot (zero vertical jump, exact bottom edge fit) */
+    @media (min-width: 1024px) {
+      body:not(.expert-active) { overflow: hidden; height: 100vh; }
+      body:not(.expert-active) .shell { height: 100vh; overflow: hidden; }
+      body:not(.expert-active) .workspace { height: calc(100vh - 36px); min-height: 0; overflow: hidden; }
+      body:not(.expert-active) #tab-overview { flex: 1; min-height: 0; overflow: hidden; }
+      body:not(.expert-active) .d2k-hero { flex: 1; min-height: 0; overflow: hidden; gap: 12px; }
+      body:not(.expert-active) .d2k-split { flex: 1; min-height: 0; }
+      body:not(.expert-active) .d2k-split > div { min-height: 0; height: 100%; }
+      body:not(.expert-active) .d2k-split .scroll-clip { flex: 1; height: auto; min-height: 170px; }
+      body:not(.expert-active) .searches-box { height: clamp(164px, 21vh, 258px); min-height: clamp(164px, 21vh, 258px); max-height: clamp(164px, 21vh, 258px); }
+    }
+
     /* Responsive breakpoints */
     @media (max-width: 1380px) {
       .d2k-split { grid-template-columns: 1fr; }
