@@ -214,8 +214,11 @@ else
   if [ "$NEED_USQ" = "1" ]; then
     echo "      Загружаю Diniboy1123/usque ($ARCH)..."
     USQUE_URL="$(curl -fsSL https://api.github.com/repos/Diniboy1123/usque/releases/latest \
-      | jq -r --arg a "$ARCH" '.assets[] | select(.name | contains("linux_" + $a)) | .browser_download_url' | head -n 1 || true)"
+      | jq -r --arg a "$ARCH" '.assets[] | select(.name | endswith("_linux_" + $a + ".zip") or endswith("_linux_" + $a + ".tar.gz")) | .browser_download_url' | head -n 1 || true)"
     if [ -n "$USQUE_URL" ]; then
+      if ! command -v unzip >/dev/null 2>&1; then
+        opkg install unzip >/dev/null 2>&1 || true
+      fi
       TMP_U="/tmp/usque-dl.$$"
       mkdir -p "$TMP_U"
       curl -fsSL "$USQUE_URL" -o "$TMP_U/usque.pkg"

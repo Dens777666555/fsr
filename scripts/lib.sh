@@ -82,11 +82,29 @@ fsr_detect_lan_ip() {
 }
 
 fsr_detect_arch() {
+  # Prefer Entware opkg architecture first (reliably distinguishes mipsel/mipsle from big-endian mips!)
+  if [ -x /opt/bin/opkg ]; then
+    _oa="$(/opt/bin/opkg print-architecture 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
+    case "$_oa" in
+      *aarch64*) echo "arm64"; return ;;
+      *armv7*)   echo "armv7"; return ;;
+      *armv6*)   echo "armv6"; return ;;
+      *armv5*)   echo "armv5"; return ;;
+      *mips64el*) echo "mips64le"; return ;;
+      *mipsel*)  echo "mipsle"; return ;;
+      *mips-*)   echo "mips"; return ;;
+      *x86_64*|*x64*) echo "amd64"; return ;;
+    esac
+  fi
   u="$(uname -m 2>/dev/null || echo unknown)"
   case "$u" in
     aarch64|arm64) echo "arm64" ;;
-    armv7*|armv6*) echo "armv7" ;;
-    mipsel|mips64el) echo "mipsel" ;;
+    armv7*) echo "armv7" ;;
+    armv6*) echo "armv6" ;;
+    armv5*) echo "armv5" ;;
+    mips64el) echo "mips64le" ;;
+    mips64) echo "mips64" ;;
+    mipsel) echo "mipsle" ;;
     mips*) echo "mips" ;;
     x86_64) echo "amd64" ;;
     *) echo "$u" ;;
