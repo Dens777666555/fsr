@@ -72,7 +72,7 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.2.4 | Scope: $_scope"
+    echo "FSR Version: 0.2.5 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -171,6 +171,20 @@ arm_rollback() {
   _cp_id="$1"
   if [ -n "$_cp_id" ] && [ -x /opt/share/fsr/scripts/rollback-arm.sh ]; then
     /opt/share/fsr/scripts/rollback-arm.sh arm "$_cp_id" 60 2>/dev/null || echo ""
+  fi
+}
+
+require_checkpoint_and_arm() {
+  _reason="$1"
+  _cp="$(fsr_auto_checkpoint "$_reason")" || _cp=""
+  if [ -z "$_cp" ]; then
+    printf '{"ok":false,"error":"Не удалось создать точку отката (проверьте свободное место на диске) — изменение отменено"}\n'
+    exit 0
+  fi
+  _atok="$(arm_rollback "$_cp")"
+  if [ -z "$_atok" ]; then
+    printf '{"ok":false,"error":"Не удалось запустить таймер автоотката — изменение отменено"}\n'
+    exit 0
   fi
 }
 
@@ -508,7 +522,7 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.2.4",
+  "version": "0.2.5",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -621,8 +635,7 @@ case "$ACTION" in
     case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
     case "$MOD" in
       telegram)
-        _cp="$(fsr_auto_checkpoint "Перед переключением Telegram ($EN)")"
-        _atok="$(arm_rollback "$_cp")"
+        require_checkpoint_and_arm "Перед переключением Telegram ($EN)"
         fsr_set_conf MOD_TELEGRAM "$EN"
         fsr_load_conf
         if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
@@ -636,8 +649,7 @@ case "$ACTION" in
         exit 0
         ;;
       youtube_iptv)
-        _cp="$(fsr_auto_checkpoint "Перед переключением WARP туннеля ($EN)")"
-        _atok="$(arm_rollback "$_cp")"
+        require_checkpoint_and_arm "Перед переключением WARP туннеля ($EN)"
         fsr_set_conf MOD_YOUTUBE_IPTV "$EN"
         fsr_load_conf
         if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
@@ -745,8 +757,7 @@ case "$ACTION" in
     BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
     case "$BK" in
       usque|d2ktg)
-        _cp="$(fsr_auto_checkpoint "Перед сменой маршрута Telegram ($BK)")"
-        _atok="$(arm_rollback "$_cp")"
+        require_checkpoint_and_arm "Перед сменой маршрута Telegram ($BK)"
         fsr_set_conf TG_BACKEND "$BK"
         fsr_load_conf
         if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
@@ -777,8 +788,7 @@ case "$ACTION" in
     TARGET_FILE="$FSR_PRESETS/$LIST.list"
     mkdir -p "$FSR_PRESETS"
     touch "$TARGET_FILE"
-    _cp="$(fsr_auto_checkpoint "Перед добавлением в $LIST.list")"
-    _atok="$(arm_rollback "$_cp")"
+    require_checkpoint_and_arm "Перед добавлением в $LIST.list"
     DNS_SRV="127.0.0.1"
     [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
     ADDED_CNT=0
@@ -855,8 +865,7 @@ case "$ACTION" in
     esac
     TARGET_FILE="$FSR_PRESETS/$LIST.list"
     [ -f "$TARGET_FILE" ] && [ -n "$GRP" ] || { printf '{"ok":false,"error":"Группа не найдена"}\n'; exit 0; }
-    _cp="$(fsr_auto_checkpoint "Перед удалением группы $GRP")"
-    _atok="$(arm_rollback "$_cp")"
+    require_checkpoint_and_arm "Перед удалением группы $GRP"
     TMP="$TARGET_FILE.tmp.$$"
     awk -v g="$GRP" '
       {
@@ -948,8 +957,7 @@ case "$ACTION" in
     TR="$(printf '%s' "$BODY" | jq -r '.transport // ""' 2>/dev/null)"
     case "$TR" in
       auto|h3|h2)
-        _cp="$(fsr_auto_checkpoint "Перед сменой транспорта WARP ($TR)")"
-        _atok="$(arm_rollback "$_cp")"
+        require_checkpoint_and_arm "Перед сменой транспорта WARP ($TR)"
         fsr_set_conf USQUE_TRANSPORT "$TR"
         if [ "$TR" = "h2" ]; then echo "h2" > "$FSR_RUN/usque-mode"
         else echo "h3" > "$FSR_RUN/usque-mode"; fi
@@ -1301,8 +1309,7 @@ case "$ACTION" in
     PROF="$(printf '%s' "$BODY" | jq -r '.profile // ""' 2>/dev/null)"
     case "$PROF" in
       lite|standard|full)
-        _cp="$(fsr_auto_checkpoint "Перед сменой профиля ($PROF)")"
-        _atok="$(arm_rollback "$_cp")"
+        require_checkpoint_and_arm "Перед сменой профиля ($PROF)"
         GML="$(fsr_profile_gomemlimit "$PROF")"
         fsr_set_conf PROFILE "$PROF"
         fsr_set_conf GOMEMLIMIT_MB "$GML"
@@ -1500,8 +1507,7 @@ case "$ACTION" in
     if [ -n "$SMODE" ]; then
       case "$SMODE" in
         external|local|system)
-          _cp="$(fsr_auto_checkpoint "Перед изменением настроек DNS")"
-          _atok="$(arm_rollback "$_cp")"
+          require_checkpoint_and_arm "Перед изменением настроек DNS"
           fsr_set_conf SMARTDNS_MODE "$SMODE"
           if [ "$SMODE" = "local" ]; then
             fsr_set_conf MOD_SMARTDNS "1"
@@ -1558,7 +1564,7 @@ case "$ACTION" in
   check_all_updates)
     require_post_csrf
     # 1. FSR
-    FSR_CUR="0.2.4"
+    FSR_CUR="0.2.5"
     # 2. D2K
     D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
     D2K_AVAIL=false
@@ -1616,7 +1622,7 @@ case "$ACTION" in
         ok: true,
         ts: $ts,
         items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.2.4 (проверяйте новые релизы на GitHub)"},
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.2.5 (проверяйте новые релизы на GitHub)"},
           {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
           {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
           {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}
@@ -1660,8 +1666,7 @@ case "$ACTION" in
         printf '{"ok":false,"error":%s}\n' "$(printf 'Некорректный IP/CIDR: %s' "$BAD" | jq -Rs .)"
         exit 0
       fi
-      _cp="$(fsr_auto_checkpoint "Перед правкой $FILE.list")"
-      _atok="$(arm_rollback "$_cp")"
+      require_checkpoint_and_arm "Перед правкой $FILE.list"
       mv "$TMP" "$TARGET"
       if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
         if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
@@ -1729,8 +1734,7 @@ case "$ACTION" in
             *" $NP "*) printf '{"ok":false,"error":"Порт %s уже занят на роутере"}\n' "$NP"; exit 0 ;;
           esac
         fi
-        _cp="$(fsr_auto_checkpoint "Перед сменой порта FSR ($NP)")"
-        _atok="$(arm_rollback "$_cp")"
+        require_checkpoint_and_arm "Перед сменой порта FSR ($NP)"
         fsr_set_conf FSR_PORT "$NP"
         LAN_IP="$(fsr_detect_lan_ip)"
         if [ -f /opt/etc/fsr/lighttpd.conf.template ]; then

@@ -3393,7 +3393,7 @@
         const body = encodeURIComponent(
           "### Описание проблемы\n(Напишите в 1–2 предложениях, что именно не работает)\n\n" +
           "### Устройство\n- Роутер: " + (sys.model || "—") + " (" + (sys.arch || "—") + ", профиль " + (sys.profile || "—") + ")\n" +
-          "- Версия FSR: " + ((lastStatus && lastStatus.version) || "0.2.4") + "\n\n" +
+          "- Версия FSR: " + ((lastStatus && lastStatus.version) || "0.2.5") + "\n\n" +
           "### Файл диагностики\n(Перетащите сюда скачанный файл диагностики)\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;

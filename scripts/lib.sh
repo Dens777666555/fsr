@@ -331,8 +331,11 @@ fsr_backup_create() {
     chmod 600 "$dest/fsr.conf" 2>/dev/null || true
   fi
   if [ -d "$FSR_PRESETS" ]; then
-    mkdir -p "$dest/presets"
-    cp -f "$FSR_PRESETS"/*.list "$dest/presets/" 2>/dev/null || true
+    mkdir -p "$dest/presets" 2>/dev/null || return 1
+    for _pf in "$FSR_PRESETS"/*.list; do
+      [ -f "$_pf" ] || continue
+      cp -f "$_pf" "$dest/presets/" 2>/dev/null || return 1
+    done
   fi
   if [ -d /opt/etc/usque ]; then
     mkdir -p "$dest/usque"

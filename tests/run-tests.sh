@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR v0.2.4 POSIX unit & security test suite
+# FSR v0.2.5 POSIX unit & security test suite
 set -eu
 
 PASS=0
@@ -175,6 +175,23 @@ if grep -q 'exit 1' "$ROOT_DIR/install.sh" && grep -q '_rt_found' "$ROOT_DIR/ins
   ok "install.sh aborts safely when route tables 190-199 are exhausted"
 else
   fail "install.sh missing safe abort for exhausted route tables"
+fi
+
+# 16. fsr_auto_checkpoint fails cleanly when backup dir is unwritable
+_OLD_BK="$FSR_BACKUP"
+FSR_BACKUP="/dev/null/cannot_create_backup"
+if _bad_cp="$(fsr_auto_checkpoint "fail-test" 2>/dev/null)" && [ -n "$_bad_cp" ]; then
+  fail "fsr_auto_checkpoint returned fake id on unwritable disk: $_bad_cp"
+else
+  ok "fsr_auto_checkpoint returns error on unwritable backup directory"
+fi
+FSR_BACKUP="$_OLD_BK"
+
+# 17. routes-sync.sh checks fw_up exit code and api.cgi uses require_checkpoint_and_arm
+if grep -q 'fw_up || RULE_ERR=1' "$ROOT_DIR/scripts/routes-sync.sh" && grep -q 'require_checkpoint_and_arm' "$ROOT_DIR/www/cgi-bin/api.cgi"; then
+  ok "routes-sync.sh verifies fw_up and api.cgi enforces require_checkpoint_and_arm"
+else
+  fail "Missing fw_up check or require_checkpoint_and_arm enforcement"
 fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
