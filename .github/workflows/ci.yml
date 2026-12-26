@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening ]
+    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera ]
   pull_request:
     branches: [ main ]
 
@@ -49,6 +49,10 @@ jobs:
         run: |
           sh tests/run-tests.sh
           busybox sh tests/run-tests.sh
+
+      - name: Offline WARP endpoints, migration, watchdog and Opera release tests
+        timeout-minutes: 3
+        run: sudo unshare --net --pid --fork --mount-proc sh tests/warp-integration.sh
 
       - name: Isolated Linux network, CGI and installer tests
         timeout-minutes: 5

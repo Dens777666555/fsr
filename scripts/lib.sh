@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.3.5
+FSR_VERSION=0.4.0
 
 fsr_ensure_run_dir() {
   [ ! -L "$FSR_RUN" ] || return 1
@@ -70,11 +70,38 @@ fsr_valid_conf_key() {
     MOD_TELEGRAM|MOD_YOUTUBE_IPTV|MOD_D2K|MOD_SMARTDNS|SMARTDNS_MODE|\
     EXTERNAL_DNS_IP|SMARTDNS_AI_ENABLED|SMARTDNS_AI_PROVIDER|SMARTDNS_DOH_ENABLED|\
     SMARTDNS_GAMING_ENABLED|SMARTDNS_PORT|FSR_LOG_VERBOSE|WARP_AUTO_FAILOVER|\
-    WARP_WATCHDOG|USQUE_TRANSPORT|GOMEMLIMIT_MB|OPERA_ENABLED|OPERA_REGION)
+    WARP_WATCHDOG|USQUE_TRANSPORT|USQUE_ENDPOINT|USQUE_PORT|USQUE_SNI|\
+    WARP_DONOR_SOCKS|OPERA_AUTO_FALLBACK|GOMEMLIMIT_MB|OPERA_ENABLED|OPERA_REGION)
       return 0 ;;
     *)
       return 1 ;;
   esac
+}
+
+# Only this fixed Cloudflare pool is eligible for an automatic override.
+fsr_warp_ip() {
+  case "$1" in
+    162.159.198.[12]|162.159.197.[12]|162.159.195.1|162.159.193.1|162.159.192.1) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+fsr_warp_pair() {
+  fsr_warp_ip "$1" || return 1
+  case "$2" in 443|8443|4443|500|1701|4500) return 0 ;; *) return 1 ;; esac
+}
+
+fsr_valid_port() {
+  case "$1" in ''|0*|*[!0-9]*) return 1 ;; esac
+  [ "${#1}" -le 5 ] && [ "$1" -le 65535 ]
+}
+
+fsr_valid_donor() {
+  case "$1" in ''|*[!0-9.:]*|*:*:*|0.*|255.*) return 1 ;; *:*) ;; *) return 1 ;; esac
+  fsr_valid_port "${1##*:}" || return 1
+  printf '%s\n' "${1%:*}" | awk -F . '
+    NF!=4 || $1>=224 {exit 1}
+    {for(i=1;i<=4;i++) if ($i !~ /^(0|[1-9][0-9]*)$/ || length($i)>3 || $i>255) exit 1}'
 }
 
 fsr_load_conf() {
@@ -102,6 +129,11 @@ fsr_load_conf() {
   WARP_AUTO_FAILOVER="0"
   OPERA_ENABLED=0
   OPERA_REGION=EU
+  OPERA_AUTO_FALLBACK=0
+  USQUE_ENDPOINT=""
+  USQUE_PORT=""
+  USQUE_SNI=""
+  WARP_DONOR_SOCKS=""
   WARP_WATCHDOG="1"
   USQUE_TRANSPORT="auto"
   GOMEMLIMIT_MB="16"
@@ -127,6 +159,10 @@ fsr_load_conf() {
     case "$_v" in
       \"*\") _v="${_v#\"}"; _v="${_v%\"}" ;;
       \'*\') _v="${_v#\'}"; _v="${_v%\'}" ;;
+    esac
+    case "$_k" in
+      USQUE_ENDPOINT|USQUE_PORT|USQUE_SNI|OPERA_AUTO_FALLBACK|WARP_DONOR_SOCKS)
+        case "$_v" in *[!A-Za-z0-9.:_-]*) continue ;; esac ;;
     esac
     _v="$(fsr_sanitize_conf_val "$_v")"
     fsr_valid_conf_key "$_k" || continue
@@ -155,7 +191,15 @@ fsr_load_conf() {
       OPERA_ENABLED)           case "$_v" in 0|1) OPERA_ENABLED="$_v" ;; esac ;;
       OPERA_REGION)            case "$_v" in EU|AM|AS) OPERA_REGION="$_v" ;; esac ;;
       WARP_WATCHDOG)           WARP_WATCHDOG="$_v" ;;
-      USQUE_TRANSPORT)         USQUE_TRANSPORT="$_v" ;;
+      USQUE_TRANSPORT)         case "$_v" in h3|h2|auto) USQUE_TRANSPORT="$_v" ;; esac ;;
+      USQUE_ENDPOINT)          if fsr_warp_ip "$_v"; then USQUE_ENDPOINT="$_v"; fi ;;
+      USQUE_PORT)              if fsr_valid_port "$_v"; then USQUE_PORT="$_v"; fi ;;
+      USQUE_SNI)
+        case "$_v" in ''|*[!a-zA-Z0-9.-]*|[-.]*|*[-.]|*..*|*.-*|*-.*) ;;
+          *) if [ "${#_v}" -le 253 ]; then USQUE_SNI="$_v"; fi ;;
+        esac ;;
+      OPERA_AUTO_FALLBACK)     case "$_v" in 0|1) OPERA_AUTO_FALLBACK="$_v" ;; esac ;;
+      WARP_DONOR_SOCKS)        if fsr_valid_donor "$_v"; then WARP_DONOR_SOCKS="$_v"; fi ;;
       GOMEMLIMIT_MB)           GOMEMLIMIT_MB="$_v" ;;
     esac
   done < "$FSR_CONF"
@@ -483,7 +527,7 @@ fsr_owns_pid() {
       prev=="-h" && $0==www {web=1}
       prev=="-c" && $0==etc "/smartdns.conf" {dns=1}
       prev=="-p" && $0==run "/smartdns.pid" {pid=1}
-      prev=="-c" && $0==dir "/config.json" {cfg=1}
+      prev=="-c" && ($0==dir "/config.json" || $0==run "/usque-profile.json") {cfg=1}
       prev=="--on-connect" && $0==dir "/on-connect.sh" {hook=1}
       $0=="nativetun" {tun=1}
       {prev=$0}
@@ -530,6 +574,107 @@ fsr_stop_pid() (
   # A new owner may have written a fresh PID while the old process exited.
   [ ! -e "$1" ] || { [ "$(cat "$1")" = "$pid" ] && rm -f "$1"; }
 )
+
+# Runtime flags and probe candidates are private, atomic and never sourced.
+fsr_warp_state() (
+  umask 077
+  case "$1" in usque-fails|usque-failopen|usque-mode|usque-candidate|usque-probe-time|opera-auto) ;; *) exit 1 ;; esac
+  [ ! -d "$FSR_RUN/$1" ] || exit 1
+  tmp="$(mktemp "$FSR_RUN/$1.XXXXXX")" || exit 1
+  trap 'rm -f "$tmp"' 0
+  printf '%s\n' "$2" > "$tmp" && mv -f "$tmp" "$FSR_RUN/$1"
+)
+
+fsr_warp_effective() {
+  WARP_MODE="$USQUE_TRANSPORT"
+  WARP_IP="$USQUE_ENDPOINT"
+  WARP_PORT="$USQUE_PORT"
+  if [ "$WARP_MODE" = auto ]; then
+    WARP_MODE=h3
+    if [ "$(cat "$FSR_RUN/usque-mode" 2>/dev/null)" = h2 ]; then
+      WARP_MODE=h2
+      # An alternate QUIC port is not a TCP endpoint. During automatic
+      # fallback use the registered H2 address and preserve the H3 choice.
+      case "$WARP_PORT" in ''|443) ;; *) WARP_IP=""; WARP_PORT=443 ;; esac
+    fi
+  fi
+  # A watchdog pick is temporary and valid only for the measured transport.
+  if [ -f "$FSR_RUN/usque-candidate" ] && [ ! -L "$FSR_RUN/usque-candidate" ] &&
+     read -r _ip _port _mode < "$FSR_RUN/usque-candidate" &&
+     [ "$_mode" = "$WARP_MODE" ] && fsr_warp_pair "$_ip" "$_port"; then
+    WARP_IP="$_ip"
+    WARP_PORT="$_port"
+  fi
+}
+
+fsr_warp_profile() (
+  umask 077
+  tmp="$(mktemp "$FSR_RUN/usque-profile.XXXXXX")" || exit 1
+  trap 'rm -f "$tmp"' 0
+  [ ! -d "$FSR_RUN/usque-profile.json" ] && fsr_warp_ip "$WARP_IP" &&
+    jq -se --arg ip "$WARP_IP" '
+      select(length==1) | .[0] | select(type=="object") |
+      .endpoint_v4=$ip | .endpoint_h2_v4=$ip' "$FSR_USQUE_DIR/config.json" > "$tmp" &&
+    chmod 600 "$tmp" && mv -f "$tmp" "$FSR_RUN/usque-profile.json"
+)
+
+# Shared by the managed Keenetic and procd launchers. Leave the registered
+# WARP profile untouched and keep the PID of the foreground tunnel.
+fsr_exec_usque() {
+  fsr_usque_managed && fsr_valid_ifname "$USQUE_IFACE" && fsr_ensure_run_dir || return 1
+  umask 077
+  export GOMEMLIMIT="${GOMEMLIMIT_MB}MiB"
+  fsr_warp_effective
+  _cfg="$FSR_USQUE_DIR/config.json"
+  if [ -n "$WARP_IP" ]; then
+    fsr_warp_profile || return 1
+    _cfg="$FSR_RUN/usque-profile.json"
+  else
+    rm -f "$FSR_RUN/usque-profile.json" || return 1
+  fi
+  set -- -c "$_cfg" nativetun -n "$USQUE_IFACE" -S --always-reconnect \
+    --on-connect "$FSR_USQUE_DIR/on-connect.sh" --on-disconnect "$FSR_USQUE_DIR/on-disconnect.sh"
+  if [ "$WARP_MODE" = h2 ]; then set -- "$@" --http2; fi
+  if [ -n "$WARP_PORT" ]; then set -- "$@" -P "$WARP_PORT"; fi
+  if [ -n "$USQUE_SNI" ]; then set -- "$@" -s "$USQUE_SNI"; fi
+  cd "$FSR_USQUE_DIR" || return 1
+  exec "$FSR_USQUE_BIN" "$@"
+}
+
+fsr_warp_running() {
+  if [ "$1" = true ]; then
+    if [ "$FSR_PLATFORM" = openwrt ]; then _pidfile="$FSR_RUN/usque.pid"
+    else _pidfile=/opt/var/run/usque.pid; fi
+    fsr_pid_running "$_pidfile" usque
+  else
+    # Read-only observation of an external tunnel never grants ownership.
+    pidof usque >/dev/null 2>&1
+  fi
+}
+
+fsr_warp_link_up() {
+  ip link show "$1" 2>/dev/null | grep -Eq '(<|,)UP(,|>)|state UP([[:space:]]|$)'
+}
+
+# Interface, managed, policy count, receive bytes, trace, now. Never report
+# a live tunnel just because an interface survived a failed handshake.
+fsr_warp_health() {
+  if [ -f "$FSR_RUN/usque-failopen" ] && { [ "$1" = true ] || [ "$MOD_YOUTUBE_IPTV" = 1 ]; }; then
+    echo degraded
+  elif [ "$1" != true ] || ! fsr_warp_running "$2"; then
+    echo down
+  elif [ "$3" = 0 ] || { [ "$4" = 0 ] && [ -z "$5" ]; }; then
+    echo degraded
+  else
+    if [ -s "$FSR_RUN/usque-fails" ] && read -r _n _ts < "$FSR_RUN/usque-fails"; then
+      case "$_n" in ''|0|*[!0-9]*) ;;
+        *) case "$_ts" in ''|*[!0-9]*) _ts="$(stat -c %Y "$FSR_RUN/usque-fails" 2>/dev/null || echo 0)" ;; esac
+           if [ "$_ts" -le "$6" ] && [ "$_ts" -ge "$(($6 - 150))" ]; then echo degraded; return; fi ;;
+      esac
+    fi
+    echo ok
+  fi
+}
 
 # Keep only public exit metadata. Never store trace IP, headers or account data.
 fsr_warp_trace() {

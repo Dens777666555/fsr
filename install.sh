@@ -251,6 +251,7 @@ for script in "$SRC_DIR/scripts/"*.sh; do
 done
 chmod 755 "$FSR_SCRIPTS/"*.sh
 [ -x "$FSR_SCRIPTS/updater.sh" ] || die "Скрипт updater.sh не установлен."
+[ -x "$FSR_SCRIPTS/warp-probe.sh" ] || die "Скрипт warp-probe.sh не установлен."
 cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/i18n.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" "$FSR_WWW/"
 cp -f "$SRC_DIR/www/cgi-bin/api.cgi" "$FSR_WWW/cgi-bin/api.cgi"
 chmod 755 "$FSR_WWW/cgi-bin/api.cgi"

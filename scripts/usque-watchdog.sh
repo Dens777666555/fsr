@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR lightweight WARP MASQUE (usque0) self-healing watchdog with true Fail-Open & auto H3 -> H2 fallback
+# FSR WARP watchdog. Verify the managed tunnel before restoring its routes.
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
@@ -17,47 +17,82 @@ fsr_load_conf
 [ "${WARP_WATCHDOG:-1}" = "1" ] || exit 0
 fsr_usque_managed || exit 0
 
-IFACE="${USQUE_IFACE:-usque0}"
+umask 077
+IFACE="$USQUE_IFACE"
 FAIL_FILE="$FSR_RUN/usque-fails"
-MODE_FILE="$FSR_RUN/usque-mode"
+OPEN="$FSR_RUN/usque-failopen"
+NOW="$(date +%s)" || exit 1
 
 check_ok() {
-  pidof usque >/dev/null 2>&1 || return 1
-  ip link show "$IFACE" 2>/dev/null | grep -q 'UP' || return 1
-  if command -v curl >/dev/null 2>&1; then
-    # Verify actual traffic passes through the tunnel (not just interface existence)
-    code="$(curl --interface "$IFACE" -s -o /dev/null -w '%{http_code}' -m 5 https://www.youtube.com/generate_204 2>/dev/null || echo 000)"
-    [ "$code" = "204" ] || return 1
+  fsr_warp_running true && fsr_warp_link_up "$IFACE" || return 1
+  # Verify the actual egress through this interface, even in Fail-Open.
+  _trace="$(fsr_warp_trace "$IFACE")" || _trace=""
+  if [ -n "$_trace" ]; then
+    printf '%s\n' "$_trace" | tr -d '\r' | grep -Eq '^warp=(on|plus)$' || return 1
+    fsr_cache_warp_trace "$IFACE" "$_trace" || return 1
+    return 0
   fi
-  return 0
+  # A blocked trace server need not imply a dead tunnel.
+  code="$(curl -q --noproxy '*' --interface "$IFACE" -s -o /dev/null -w '%{http_code}' \
+    --proto '=https' -m 4 https://www.youtube.com/generate_204 2>/dev/null)" || return 1
+  [ "$code" = 204 ]
+}
+
+probe_again() {
+  last="$(cat "$FSR_RUN/usque-probe-time" 2>/dev/null || echo 0)"
+  case "$last" in ''|*[!0-9]*) last=0 ;; esac
+  if [ "$last" -gt 0 ] && [ "$NOW" -ge "$last" ] && [ $((NOW - last)) -lt 900 ]; then return 0; fi
+  # Failed and empty probes consume the cooldown too.
+  fsr_warp_state usque-probe-time "$NOW" || return 1
+  . "$SCRIPT_DIR/warp-probe.sh"
+  result="$(mktemp "$FSR_RUN/auto-probe.XXXXXX")" || return 1
+  if fsr_probe_run > "$result" && fsr_probe_pick "$result"; then
+    rm -f "$result"
+    fsr_warp_state usque-candidate "$PICK_IP $PICK_PORT $PICK_MODE" || return 1
+    next="$PICK_MODE"
+    fsr_log "watchdog: trying $next $PICK_IP:$PICK_PORT"
+  else
+    rm -f "$result"
+    fsr_log "watchdog: no reachable WARP candidate"
+  fi
 }
 
 if check_ok; then
+  if [ -f "$OPEN" ]; then
+    # Keep the marker (and the fallback proxy) until routes really work.
+    FSR_WARP_RECOVER=1 "$SCRIPT_DIR/routes-sync.sh" up >/dev/null 2>&1 || exit 1
+    rm -f "$OPEN" || exit 1
+    fsr_log "watchdog: WARP recovered, routes restored"
+  fi
   rm -f "$FAIL_FILE"
+  if [ -f "$FSR_RUN/opera-auto" ]; then "$SCRIPT_DIR/opera-proxy.sh" recover || exit 1; fi
   exit 0
 fi
 
-fails="$(cat "$FAIL_FILE" 2>/dev/null || echo 0)"
+fails=0
+if [ -f "$FAIL_FILE" ]; then read -r fails _previous < "$FAIL_FILE" || fails=0; fi
 case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
+if [ "$fails" -gt 10000 ]; then fails=4; fi
 fails=$((fails + 1))
-echo "$fails" > "$FAIL_FILE"
-
-if [ "$fails" -ge 2 ]; then
-  # Immediate Fail-Open: drop tunnel routes so user traffic never hangs on a stalled tunnel!
-  "$SCRIPT_DIR/routes-sync.sh" down >/dev/null 2>&1 || exit 1
-
-  if [ "${USQUE_TRANSPORT:-auto}" = "auto" ]; then
-    cur_mode="$(cat "$MODE_FILE" 2>/dev/null || echo h3)"
-    if [ "$cur_mode" = "h2" ]; then
-      echo "h3" > "$MODE_FILE"
-      fsr_log "watchdog: $IFACE завис на HTTP/2 ($fails подряд) — Fail-Open + пробую HTTP/3 (QUIC)"
-    else
-      echo "h2" > "$MODE_FILE"
-      fsr_log "watchdog: $IFACE завис на HTTP/3 ($fails подряд) — Fail-Open + автопереход на HTTP/2 (TCP/TLS 1.3)"
-    fi
-  else
-    fsr_log "watchdog: $IFACE не отвечает ($fails подряд) — Fail-Open + мягкий перезапуск usque"
-  fi
-  fsr_restart_usque >/dev/null 2>&1 || exit 1
-  rm -f "$FAIL_FILE"
+fsr_warp_state usque-fails "$fails $NOW" || exit 1
+[ "$fails" -ge 2 ] || exit 0
+if [ ! -f "$OPEN" ]; then
+  fsr_warp_state usque-failopen "$NOW" || exit 1
+  fsr_log "watchdog: $IFACE Fail-Open"
 fi
+"$SCRIPT_DIR/routes-sync.sh" down >/dev/null 2>&1 || exit 1
+if [ "$OPERA_AUTO_FALLBACK" = 1 ] && [ "$OPERA_ENABLED" = 0 ]; then
+  "$SCRIPT_DIR/opera-proxy.sh" fallback || fsr_log "watchdog: Opera fallback unavailable"
+fi
+# Allow another complete check after each restart. Never override a pending edit.
+[ $((fails % 2)) = 0 ] && [ ! -e "$FSR_RUN/arm.state" ] || exit 0
+fsr_warp_effective
+next="$WARP_MODE"
+if [ "$USQUE_TRANSPORT" = auto ]; then
+  if [ "$next" = h2 ]; then next=h3; else next=h2; fi
+fi
+rm -f "$FSR_RUN/usque-candidate" || exit 1
+if [ "$fails" -ge 4 ]; then probe_again || fsr_log "watchdog: endpoint probe failed"; fi
+fsr_warp_state usque-mode "$next" || exit 1
+fsr_log "watchdog: reconnect $IFACE ($next)"
+fsr_restart_usque >/dev/null 2>&1 || exit 1

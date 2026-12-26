@@ -75,7 +75,7 @@ nft_down() {
 }
 
 iface_is_up() {
-  ip link show "$IFACE" 2>/dev/null | grep -q 'UP'
+  fsr_warp_link_up "$IFACE"
 }
 
 fw_has_usque_forward() {
@@ -269,6 +269,11 @@ if [ "${1:-}" = reconcile ]; then
   if iface_is_up; then set -- up; else set -- down; fi
 fi
 
+# Connect callbacks and firewall reloads must not silently cancel Fail-Open.
+# Only the watchdog can restore a verified working link while holding the lock.
+if [ -f "$FSR_RUN/usque-failopen" ] && [ "${FSR_WARP_RECOVER:-0}" != 1 ]; then
+  case "${1:-up}" in up|sync|fw) set -- down ;; esac
+fi
 case "${1:-up}" in
   up|sync) sync_up ;;
   down)

@@ -41,6 +41,18 @@ grep -q 'maxseg size set 1240' "$box/nft"
 ip -4 route show table 199 | grep -q 'default dev usque0'
 [ "$(ip -4 rule show | grep -c '198.51.100.0/24 lookup 199')" = 1 ]
 ip -4 rule show | grep -q 'from 192.0.2.4 lookup main'
+# Neither interface callbacks nor a firewall reload can cancel Fail-Open.
+touch "$FSR_RUN/usque-failopen"
+"$routes" down
+for action in up reconcile fw; do
+  "$routes" "$action"
+  if ip -4 rule show | grep -q '198.51.100.0/24 lookup 199'; then exit 1; fi
+  if nft list table inet fsr_masque >/dev/null 2>&1; then exit 1; fi
+done
+FSR_WARP_RECOVER=1 "$routes" up
+rm "$FSR_RUN/usque-failopen"
+ip -4 rule show | grep -q '198.51.100.0/24 lookup 199'
+nft list table inet fsr_masque >/dev/null
 fsr_cache_warp_trace usque0 "$(printf 'warp=on\nloc=NL\ncolo=AMS\n')"
 
 # CGI checks using real jq. No external DNS, proxy account or network required.
@@ -103,6 +115,30 @@ jq -e '.opera.enabled==0 and .opera.region=="AS" and (.opera.running|not)' "$box
 confirm_change
 [ ! -e "$FSR_RUN/opera-proxy.pid" ]
 if grep -q ':46A0 .* 0A ' /proc/net/tcp; then exit 1; fi
+
+# Exercise the actual loopback socket, process start time and automatic marker.
+echo 'OPERA_AUTO_FALLBACK="1"' >> "$FSR_CONF"
+touch "$FSR_RUN/usque-failopen"
+"$manager" fallback
+"$manager" status | jq -e '.fallback_active and .running and .active_region=="AS" and .enabled==0' >/dev/null
+auto_pid="$(cat "$FSR_RUN/opera-proxy.pid")"
+"$manager" fallback
+[ "$auto_pid" = "$(cat "$FSR_RUN/opera-proxy.pid")" ]
+rm "$FSR_RUN/usque-failopen"
+"$manager" recover
+[ ! -e "$FSR_RUN/opera-auto" ] && [ ! -e "$FSR_RUN/opera-proxy.pid" ] || exit 1
+if grep -q ':46A0 .* 0A ' /proc/net/tcp; then exit 1; fi
+"$manager" start EU
+manual_pid="$(cat "$FSR_RUN/opera-proxy.pid")"
+touch "$FSR_RUN/usque-failopen"
+"$manager" fallback
+rm "$FSR_RUN/usque-failopen"
+"$manager" recover
+[ "$manual_pid" = "$(cat "$FSR_RUN/opera-proxy.pid")" ]
+"$manager" status | jq -e '.running and (.fallback_active|not) and .active_region=="EU"' >/dev/null
+"$manager" stop
+echo 'OPERA_AUTO_FALLBACK="0"' >> "$FSR_CONF"
+echo 'PASS: Fail-Open route guards, real Opera fallback and manual listener preservation'
 
 # Same priority, table and even interface do not establish FSR ownership.
 ip rule add from 192.0.2.0/24 to 203.0.113.44 lookup 199 priority 1500

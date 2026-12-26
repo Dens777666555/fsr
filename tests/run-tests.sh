@@ -694,5 +694,95 @@ if (
   grep -qx 'MOD_TELEGRAM="1"' "$FSR_CONF"
 ); then ok "Failed setting write preserves the previous configuration"; else fail "Settings failure"; fi
 
+# 37. New settings are validated as complete values before any launch.
+if (
+  FSR_CONF="$TMP_TEST/warp.conf"
+  cat > "$FSR_CONF" <<'CONF'
+USQUE_ENDPOINT="162.159.193.1"
+USQUE_PORT="8443"
+USQUE_SNI="consumer-masque.cloudflareclient.com"
+OPERA_AUTO_FALLBACK=1
+WARP_DONOR_SOCKS="127.0.0.1:1080"
+CONF
+  fsr_load_conf
+  [ "$USQUE_ENDPOINT:$USQUE_PORT" = 162.159.193.1:8443 ] &&
+    [ "$USQUE_SNI" = consumer-masque.cloudflareclient.com ] &&
+    [ "$WARP_DONOR_SOCKS" = 127.0.0.1:1080 ] && [ "$OPERA_AUTO_FALLBACK" = 1 ] || exit 1
+  cat > "$FSR_CONF" <<'CONF'
+USQUE_ENDPOINT="127.0.0.1"
+USQUE_PORT="65536"
+USQUE_SNI="invalid -s bad"
+OPERA_AUTO_FALLBACK=2
+WARP_DONOR_SOCKS="name@127.0.0.1:1080"
+CONF
+  fsr_load_conf
+  [ -z "$USQUE_ENDPOINT$USQUE_PORT$USQUE_SNI$WARP_DONOR_SOCKS" ] && [ "$OPERA_AUTO_FALLBACK" = 0 ] || exit 1
+  fsr_valid_donor 192.0.2.44:65535 || exit 1
+  for invalid in ':80' '::1:80' '192.0.2.1:00' '224.0.0.1:1080' '1.2.3.04:999' '1.2.3.256:8888'; do
+    if fsr_valid_donor "$invalid"; then exit 1; fi
+  done
+); then ok "WARP configuration, UDP SOCKS5 and fallback validation"; else fail "WARP config"; fi
+
+# 38. A link, an old counter or a surviving trace alone cannot mean success.
+if (
+  FSR_RUN="$TMP_TEST/warp-health"
+  mkdir "$FSR_RUN" || exit 1
+  MOD_YOUTUBE_IPTV=1
+  fsr_warp_running() { [ "$1" = true ]; }
+  check_health() {
+    expected="$1"; shift
+    [ "$(fsr_warp_health "$@" 1000)" = "$expected" ] || exit 1
+  }
+  check_health ok true true 1 1 ""
+  check_health ok true true 1 0 FRA
+  check_health degraded true true 0 1 NL
+  check_health degraded true true 1 0 ""
+  check_health down false true 1 1 NL
+  check_health down true false 1 1 NL
+  echo '1 850' > "$FSR_RUN/usque-fails"
+  check_health degraded true true 1 1 NL
+  echo '1 849' > "$FSR_RUN/usque-fails"
+  check_health ok true true 1 1 NL
+  touch "$FSR_RUN/usque-failopen"
+  check_health degraded true true 1 1 NL
+  check_health degraded false false 0 0 ""
+  MOD_YOUTUBE_IPTV=0
+  check_health down false false 0 0 ""
+); then ok "WARP ok/degraded/down and Fail-Open override"; else fail "WARP status"; fi
+
+# 39. A UDP send is insufficient. A genuine QUIC reply echoes both IDs.
+if (
+  . "$ROOT_DIR/scripts/warp-probe.sh"
+  packet="$TMP_TEST/reply"
+  printf '\200\000\000\000\000\010%s\010%s\000\000\000\001' 12345678 abcdef01 > "$packet"
+  fsr_probe_vn_reply "$packet" abcdef01 12345678 || exit 1
+  if fsr_probe_vn_reply "$packet" abcdef00 12345678; then exit 1; fi
+  printf '\200\000\000\000\000\010%s\010%s\000\000\000\002' 12345678 abcdef01 > "$packet"
+  if fsr_probe_vn_reply "$packet" abcdef01 12345678; then exit 1; fi
+  for port in 443 8443 4443 500 1701 4500; do fsr_warp_pair 162.159.197.1 "$port" || exit 1; done
+  if fsr_warp_pair 162.159.197.1 80 || fsr_warp_pair 192.0.2.1 443; then exit 1; fi
+); then ok "Fixed WARP candidates and validated QUIC negotiation"; else fail "QUIC reply"; fi
+
+# 40. ELF size, magic, class, endianness and machine must match the router.
+if (
+  elf="$TMP_TEST/elf"
+  for arch in arm64 armv7 mipsle mips; do
+    case "$arch" in
+      arm64) format='\002\001'; machine='\002\000\267\000\001\000\000\000' ;;
+      armv7) format='\001\001'; machine='\002\000\050\000\001\000\000\000' ;;
+      mipsle) format='\001\001'; machine='\002\000\010\000\001\000\000\000' ;;
+      mips) format='\001\002'; machine='\000\002\000\010\000\000\000\001' ;;
+    esac
+    # Use the format string here so POSIX sh and BusyBox agree on octal bytes.
+    printf "\177ELF$format\001\000\000\000\000\000\000\000\000\000$machine" > "$elf"
+    fsr_opera_elf "$elf" "$arch" || exit 1
+    for other in arm64 armv7 mipsle mips unknown; do
+      if [ "$arch" != "$other" ] && fsr_opera_elf "$elf" "$other"; then exit 1; fi
+    done
+  done
+  printf '\177ELF' > "$elf"
+  if fsr_opera_elf "$elf" arm64; then exit 1; fi
+); then ok "Opera Proxy ELF checks for four architectures"; else fail "Opera ELF"; fi
+
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

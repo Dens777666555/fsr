@@ -314,3 +314,193 @@ test("CGI errors and probe details are translated for display without changing r
     assert.equal(message("example.org"), "example.org");
   }
 });
+
+// Execute the same network and rendering functions as the offline panel.
+const confirmCode = html.slice(html.indexOf("      async function apiPost"), html.indexOf("      function updateSpark"));
+function confirmation() {
+  const events = {}, beacons = [], calls = [], timers = new Map(), notices = [];
+  const env = {
+    netConfirmTimer: null, pendingConfirm: null, csrfToken: "before", isOpenWrt: false,
+    setTimeout(fn, delay) { timers.set(delay, fn); return delay; },
+    clearTimeout(delay) { timers.delete(delay); },
+    t: id => id, toast: id => notices.push(id),
+    window: { addEventListener(name, fn) { events[name] = fn; } },
+    navigator: { sendBeacon(url, data) { beacons.push({ url, data }); return true; } },
+    Blob, sessionStorage: { setItem(key, value) { env.saved = [key, value]; } },
+    status: { ok: true, rollback_armed: true, csrf_token: "fresh" },
+    response: { ok: true, confirmed: true },
+    fetch: async (url, options) => {
+      calls.push({ url, ...options });
+      return { ok: true, json: async () => options.method === "POST" ? env.response : env.status };
+    }
+  };
+  const panel = vm.runInNewContext(confirmCode + "\n({scheduleNetConfirm, apiPost})", env);
+  async function tick(delay) {
+    assert.ok(timers.has(delay), "missing timer " + delay);
+    const fn = timers.get(delay);
+    timers.delete(delay);
+    await fn();
+  }
+  return { ...panel, calls, beacons, events, timers, notices, env, tick };
+}
+
+test("only a successful initiating-tab probe enables the JSON beacon or keepalive fallback", async () => {
+  for (const status of [null, { ok: false }, { ok: true, rollback_armed: true }, { ok: true, rollback_armed: false, csrf_token: "x" }]) {
+    const p = confirmation();
+    p.env.status = status;
+    p.scheduleNetConfirm("change");
+    p.events.pagehide();
+    await p.tick(1200);
+    p.events.pagehide();
+    assert.equal(p.beacons.length, 0);
+    assert.equal(p.calls.length, 1);
+    assert.equal(p.timers.size, 0);
+  }
+  for (const queued of [false, true]) {
+    const p = confirmation();
+    if (!queued) p.env.navigator.sendBeacon = () => false;
+    p.scheduleNetConfirm("old");
+    await p.tick(1200);
+    p.scheduleNetConfirm("current");
+    p.events.pagehide();
+    assert.equal(p.beacons.length, 0);
+    await p.tick(1200);
+    p.events.pagehide();
+    p.events.pagehide();
+    assert.equal(p.timers.size, 0);
+    const posts = p.calls.filter(c => c.method === "POST");
+    assert.equal(p.beacons.length, queued ? 1 : 0);
+    assert.equal(posts.length, queued ? 0 : 1);
+    const delivery = queued ? p.beacons[0] : posts[0];
+    assert.equal(delivery.url, "/cgi-bin/api.cgi?action=confirm_net");
+    assert.deepEqual(JSON.parse(queued ? await delivery.data.text() : delivery.body),
+      { token: "current", csrf_token: "fresh", beacon: true });
+    if (queued) assert.equal(delivery.data.type, "application/json");
+    else assert.equal(delivery.keepalive, true);
+    assert.equal(p.notices.length, 0);
+  }
+});
+
+test("1200 + 800 ms confirmation uses new CSRF, respects port and version handoffs", async () => {
+  const p = confirmation();
+  p.scheduleNetConfirm("token");
+  await p.tick(1200);
+  await p.tick(800);
+  assert.match(p.calls[0].url, /action=status&lite=1&confirm_probe=1$/);
+  assert.equal(p.calls[1].headers["X-FSR-Token"], "fresh");
+  assert.deepEqual(JSON.parse(p.calls[1].body), { token: "token" });
+  assert.deepEqual(p.notices, ["reachable"]);
+  p.events.pagehide();
+  assert.equal(p.beacons.length, 0);
+  p.env.response = { ok: true, armed: true, arm_token: "a", service: "fsr", redirect_url: "http://router:9090" };
+  await p.apiPost("set_port", {});
+  assert.equal(p.timers.size, 0);
+  p.env.response = { ok: true, armed: true, arm_token: "b", started: true };
+  await p.apiPost("fsr_update_install", {});
+  assert.deepEqual(p.env.saved, ["fsr_update_arm", "b"]);
+  assert.equal(p.timers.size, 0);
+  p.env.response = { ok: false, armed: true, arm_token: "failed" };
+  await p.apiPost("warp_apply", {});
+  assert.equal(p.timers.size, 0);
+});
+
+const transportCode = html.slice(html.indexOf("      function setModCard"), html.indexOf("      function render(data"));
+function controls(lang) {
+  const fields = {};
+  const $ = id => fields[id] ||= {
+    dataset: {}, classList: { toggle() {} }, addEventListener() {},
+    setAttribute(key, value) { this[key] = value; }, value: ""
+  };
+  const actions = [], api = load(lang);
+  const u = { iface: "usque0", managed: true, up: true, warp_cli: false, loc: "FI", colo: "HEL", rules_count: 5 };
+  const op = { installed: false, enabled: 0, auto_fallback: 0, region: "EU", running: false };
+  const env = { $, t: api.t, isOpenWrt: false, operaVerified: null, operaChoice: "", transportBusy: "",
+    nodeTest: null, exitTest: null, lastStatus: { usque: u, opera: op, config: {} },
+    poll() {}, toast() {}, requestError() {}, apiPost: async (action, body) => {
+      actions.push([action, JSON.parse(JSON.stringify(body))]);
+      return env.reply;
+    }
+  };
+  const panel = vm.runInNewContext(transportCode +
+    "\n({renderWarpHealth, renderWarpControls, renderOpera, transportAction})", env);
+  return { ...panel, $, u, op, env, actions, t: api.t };
+}
+
+test("WARP pills ignore stale up/colo and Opera distinguishes standby, fallback and manual in five languages", () => {
+  for (const lang of languages) {
+    const { $, t, u, op, renderWarpHealth, renderOpera, renderWarpControls } = controls(lang);
+    for (const [health, key, dot] of [["ok", "warpLive", "dot-ok"], ["degraded", "warpFailOpen", "dot-warn"], ["down", "warpDown", "dot-off"]]) {
+      Object.assign(u, { health, fail_open: health === "degraded" });
+      renderWarpHealth(u, { mod_youtube_iptv: 1 }, {});
+      assert.equal($("topTunnel").dataset.health, health);
+      assert.equal($("mc-youtube_iptv").dataset.health, health);
+      assert.equal($("topDot").className, "dot " + dot);
+      assert.equal($("mp-youtube_iptv").textContent, t(key));
+      assert.ok($("topTunnelTxt").textContent.includes(health === "ok" ? "HEL · FI" : t(key)));
+      assert.equal($("flColoBadge").textContent.includes("FI"), health === "ok");
+    }
+    renderOpera();
+    renderWarpControls();
+    assert.equal($("warpDoc").hidden, false);
+    assert.equal($("warpTest").disabled, true);
+    assert.equal($("operaInstallButton").hidden, false);
+    assert.equal($("operaAuto").disabled, true);
+    Object.assign(op, { installed: true, auto_fallback: 1, region: "AM" });
+    renderOpera();
+    assert.equal($("operaStatus").textContent, t("operaStandby"));
+    assert.equal($("operaAuto")["aria-checked"], "true");
+    Object.assign(op, { running: true, fallback_active: true, active_region: "AM" });
+    renderOpera();
+    assert.equal($("operaStatus").textContent, t("operaReserveLive") + " · AM");
+    assert.equal($("operaToggle").textContent, t("operaManual"));
+    Object.assign(op, { enabled: 1, fallback_active: false });
+    renderOpera();
+    assert.equal($("operaToggle").textContent, t("operaDisable"));
+    u.managed = false;
+    renderWarpControls();
+    assert.equal($("warpProbe").disabled, true);
+    assert.equal($("warpProbeHint").textContent, t("apiFsrManaged"));
+  }
+});
+
+test("transport buttons are delegated, apply the measured result and clear the temporary donor", async () => {
+  for (const action of ["warp_probe", "warp_apply", "warp_migrate_test", "opera_install", "opera_auto_fallback"]) {
+    const button = html.match(new RegExp('<button [^>]*data-act="' + action + '"[^>]*>'));
+    assert.ok(button, action);
+    assert.doesNotMatch(button[0], /\bonclick=/);
+  }
+  assert.match(html, /href="https:\/\/github\.com\/Dens777666555\/fsr\/blob\/main\/tools\/warp-cli\/README\.md"/);
+  for (const lang of languages) {
+    const p = controls(lang);
+    const { $, t, env, u, actions, transportAction } = p;
+    const best = { endpoint: "162.159.198.2", port: 4500, transport: "h3", latency_ms: 21 };
+    env.reply = { ok: true, best: null };
+    await transportAction("warp_probe");
+    assert.equal($("warpApply").hidden, true);
+    assert.equal($("warpProbeResult").textContent, t("warpNone"));
+    env.reply = { ok: true, best };
+    await transportAction("warp_probe");
+    assert.match($("warpProbeResult").textContent, /162\.159\.198\.2:4500/);
+    assert.equal($("warpApply").disabled, false);
+    env.reply = { ok: true, armed: true };
+    await transportAction("warp_apply");
+    assert.deepEqual(actions[2], ["warp_apply", best]);
+    assert.equal($("warpApply").hidden, true);
+    env.lastStatus.rollback_armed = false;
+    u.warp_cli = true;
+    $("warpDonor").value = "192.0.2.10:1080";
+    env.reply = { ok: true, installed: true, transport: "h3", migrated: true, loc: "FI", colo: "HEL", warp: "on" };
+    await transportAction("warp_migrate_test");
+    assert.deepEqual(actions[3], ["warp_migrate_test", { donor: "192.0.2.10:1080" }]);
+    assert.equal($("warpDonor").value, "");
+    assert.match($("warpExitResult").textContent, /loc=FI · colo=HEL · warp=on/);
+    env.reply = { ok: true, verified: false, opera: { ...p.op, installed: true } };
+    await transportAction("opera_install");
+    assert.equal($("operaInstall").textContent, t("operaNoHash"));
+    assert.equal($("operaInstallButton").hidden, true);
+    $("operaRegion").value = "AS";
+    env.reply = { ok: true, armed: true, opera: { ...p.op, installed: true, auto_fallback: 1, region: "AS" } };
+    await transportAction("opera_auto_fallback");
+    assert.deepEqual(actions[5], ["opera_auto_fallback", { enable: 1, region: "AS" }]);
+  }
+});

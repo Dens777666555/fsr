@@ -1119,6 +1119,39 @@
     @media (min-width: 1381px) {
       body:not(.expert-active) .workspace { overflow: hidden; }
     }
+    /* Preserve both dashboard scroll panes. Health is independent of the user's toggle. */
+    [data-health="ok"] { --signal:var(--btn-green-fg); --tint:var(--btn-green-bg); --edge:var(--btn-green-bd); }
+    [data-health="degraded"] { --signal:var(--btn-amber-fg); --tint:var(--btn-amber-bg); --edge:var(--btn-amber-bd); }
+    [data-health="down"] { --signal:var(--btn-red-fg); --tint:var(--btn-red-bg); --edge:var(--btn-red-bd); }
+    .status-chip[data-health], [data-health] .mod-pill, #flColoBadge[data-health] {
+      background:var(--tint); color:var(--signal); border-color:var(--edge);
+    }
+    .mod-card[data-health] { border-color:var(--edge); }
+    .mod-card[data-health] .mod-name { row-gap:3px; }
+    #topTunnel, #mp-youtube_iptv { max-width:100%; overflow-wrap:anywhere; }
+    #flRules[data-health], #hlYt[data-health]:not(.warn-txt) { color:var(--signal); }
+    #tab-expert [hidden] { display:none; }
+    #tab-expert .btn { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+    #tab-expert .opera-controls { min-width:0; }
+    .warp-result { font-weight:600; overflow-wrap:anywhere; }
+    .warp-result:not(:empty) { margin-top:4px; }
+    #warpDonor { width:13em; max-width:100%; font-variant-numeric:tabular-nums; }
+    #warpDoc a { color:var(--accent); text-decoration:underline; }
+    .opera-auto { display:flex; gap:8px; align-items:center; max-width:100%; }
+    .opera-auto .toggle-btn:disabled { opacity:.5; cursor:not-allowed; }
+    @media (max-width:600px) {
+      #tab-expert .opera-controls { width:100%; }
+      #warpDonor { flex:1 1 100%; font-size:16px; }
+    }
+
+    /* Let short displays reach the bottom of both fixed scroll panes when labels wrap. */
+    @media (min-width:1381px) {
+      body:not(.expert-active) .d2k-hero { overflow-y:auto; }
+    }
+    @media (min-width:1024px) and (max-width:1380px) {
+      body:not(.expert-active) #tab-overview .d2k-hero,
+      body:not(.expert-active) #tab-overview .d2k-split { flex:none; }
+    }
 
     /* Responsive breakpoints */
     @media (max-width: 1380px) {
@@ -1198,7 +1231,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.3.5</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.0</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -1276,7 +1309,7 @@
                   <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a5 5 0 1 1 1.4-9.8A6 6 0 0 1 21 12.5a3.5 3.5 0 0 1-3.5 6.5Z" fill="rgba(255,255,255,0.22)"/><path d="M13 10.5 10.5 14h3L11.5 17" stroke="white" stroke-width="2"/></svg>
                 </div>
                 <div style="min-width:0">
-                  <div class="mod-name"><span data-i18n="warpTunnel">WARP туннель</span><span id="mp-youtube_iptv" class="mod-pill" style="background:var(--btn-amber-bg);color:var(--btn-amber-fg);" data-i18n="on">Вкл</span></div>
+                  <div class="mod-name"><span data-i18n="warpTunnel">WARP туннель</span><span id="mp-youtube_iptv" class="mod-pill" data-i18n="loading">Загрузка...</span></div>
                   <div id="md-youtube_iptv" class="mod-desc truncate">usque0 • MASQUE</div>
                 </div>
               </div>
@@ -1317,7 +1350,7 @@
                   <div class="eq-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
                   <span class="flow-title truncate" data-i18n="masqueTunnel">Туннель MASQUE</span>
                 </div>
-                <span id="flColoBadge" dir="ltr" class="pill-mini accent-txt" style="background:rgba(6,182,212,0.15);">usque0</span>
+                <span id="flColoBadge" class="pill-mini">—</span>
               </div>
               <div class="flow-metrics">
                 <div class="sub-pill flow-chip"><div class="flow-chip-lbl" data-i18n="incoming">Входящий</div><div class="flow-chip-val accent-txt" id="flDl" dir="ltr">↓ 0.0</div></div>
@@ -1326,7 +1359,7 @@
               </div>
               <div class="flow-foot">
                 <span id="flProto" dir="ltr">HTTP/3 QUIC</span>
-                <span id="flRules" class="ok-txt" style="font-weight:600;" data-i18n="noRules">● 0 правил</span>
+                <span id="flRules" style="font-weight:600;" data-i18n="noRules">● 0 правил</span>
               </div>
             </div>
 
@@ -1406,7 +1439,7 @@
               <span id="sideArch" dir="ltr" class="muted"></span>
             </div>
             <div id="sideUptime" class="muted" style="font-size:11px;margin-top:3px;" data-i18n="uptimeEmpty">Аптайм —</div>
-            <div class="ok-txt" style="font-size:11px;font-weight:700;margin-top:4px;" data-i18n="failOpenOn">● Fail-Open активен</div>
+            <div id="sideFailOpen" class="warn-txt" style="font-size:11px;font-weight:700;margin-top:4px;" data-i18n="failOpenOn" hidden>● Fail-Open активен</div>
           </div>
           <button class="btn btn-green btn-full" data-act="check_updates" data-i18n="checkAll">Проверить все обновления</button>
         </div>
@@ -1435,8 +1468,8 @@
           </div>
         </div>
         <div class="top-actions">
-          <div class="sub-pill status-chip">
-            <span id="topDot" class="dot dot-ok"></span>
+          <div id="topTunnel" class="sub-pill status-chip" role="status">
+            <span id="topDot" class="dot"></span>
             <span id="topTunnelTxt">usque0</span>
           </div>
           <button class="btn btn-blue" onclick="runSelfcheck()" data-i18n="selfCheck">Самодиагностика</button>
@@ -1884,6 +1917,32 @@
             </div>
           </div>
           <div id="expertInfoGrid" class="grid-2" style="font-size:13px;"></div>
+          <section class="sub-pill opera-card" aria-labelledby="warpProbeHeading">
+            <div class="opera-copy">
+              <h3 id="warpProbeHeading" data-i18n="warpNode">Узел WARP</h3>
+              <div id="warpProbeHint" class="muted" data-i18n="warpProbeHint">Проверим 42 сочетания адреса и порта. Туннель изменится только после применения.</div>
+              <div id="warpProbeResult" class="warp-result" role="status"></div>
+            </div>
+            <div class="opera-controls">
+              <button type="button" id="warpProbe" class="btn btn-blue" data-act="warp_probe" disabled data-i18n="warpProbe">Подобрать рабочий узел WARP</button>
+              <button type="button" id="warpApply" class="btn btn-green" data-act="warp_apply" hidden disabled data-i18n="apply">Применить</button>
+            </div>
+          </section>
+          <section class="sub-pill opera-card" aria-labelledby="warpExitHeading">
+            <div class="opera-copy">
+              <h3 id="warpExitHeading" data-i18n="warpExitHeading">Выбор страны выхода WARP (экспериментально)</h3>
+              <div class="muted" id="warpExitHint" data-i18n="warpExitHint">Укажите временный SOCKS5 с UDP или оставьте поле пустым для прямого теста. Основной туннель не изменится.</div>
+              <div id="warpDoc" hidden><span data-i18n="warpCliMissing">Для проверки нужен warp-cli.</span>
+                <a href="https://github.com/Dens777666555/fsr/blob/main/tools/warp-cli/README.md" target="_blank" rel="noopener noreferrer" data-i18n="warpCliDocs">Инструкция по установке</a>
+              </div>
+              <div id="warpExitResult" class="warp-result" role="status"></div>
+            </div>
+            <div class="opera-controls">
+              <label for="warpDonor" data-i18n="warpDonor">SOCKS5-донор</label>
+              <input id="warpDonor" type="text" class="inp" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="21" dir="ltr" placeholder="127.0.0.1:1080" aria-describedby="warpExitHint" disabled>
+              <button type="button" id="warpTest" class="btn btn-blue" data-act="warp_migrate_test" disabled data-i18n="warpTest">Проверить выход / миграцию</button>
+            </div>
+          </section>
           <section class="sub-pill opera-card" aria-labelledby="operaHeading">
             <div class="opera-copy">
               <div class="chip-bar">
@@ -1902,6 +1961,11 @@
                 <option value="AS" data-i18n="operaAS">Азия (AS)</option>
               </select>
               <button type="button" class="btn btn-blue" id="operaToggle" data-act="opera_toggle" disabled data-i18n="operaEnable">Включить</button>
+              <button type="button" class="btn btn-blue" id="operaInstallButton" data-act="opera_install" hidden disabled data-i18n="operaInstallButton">Установить Opera Proxy</button>
+              <div class="opera-auto">
+                <span id="operaAutoLabel" data-i18n="operaAuto">Авторезерв при отказе WARP</span>
+                <button type="button" class="toggle-btn off" id="operaAuto" data-act="opera_auto_fallback" role="switch" aria-checked="false" aria-labelledby="operaAutoLabel" disabled><span class="toggle-knob"></span></button>
+              </div>
             </div>
           </section>
         </div>
@@ -2233,11 +2297,15 @@
       let selectedSdnsMode = "external";
       let csrfToken = "";
       let isOpenWrt = false;
-      let operaBusy = false;
+      let transportBusy = "";
+      let nodeTest = null;
+      let exitTest = null;
+      let operaVerified = null;
       let operaChoice = "";
       let activeTab = "overview";
       let pollTimer = null;
       let netConfirmTimer = null;
+      let pendingConfirm = null;
       let diagScope = "fsr";
       let diagLastFilename = "fsr-diag.txt";
       let diagLastContent = "";
@@ -2408,8 +2476,11 @@
           body: bodyObj ? JSON.stringify(bodyObj) : "{}"
         });
         const j = await r.json();
-        if (j && j.armed && j.arm_token && action !== "confirm_net") {
-          if (action === "fsr_update_install" && j.ok && j.started) {
+        if (j && j.ok && j.armed && j.arm_token && action !== "confirm_net") {
+          cancelNetConfirm();
+          // A port change must be confirmed by the new origin, never by this one.
+          if (action === "set_port" && j.service === "fsr" && j.redirect_url) return j;
+          if (action === "fsr_update_install" && j.started) {
             // Confirm from this tab after the new HTTP server is reachable.
             try { sessionStorage.setItem("fsr_update_arm", j.arm_token); }
             catch (_) { scheduleNetConfirm(j.arm_token); }
@@ -2418,22 +2489,52 @@
         return j;
       }
 
-      function scheduleNetConfirm(armToken) {
+      function cancelNetConfirm() {
         clearTimeout(netConfirmTimer);
-        // Two-step reachability check from the initiating tab only
+        pendingConfirm = null;
+      }
+
+      function scheduleNetConfirm(armToken) {
+        cancelNetConfirm();
+        const change = { token: armToken, csrf: "" };
+        pendingConfirm = change;
         netConfirmTimer = setTimeout(async () => {
           try {
-            const probe1 = await fetch("/cgi-bin/api.cgi?action=status&lite=1", { cache: "no-store" });
-            if (!probe1.ok) return;
+            const probe = await fetch("/cgi-bin/api.cgi?action=status&lite=1&confirm_probe=1", { cache: "no-store" });
+            if (!probe.ok) return;
+            const data = await probe.json();
+            if (pendingConfirm !== change || !data || data.ok !== true || data.rollback_armed !== true ||
+                typeof data.csrf_token !== "string" || !data.csrf_token) return;
+            change.csrf = csrfToken = data.csrf_token;
             netConfirmTimer = setTimeout(async () => {
+              if (pendingConfirm !== change) return;
               try {
                 const c = await apiPost("confirm_net", { token: armToken });
-                if (c && c.ok) toast(t("reachable"));
+                if (pendingConfirm === change && c && c.ok && c.confirmed) {
+                  cancelNetConfirm();
+                  toast(t("reachable"));
+                }
               } catch (_) {}
-            }, 2000);
+            }, 800);
           } catch (_) {}
-        }, 2000);
+        }, 1200);
       }
+
+      // Only the initiating tab can confirm, and only after a valid response.
+      // A queued beacon is not proof of success. The server consumes the token once.
+      window.addEventListener("pagehide", () => {
+        const change = pendingConfirm;
+        if (!change || !change.csrf) return;
+        cancelNetConfirm();
+        const url = "/cgi-bin/api.cgi?action=confirm_net";
+        const body = JSON.stringify({ token: change.token, csrf_token: change.csrf, beacon: true });
+        try {
+          if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: "application/json" }))) return;
+        } catch (_) {}
+        try {
+          fetch(url, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => {});
+        } catch (_) {}
+      });
 
       function updateSpark(val) {
         spark.shift();
@@ -2466,58 +2567,173 @@
         if (mode === "external") return t("externalDns");
         return mode === "system" ? t("systemDns") : mode;
       }
+      function renderWarpHealth(u, cfg, pre, offline = false) {
+        const health = u.health === "ok" || u.health === "degraded" ? u.health : "down";
+        const live = health === "ok";
+        const label = offline ? t("disconnected") : live ? t("warpLive") :
+          health === "down" ? t("warpDown") : t(u.fail_open === false ? "warpDegraded" : "warpFailOpen");
+        const exitLabel = live ? [u.colo, u.loc].filter(Boolean).join(" · ") : "";
+        const iface = u.iface || "usque0";
+        const rules = t("rules", u.rules_count || 0);
+        for (const id of ["mc-youtube_iptv", "topTunnel", "flColoBadge", "flRules", "hlYt"]) {
+          $(id).dataset.health = health;
+        }
+        setModCard("youtube_iptv", !!cfg.mod_youtube_iptv, label,
+          iface + " • " + t("subnets", (pre.youtube || 0) + (pre.iptv || 0) + (pre.custom || 0)));
+        $("topDot").className = "dot " + (live ? "dot-ok" : health === "degraded" ? "dot-warn" : "dot-off");
+        $("topTunnelTxt").textContent = [iface, live ? exitLabel : "", live ? rules : label].filter(Boolean).join(" · ");
+        $("flColoBadge").textContent = exitLabel || (live ? label : "—");
+        $("flRules").textContent = "● " + (live ? rules : label);
+        $("sideFailOpen").hidden = !u.fail_open;
+        if (!live) $("hlYt").textContent = t("disconnected");
+        return { live, label, exitLabel };
+      }
+
+      function renderWarpControls() {
+        const u = lastStatus.usque || {};
+        const locked = !!transportBusy || !!lastStatus.rollback_armed;
+        const external = u.managed !== true;
+        const missing = u.warp_cli === false;
+        const best = nodeTest && nodeTest.best;
+        const applied = nodeTest && nodeTest.applied;
+        const choice = best || applied;
+        const mode = (lastStatus.config || {}).usque_transport || "auto";
+        const caps = nodeTest && nodeTest.capabilities;
+        let note = "";
+        if (external) {
+          nodeTest = exitTest = null;
+          $("warpDonor").value = "";
+        } else if (transportBusy === "warp_probe") {
+          note = t("checking");
+        } else if (choice) {
+          note = t(applied ? "warpApplied" : "warpCandidate", choice.endpoint + ":" + choice.port,
+            choice.transport.toUpperCase(), t("ms", choice.latency_ms));
+        } else if (nodeTest) {
+          note = t(caps && !((caps.h2 && mode !== "h3") || (caps.h3 && mode !== "h2")) ? "warpUnsupported" : "warpNone");
+        }
+        $("warpProbeHint").textContent = t(external ? "apiFsrManaged" : "warpProbeHint");
+        $("warpProbeResult").textContent = note;
+        $("warpProbe").disabled = external || locked;
+        $("warpApply").hidden = external || !best;
+        $("warpApply").disabled = external || !best || locked;
+        $("warpDoc").hidden = !missing;
+        $("warpExitHint").textContent = t(u.donor_configured ? "warpDefault" : "warpExitHint");
+        $("warpTest").disabled = $("warpDonor").disabled = !!missing || external || locked;
+        let trace = "";
+        if (!external && !missing) {
+          if (transportBusy === "warp_migrate_test") trace = t("checking");
+          else if (exitTest) {
+            trace = t(exitTest.migrated ? "warpMigrated" : "warpDirect") + " · " +
+              [exitTest.transport.toUpperCase(), "loc=" + exitTest.loc, "colo=" + exitTest.colo, "warp=" + exitTest.warp].join(" · ");
+          }
+        }
+        $("warpExitResult").textContent = trace;
+      }
+
       function renderOpera() {
         const op = lastStatus && lastStatus.opera;
         if (!op) return;
-        const enabled = !!Number(op.enabled) || op.running;
+        const enabled = !!Number(op.enabled);
+        const auto = !!Number(op.auto_fallback);
         const missing = !op.installed;
-        const pending = operaBusy || lastStatus.rollback_armed;
-        const state = operaBusy ? "loading" : op.running ? "running" :
-          missing ? "operaMissing" : enabled ? "operaFailed" : "off";
+        const pending = !!transportBusy || !!lastStatus.rollback_armed;
+        const state = transportBusy === "opera_install" ? "d2kInstalling" :
+          op.running ? (op.fallback_active ? "operaReserveLive" : "running") :
+          missing ? "operaMissing" : enabled || (auto && lastStatus.usque && lastStatus.usque.fail_open) ? "operaFailed" :
+          auto ? "operaStandby" : "off";
         const badge = $("operaStatus");
         badge.textContent = t(state) + (op.running && op.active_region ? " · " + op.active_region : "");
-        badge.className = "pill-mini " + (op.running ? "ok-txt" : missing || enabled ? "warn-txt" : "muted");
-        $("operaInstall").hidden = !missing;
-        $("operaInstall").textContent = t("operaInstall", (isOpenWrt ? "/usr" : "/opt") + "/bin/opera-proxy");
+        badge.className = "pill-mini " + (op.running ? "ok-txt" : missing || state === "operaFailed" ? "warn-txt" : "muted");
+        $("operaInstall").hidden = !missing && operaVerified !== false;
+        $("operaInstall").textContent = missing ? t("operaInstall", isOpenWrt ? "/usr/bin/opera-proxy" : "/opt/sbin/opera-proxy") : t("operaNoHash");
+        $("operaInstallButton").hidden = !missing;
+        $("operaInstallButton").disabled = pending || !missing;
         const region = $("operaRegion");
-        if (!operaBusy) region.value = enabled ? op.region : (operaChoice || op.region);
+        if (!transportBusy) region.value = enabled || auto ? op.region : (operaChoice || op.region);
         region.disabled = missing || pending;
         const button = $("operaToggle");
+        button.hidden = missing && !enabled;
         button.disabled = pending || (missing && !enabled);
-        button.textContent = t(enabled ? "operaDisable" : "operaEnable");
+        button.textContent = t(enabled ? "operaDisable" : auto ? "operaManual" : "operaEnable");
         button.className = enabled ? "btn btn-red" : "btn btn-blue";
+        const fallback = $("operaAuto");
+        const external = !lastStatus.usque || !lastStatus.usque.managed;
+        fallback.disabled = pending || (!auto && (missing || external));
+        fallback.title = external ? t("apiFsrManaged") : "";
+        fallback.classList.toggle("on", auto);
+        fallback.classList.toggle("off", !auto);
+        fallback.setAttribute("aria-checked", String(auto));
       }
 
-      async function changeOpera(toggle) {
-        if (operaBusy || !lastStatus || !lastStatus.opera) return;
-        const op = lastStatus.opera;
+      async function transportAction(action) {
+        if (transportBusy || !lastStatus || lastStatus.rollback_armed) return;
+        const u = lastStatus.usque || {};
+        const op = lastStatus.opera || {};
         const region = $("operaRegion").value;
-        const enabled = !!Number(op.enabled) || op.running;
-        if (!toggle && !enabled) {
-          operaChoice = region;
-          return;
+        const auto = !!Number(op.auto_fallback);
+        const enabled = !!Number(op.enabled);
+        let body = {};
+        if (action.startsWith("warp_") && u.managed !== true) return;
+        switch (action) {
+          case "warp_probe": nodeTest = null; break;
+          case "warp_apply":
+            if (!nodeTest || !nodeTest.best) return;
+            body = nodeTest.best;
+            break;
+          case "warp_migrate_test": {
+            const donor = $("warpDonor").value.trim();
+            $("warpDonor").value = "";
+            exitTest = null;
+            if (donor || !u.donor_configured) body.donor = donor;
+            break;
+          }
+          case "opera_install": if (op.installed) return; break;
+          case "opera_toggle": body = { enable: enabled ? 0 : 1, region }; break;
+          case "opera_auto_fallback": body = { enable: auto ? 0 : 1, region }; break;
+          case "opera_region":
+            if (!enabled && !auto) { operaChoice = region; return; }
+            body = { region };
+            break;
+          default: return;
         }
-        operaBusy = true;
+        transportBusy = action;
+        renderWarpControls();
         renderOpera();
         try {
-          const result = toggle
-            ? await apiPost("opera_enable", { enable: enabled ? 0 : 1, region })
-            : await apiPost("opera_region", { region });
-          if (result && result.ok) {
+          const result = await apiPost(action, body);
+          if (!result || !result.ok) {
+            if (action === "warp_apply") nodeTest = null;
+            toast(requestError(result));
+            return;
+          }
+          if (result.armed) lastStatus.rollback_armed = true;
+          if (action === "warp_probe") {
+            nodeTest = result;
+          } else if (action === "warp_apply") {
+            nodeTest = { applied: body };
+          } else if (action === "warp_migrate_test") {
+            exitTest = result.installed ? result : null;
+            if (lastStatus.usque) lastStatus.usque.warp_cli = result.installed;
+          } else {
             operaChoice = "";
             lastStatus.opera = result.opera;
-            lastStatus.rollback_armed = !!result.armed;
-            toast(t(result.opera.running ? "operaReady" : "operaOff"));
-          } else toast(requestError(result));
+            if (action === "opera_install") {
+              operaVerified = result.verified;
+              toast(t(operaVerified ? "operaVerified" : "operaNoHash"));
+            } else {
+              toast(t(result.opera.running ? "operaReady" : Number(result.opera.auto_fallback) ? "operaStandby" : "operaOff"));
+            }
+          }
         } catch (_) {
           toast(t("connectionError"));
         } finally {
-          operaBusy = false;
+          transportBusy = "";
+          renderWarpControls();
           renderOpera();
           poll();
         }
       }
-      $("operaRegion").addEventListener("change", () => changeOpera(false));
+      $("operaRegion").addEventListener("change", () => transportAction("opera_region"));
 
       function render(data, refresh = false) {
         lastStatus = data;
@@ -2528,10 +2744,11 @@
         isOpenWrt = sys.platform === "openwrt";
         const platformLabel = isOpenWrt ? t("platformOpenWrt") :
           sys.platform === "keenetic_entware" ? t("platformKeenetic") : t("unknown");
-        const exitLabel = u.up ? [u.colo, u.loc].filter(Boolean).join(" · ") : "";
+        const { live, exitLabel } = renderWarpHealth(u, cfg, data.presets || {});
         $("panelService").textContent = t(isOpenWrt ? "webPanelOpenWrt" : "webPanel");
         $("warpReconnect").disabled = u.managed === false;
         $("warpReconnect").title = u.managed === false ? t("apiFsrManaged") : "";
+        renderWarpControls();
         renderOpera();
         const d2k = data.d2k || {};
         const modeName = d2k.mode === "apply" ? t("applying")
@@ -2552,23 +2769,16 @@
           sTgD.disabled = isOpenWrt;
           sTgD.title = isOpenWrt ? t("apiFsrD2K") : "";
         }
-        setModCard("youtube_iptv", !!cfg.mod_youtube_iptv, stateLabel(cfg.mod_youtube_iptv),
-          "usque0 • " + t("subnets", (pre.youtube || 0) + (pre.iptv || 0) + (pre.custom || 0)));
+
         const dnsModeLbl = cfg.smartdns_mode === "external" ? t("externalShort") : (cfg.mod_smartdns ? t("on") : t("standby"));
         setModCard("smartdns", !!cfg.mod_smartdns || cfg.smartdns_mode === "external", dnsModeLbl,
           cfg.external_dns_ip ? t("externalShort") + " " + cfg.external_dns_ip : t("localFallback"));
 
-        // Top bar status
-        $("topDot").className = "dot " + (u.up ? "dot-ok" : "dot-off");
-        $("topTunnelTxt").textContent = [u.iface || "usque0", exitLabel].filter(Boolean).join(" ") + " • " + (u.up ? t("rules", u.rules_count || 0) : t("off"));
-
         // Sidebar Flow Summary
-        $("flColoBadge").textContent = exitLabel || stateLabel(u.up);
         $("flDl").textContent = "↓ " + Number(u.dl_mbps || 0).toFixed(1);
         $("flUl").textContent = "↑ " + Number(u.ul_mbps || 0).toFixed(1);
         $("flTotal").textContent = fmtBytes((u.rx_bytes || 0) + (u.tx_bytes || 0));
-        $("flProto").textContent = cfg.usque_transport === "h2" ? "HTTP/2 TLS 1.3" : (cfg.usque_transport === "auto" ? t("transportAuto") : "HTTP/3 QUIC");
-        $("flRules").textContent = "● " + (u.up ? t("rules", u.rules_count || 0) : t("failOpen"));
+        $("flProto").textContent = u.transport === "h2" ? "HTTP/2 TLS 1.3" : u.transport === "h3" ? "HTTP/3 QUIC" : "—";
 
         $("flTargets").textContent = d2k.targets_count || 0;
         $("flFamCount").textContent = t("familiesN", d2k.families_count || 0);
@@ -2617,13 +2827,14 @@
           kpi.className = "health-kpi " + (sc.failed > 0 ? "btn-red" : (sc.warned > 0 ? "btn-amber" : "health-kpi-ok"));
           $("healthSub").textContent = t("checkedAt", sc.ts || "—");
         } else {
-          kpi.textContent = u.up ? "OK" : t("test");
-          kpi.className = "health-kpi " + (u.up ? "health-kpi-ok" : "btn-amber");
+          kpi.textContent = live ? "OK" : t("test");
+          kpi.className = "health-kpi " + (live ? "health-kpi-ok" : "btn-amber");
           $("healthSub").textContent = t("fullCheck");
         }
-        $("hlYt").textContent = scMap.youtube ? message(scMap.youtube.detail) : t(u.up ? "masqueActive" : "tunnelOff");
-        $("hlYt").className = scMap.youtube && scMap.youtube.status === "fail" ? "warn-txt" : "health-txt";
-        $("hlWan").textContent = scMap.wan_direct ? message(scMap.wan_direct.detail) + " · " + t("failOpen") : t("failOpenActive");
+        $("hlYt").textContent = !live ? t("disconnected") : scMap.youtube ? message(scMap.youtube.detail) : t("masqueActive");
+        $("hlYt").className = live && scMap.youtube && scMap.youtube.status === "fail" ? "warn-txt" : "health-txt";
+        $("hlWan").textContent = u.fail_open ? t("failOpenActive") : scMap.wan_direct ? message(scMap.wan_direct.detail) : "—";
+        $("hlWan").className = u.fail_open || (scMap.wan_direct && scMap.wan_direct.status === "fail") ? "warn-txt" : "health-txt";
         $("hlDns").textContent = (cfg.external_dns_ip ? cfg.external_dns_ip : (dnsName(cfg.smartdns_mode) || "NDM")) + " · " + (exitLabel || "—");
         const age = typeof d2k.live_age_sec === "number" ? d2k.live_age_sec : -1;
         $("hlD2k").textContent = age >= 0 ? t("fresh", age, modeName) : t("noData");
@@ -2844,7 +3055,7 @@
           }
         });
         $("expertInfoGrid").innerHTML = `
-          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: <bdi dir="ltr">${esc(exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.endpoint || t("automatic"))}</bdi></div></div>
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: <bdi dir="ltr">${esc(exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.endpoint ? u.endpoint + (u.port ? ":" + u.port : "") : t("automatic"))}</bdi></div></div>
           <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("policies")}</strong><div class="muted" style="margin-top:6px;">${t("platform")}: <bdi>${esc(platformLabel)}</bdi><br>${t("profile")}: ${esc(sys.profile)}<br>GOMEMLIMIT: ${esc(t("mib", cfg.gomemlimit_mb))}<br>${t("tgBackend")}: ${esc(cfg.tg_backend)}<br>${t("dnsMode")}: <bdi>${esc(dnsName(cfg.smartdns_mode))} ${esc(cfg.external_dns_ip || "")}</bdi><br>${t("panelAccess")}: <bdi>http://${esc(sys.lan_ip)}:${esc(sys.port)}</bdi> (${t("lanOnly")})</div></div>
         `;
       }
@@ -2874,10 +3085,11 @@
           const qs = activeTab === "logs" ? "action=status" : "action=status&lite=1";
           const r = await fetch("/cgi-bin/api.cgi?" + qs, { cache: "no-store" });
           const data = await r.json();
-          if (data && data.ok) render(data);
+          if (!r.ok || !data || !data.ok) throw new Error();
+          render(data);
         } catch (e) {
           $("pollBadge").textContent = t("disconnected");
-          $("topDot").className = "dot dot-off";
+          renderWarpHealth({}, (lastStatus && lastStatus.config) || {}, (lastStatus && lastStatus.presets) || {}, true);
         }
       }
 
@@ -3299,6 +3511,7 @@
       window.setUsqueTransport = async function (tr) {
         const r = await apiPost("set_transport", { transport: tr });
         if (r.ok) {
+          nodeTest = null;
           const lbl = tr === "auto" ? t("transportAuto") : (tr === "h2" ? "HTTP/2 (TCP)" : "HTTP/3 (QUIC)");
           toast(t("transportNext", lbl));
           poll();
@@ -3534,7 +3747,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.3.5");
+        $("fsrVersion").textContent = "v" + (data.version || "0.4.0");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -3844,7 +4057,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.3.5") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.4.0") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -4193,7 +4406,9 @@
         const v2 = btn.getAttribute("data-v2") || "";
         const v3 = btn.getAttribute("data-v3") || "";
         const v4 = btn.getAttribute("data-v4") || "";
-        if (act === "opera_toggle") changeOpera(true);
+        if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_migrate_test"].includes(act)) {
+          if (!btn.disabled) transportAction(act);
+        }
         else if (act === "restart_svc") window.restartService(v1);
         else if (act === "open_family") window.openFamModal(Number(v1));
         else if (act === "install_d2k") installComponent("d2k", true);
