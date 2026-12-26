@@ -771,8 +771,11 @@ if (
   if fsr_probe_vn_reply "$packet" abcdef00 12345678; then exit 1; fi
   printf '\200\000\000\000\000\010%s\010%s\000\000\000\002' 12345678 abcdef01 > "$packet"
   if fsr_probe_vn_reply "$packet" abcdef01 12345678; then exit 1; fi
-  for port in 443 8443 4443 500 1701 4500; do fsr_warp_pair 162.159.197.1 "$port" || exit 1; done
-  if fsr_warp_pair 162.159.197.1 80 || fsr_warp_pair 192.0.2.1 443; then exit 1; fi
+  for ip in 162.159.197.1 162.159.199.1 162.159.199.2; do
+    for port in 443 8443 4443 500 1701 4500; do fsr_warp_pair "$ip" "$port" || exit 1; done
+  done
+  if fsr_warp_pair 162.159.199.1 80 || fsr_warp_pair 162.159.199.3 443 ||
+     fsr_warp_pair 192.0.2.1 443; then exit 1; fi
 ); then ok "Fixed WARP candidates and validated QUIC negotiation"; else fail "QUIC reply"; fi
 
 # 40. ELF size, magic, class, endianness and machine must match the router.
@@ -923,6 +926,76 @@ if (
   done
   grep -Fq 'id="operaStep" role="status"' "$html" && grep -Fq '<details id="operaLog"' "$html"
 ); then ok "Selfcheck zero-rule signal, recovery actions and Opera progress region"; else fail "Selfcheck recovery"; fi
+
+# A posted name is never repaired by stripping characters. Legacy mixed-case
+# hostnames in a hand-edited configuration still pin the same DNS name.
+if (
+  FSR_CONF="$TMP_TEST/sni.conf"
+  label="$(printf '%063d' 0)"
+  max="$label.$label.$label.example.$(printf '%049d' 0).com"
+  [ "${#max}" = 253 ] || exit 1
+  for name in www.google.com ya.ru vk.com a-b.c2.example xn--e1afmkfd.xn--p1ai "$max"; do
+    fsr_valid_sni "$name" || exit 1
+  done
+  for name in '' . -a.com a-.com a.-b.com a.b-.org a..com a.com. a_com localhost \
+    127.0.0.1 'a.com:443' 'a.com -s b' 'a.com/path' 'Www.example' "$label".a."$max" "${label}x.org"; do
+    if fsr_valid_sni "$name"; then exit 1; fi
+  done
+  echo 'USQUE_SNI = "Old.Example"' > "$FSR_CONF"
+  fsr_load_conf
+  [ "$USQUE_SNI" = old.example ] || exit 1
+  if fsr_set_conf USQUE_SNI 'a!.com'; then exit 1; fi
+  fsr_set_conf USQUE_SNI vk.com && fsr_load_conf && [ "$USQUE_SNI" = vk.com ] || exit 1
+  fsr_set_conf USQUE_SNI '' && fsr_load_conf && [ -z "$USQUE_SNI" ]
+); then ok "Strict WARP SNI domain, label and configuration checks"; else fail "WARP SNI validation"; fi
+
+if (
+  FSR_RUN="$TMP_TEST/sni-run"
+  mkdir "$FSR_RUN" || exit 1
+  USQUE_SNI=""
+  fsr_warp_sni && [ -z "$WARP_SNI" ] || exit 1
+  fsr_warp_state usque-sni ya.ru && fsr_warp_sni && [ "$WARP_SNI" = ya.ru ] || exit 1
+  USQUE_SNI=vk.com
+  fsr_warp_sni && [ "$WARP_SNI" = vk.com ] || exit 1
+  USQUE_SNI=""
+  printf 'edge.example' > "$FSR_RUN/usque-sni"
+  fsr_warp_sni && [ "$WARP_SNI" = edge.example ] || exit 1
+  for bad in 'ya.ru\nvk.com\n' 'ya.ru\n\n' 'bad/name' 'ya.ru\000' 'ya.ru -s vk.com'; do
+    printf '%b' "$bad" > "$FSR_RUN/usque-sni"
+    fsr_warp_sni && [ -z "$WARP_SNI" ] || exit 1
+  done
+  rm -f "$FSR_RUN/usque-sni"
+  echo ya.ru > "$FSR_RUN/other"
+  if ln -s "$FSR_RUN/other" "$FSR_RUN/usque-sni" 2>/dev/null && [ -L "$FSR_RUN/usque-sni" ]; then
+    fsr_warp_sni && [ -z "$WARP_SNI" ] || exit 1
+  fi
+); then ok "Manual WARP SNI wins over a private single-line override"; else fail "WARP SNI priority"; fi
+
+# Observe the real arguments, not the preference awaiting an asynchronous restart.
+if (
+  FSR_RUN="$TMP_TEST/sni-pid"
+  proc="$FSR_RUN/proc"
+  mkdir -p "$proc/43211" || exit 1
+  FSR_LIB="$ROOT_DIR/scripts/lib.sh"
+  sed "s|/proc/|$proc/|g" "$FSR_LIB" > "$FSR_RUN/lib.sh"
+  . "$FSR_RUN/lib.sh"
+  FSR_PLATFORM=openwrt
+  USQUE_SNI=vk.com
+  kill() { [ "$*" = '-0 43211' ]; }
+  echo 43211 > "$FSR_RUN/usque.pid"
+  args="$proc/43211/cmdline"
+  printf '%s\0' "$FSR_USQUE_BIN" -c "$FSR_RUN/usque-profile.json" nativetun -S \
+    --on-connect "$FSR_USQUE_DIR/on-connect.sh" > "$args"
+  [ "$(fsr_warp_active_sni)" = consumer-masque.cloudflareclient.com ] || exit 1
+  printf '%s\0' -s ya.ru >> "$args"
+  [ "$(fsr_warp_active_sni)" = ya.ru ] || exit 1
+  printf '%s\0' -s vk.com >> "$args"
+  if fsr_warp_active_sni; then exit 1; fi
+  printf '%s\0' "$FSR_USQUE_BIN" -c /other/config.json nativetun -s foreign.example > "$args"
+  if fsr_warp_active_sni; then exit 1; fi
+  echo 43212 > "$FSR_RUN/usque.pid"
+  ! fsr_warp_active_sni
+); then ok "Active SNI requires an unambiguous FSR-owned running process"; else fail "WARP SNI observation"; fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

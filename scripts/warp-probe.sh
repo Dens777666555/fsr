@@ -85,7 +85,8 @@ fsr_probe_run() (
   _work="$(mktemp -d "$FSR_RUN/warp-probe.XXXXXX")" || exit 1
   trap 'rm -rf "$_work"' 0
   trap 'exit 1' INT TERM HUP
-  _sni="${USQUE_SNI:-consumer-masque.cloudflareclient.com}"
+  fsr_warp_sni || exit 1
+  _sni="${WARP_SNI:-$FSR_WARP_DEFAULT_SNI}"
   _curl3=false; _curl2=false; _udp=false
   _features="$(curl -q --version 2>/dev/null)" || _features=""
   case "$_features" in *HTTP3*) _curl3=true ;; esac
@@ -106,31 +107,33 @@ fsr_probe_run() (
     fi
   fi
   _count=0; _pids=""
-  for _ip in 162.159.198.2 162.159.198.1 162.159.197.2 162.159.197.1 162.159.195.1 162.159.193.1 162.159.192.1; do
+  for _ip in 162.159.198.2 162.159.198.1 162.159.197.2 162.159.197.1 162.159.195.1 162.159.193.1 162.159.192.1 \
+    162.159.199.1 162.159.199.2; do
     for _p in 443 8443 4443 500 1701 4500; do
       _count=$((_count + 1))
       fsr_probe_one "$_ip" "$_p" "$_count" &
       _pids="$_pids $!"
       # Stay within the panel timeout while bounding RAM on small routers.
-      if [ $((_count % 4)) = 0 ] || [ "$_count" = 42 ]; then
+      if [ $((_count % 4)) = 0 ]; then
         for _job in $_pids; do wait "$_job" || exit 1; done
         _pids=""
       fi
     done
   done
+  for _job in $_pids; do wait "$_job" || exit 1; done
   [ "$_udp" = false ] || _curl3=true
-  jq -Rcs --arg mode "$USQUE_TRANSPORT" --argjson ts "$(date +%s)" \
+  jq -Rcs --arg sni "$_sni" --arg mode "$USQUE_TRANSPORT" --argjson ts "$(date +%s)" \
     --argjson h3 "$_curl3" --argjson h2 "$_curl2" '
     split("\n") | map(select(length>0) | split("\t") |
       {endpoint:.[0],port:(.[1]|tonumber),h3_ms:(.[2]|tonumber),h2_ms:(.[3]|tonumber)}) |
-    if length!=42 then error("incomplete probe") else . end |
+    if length!=54 then error("incomplete probe") else . end |
     . as $nodes |
     [ .[] | . as $node | ("h3","h2") as $proto |
       select($mode=="auto" or $mode==$proto) |
       $node[$proto+"_ms"] as $ms | select($ms>0) |
       {endpoint:$node.endpoint, port:$node.port, transport:$proto, latency_ms:$ms}
     ] | min_by(.latency_ms) as $best |
-    {ok:true,ts:$ts,capabilities:{h3:$h3,h2:$h2},nodes:$nodes,best:$best}
+    {ok:true,ts:$ts,sni:$sni,capabilities:{h3:$h3,h2:$h2},nodes:$nodes,best:$best}
   ' "$_work"/*.row > "$_work/result" || exit 1
   cat "$_work/result"
 )
@@ -173,7 +176,9 @@ fsr_probe_cache() (
 fsr_probe_requested() {
   _cache="$FSR_RUN/warp-probe.json"
   [ -f "$_cache" ] && [ ! -L "$_cache" ] || return 1
-  _ts="$(jq -er 'select(.ok==true) | .ts | select(type=="number")' "$_cache" 2>/dev/null)" || return 1
+  fsr_warp_sni || return 1
+  _ts="$(jq -er --arg sni "${WARP_SNI:-$FSR_WARP_DEFAULT_SNI}" \
+    'select(.ok==true and .sni==$sni) | .ts | select(type=="number")' "$_cache" 2>/dev/null)" || return 1
   case "$_ts" in ''|*[!0-9]*) return 1 ;; esac
   _now="$(date +%s)" || return 1
   [ "$_now" -ge "$_ts" ] && [ $((_now - _ts)) -le 300 ] || return 1

@@ -17,7 +17,7 @@
 
 - **轻量离线：** `lighttpd`（OpenWrt 使用 `uhttpd`）+ POSIX `sh` + `jq`（约 1.5–2 MB 内存）。
 - **内置 5 种语言离线界面（支持 RTL）：** 俄语、英语、简体中文、阿拉伯语、波斯语。
-- **FSR `v0.4.3`** 显示 Opera 代理的启动进度和失败原因，并在自检窗口中提供恢复操作。49 项测试均在 POSIX sh 和 BusyBox sh 下运行。安装前请先运行 `sh install.sh --dry-run`。
+- **FSR `v0.4.4`** 支持在面板中设置 WARP 的 SNI，也可在连接失败时由看门狗自动切换。52 项测试均在 POSIX sh 和 BusyBox sh 下运行。安装前请先运行 `sh install.sh --dry-run`。
 
 ---
 
@@ -32,7 +32,9 @@
 
 **Opera 诊断**。Opera 卡片显示当前步骤及最近 8 条脱敏记录。私有日志 `$FSR_RUN/opera-last.log` 最多保留 30 条。若节点在 12 秒内未响应或 Opera API 返回 801，请更换区域。端口 18080 被占用和 `opera0` 隧道启动失败会分别提示。更换区域失败后，即使已恢复原连接，错误信息仍会指明本次尝试的区域。
 
-若 WARP 或 YouTube 检测失败，或路由检查警告规则数为零，可通过自检窗口安装或启用备用代理。安装后需单独启用。若 `usque` 由 FSR 管理，还可检测 42 组地址和端口，确认后再应用结果。
+若 WARP 或 YouTube 检测失败，或路由检查警告规则数为零，可通过自检窗口安装或启用备用代理。安装后需单独启用。若 `usque` 由 FSR 管理，还可检测 54 组地址和端口，确认后再应用结果。
+
+在“专家 → 传输与限制”的 WARP 节点卡片中可以查看当前 SNI。选择预设或输入自定义域名并应用，即可固定 `USQUE_SNI`。选择“默认”后，每当连续两次检查失败，看门狗都会依次切换到 `www.google.com`、`ya.ru`，然后回到默认名称。更改 SNI 后，请重新检测节点（9 个地址 × 6 个端口）。
 
 ---
 
@@ -41,15 +43,15 @@
 ### 方式 A：通过 GitHub 安装（SSH 端口 `222`）
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.4.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.4.4 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run   # 安全预检，不做修改
 sh /tmp/fsr-src/install.sh             # 正式安装
 ```
 
 ### 方式 B：下载发布包并校验 SHA-256
-前往 [v0.4.3 发布页](https://github.com/Dens777666555/fsr/releases/tag/v0.4.3) 下载 **`fsr-v0.4.3.tar.gz`** 与 **`SHA256SUMS`**，上传至 `/tmp/` 后执行：
+前往 [v0.4.4 发布页](https://github.com/Dens777666555/fsr/releases/tag/v0.4.4) 下载 **`fsr-v0.4.4.tar.gz`** 与 **`SHA256SUMS`**，上传至 `/tmp/` 后执行：
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.3.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.4.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 在受信任的局域网内访问面板（请勿将 `8095` 端口暴露至公网）：
@@ -59,7 +61,7 @@ http://192.168.1.1:8095
 
 ### 通过 SSH 从旧版手动升级
 
-在使用 Entware 的 Keenetic / Netcraze 上将 v0.4.3 解压到 `/tmp/fsr-src`。如需让 FSR 接管现有的 `S97usque`，请用以下命令替代普通安装。第一条仅预览更改。
+在使用 Entware 的 Keenetic / Netcraze 上将 v0.4.4 解压到 `/tmp/fsr-src`。如需让 FSR 接管现有的 `S97usque`，请用以下命令替代普通安装。第一条仅预览更改。
 
 ```sh
 sh /tmp/fsr-src/install.sh --takeover-usque --dry-run

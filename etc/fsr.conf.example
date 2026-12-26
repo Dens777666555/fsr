@@ -17,7 +17,7 @@ EXTERNAL_DNS_IP=""
 USQUE_TRANSPORT="auto"    # auto | h3 (QUIC) | h2 (TLS)
 USQUE_ENDPOINT=""         # optional measured Cloudflare IPv4, otherwise use registered defaults
 USQUE_PORT=""             # optional -P override, defaults to 443
-USQUE_SNI=""              # optional -s override, defaults to usque's SNI
+USQUE_SNI=""              # fixed lowercase domain, empty lets the watchdog try alternate names
 WARP_DONOR_SOCKS=""       # optional IPv4:port for a one-shot UDP SOCKS5 test, no credentials
 GOMEMLIMIT_MB="16"
 # Opera через opera0 (TCP) или локальный HTTP. Оба режима выключены по умолчанию.

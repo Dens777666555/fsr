@@ -63,7 +63,9 @@ curl() {
       [ -d "$FSR_RUN/update.lock" ] || return 1
       [ ! -e "$FSR_RUN/offline" ] || return 1
       case "$*" in
-        *8443:162.159.197.2*--http3-only*) echo '3 0.012' ;;
+        *8443:162.159.197.2*--http3-only*) echo "$*" > "$FSR_RUN/probe.args"; echo '3 0.012' ;;
+        *4500:162.159.199.1*--http3-only*) echo '3 0.024' ;;
+        *443:162.159.199.2*--http2*) echo '2 0.052' ;;
         *443:162.159.198.2*--http2*) echo '2 0.300' ;;
         *443:162.159.197.1*--http3-only*) echo '1.1 0.001' ;; # wrong protocol
         *) return 1 ;;
@@ -87,7 +89,7 @@ curl() {
 }
 STUBS
 echo arm64 > "$FSR_RUN/arch"
-for action in warp_probe warp_apply warp_migrate_test opera_install opera_auto_fallback; do
+for action in set_warp_sni warp_probe warp_apply warp_migrate_test opera_install opera_auto_fallback; do
   cgi GET "$action"
   expect_failure 405
   bearer="" cgi POST "$action" '{}'
@@ -103,6 +105,9 @@ expect_failure 409
 jq -e '.code=="unmanaged"' "$box/json" >/dev/null
 cgi POST warp_apply '{}'
 expect_failure 409
+cgi POST set_warp_sni '{"sni":"vk.com"}'
+expect_failure 409
+jq -e '.code=="unmanaged"' "$box/json" >/dev/null
 [ ! -e "$FSR_RUN/restarts" ] && [ ! -e "$FSR_RUN/arm.state" ] || exit 1
 echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
 echo 'PASS: method, CSRF, shared lock and external tunnel guards'
@@ -170,11 +175,13 @@ echo 'PASS: beacon requires matching origin, JSON, CSRF and a current single-use
 
 touch "$FSR_RUN/offline"
 cgi POST warp_probe
-jq -e '.ok and .best==null and (.nodes|length)==42' "$box/json" >/dev/null
+jq -e '.ok and .best==null and (.nodes|length)==54' "$box/json" >/dev/null
 rm "$FSR_RUN/offline"
 cgi POST warp_probe
-jq -e '.ok and (.nodes|unique_by([.endpoint,.port])|length)==42 and .best.endpoint=="162.159.197.2"
-  and .best.port==8443 and .best.transport=="h3" and .best.latency_ms==12' "$box/json" >/dev/null
+jq -e '.ok and (.nodes|unique_by([.endpoint,.port])|length)==54 and .best.endpoint=="162.159.197.2"
+  and .best.port==8443 and .best.transport=="h3" and .best.latency_ms==12
+  and any(.nodes[]; .endpoint=="162.159.199.1" and .port==4500 and .h3_ms==24)
+  and any(.nodes[]; .endpoint=="162.159.199.2" and .port==443 and .h2_ms==52)' "$box/json" >/dev/null
 best="$(jq -c '.best' "$box/json")"
 cgi POST warp_apply '{"endpoint":"127.0.0.1","port":443,"transport":"h2"}'
 expect_failure 409
@@ -197,7 +204,7 @@ grep -qx -- '-s' "$FSR_RUN/tunnel.args"
 grep -qx 'consumer-masque.cloudflareclient.com' "$FSR_RUN/tunnel.args"
 jq -e '.endpoint_h2_v4==.endpoint_v4 and .endpoint_v4=="162.159.197.2" and .private_key=="fixture-only"' "$FSR_RUN/usque-profile.json" >/dev/null
 cmp "$box/orig.json" "$FSR_USQUE_DIR/config.json"
-echo 'PASS: 42 candidates, no match, expiry, guarded apply and private managed launch profile'
+echo 'PASS: 54 candidates, no match, expiry, guarded apply and private managed launch profile'
 
 cgi POST warp_migrate_test '{}'
 jq -e '.ok and .installed==false' "$box/json" >/dev/null
@@ -338,8 +345,13 @@ esac
 ROUTES
 cat > "$FSR_SCRIPTS/opera-proxy.sh" <<'PROXY'
 #!/bin/sh
+if [ "${0##*/}" = api.cgi ]; then
+  fsr_opera_status() { echo '{}'; }
+  return 0
+fi
 [ -d "$FSR_RUN/update.lock" ] || exit 1
 case "$1" in
+  apply) exit 0 ;;
   fallback) [ -f "$FSR_RUN/usque-failopen" ] && touch "$FSR_RUN/opera-auto" ;;
   status)
     if [ -f "$FSR_RUN/has-tun" ]; then echo '{"running":true,"tun_up":true}'
@@ -386,6 +398,7 @@ echo "$stamp" > "$FSR_RUN/usque-probe-time"
 grep -qx "$stamp" "$FSR_RUN/usque-probe-time"
 grep -qx h2 "$FSR_RUN/usque-mode"
 [ "$(wc -l < "$FSR_RUN/restarts")" -eq 4 ]
+[ ! -e "$FSR_RUN/usque-sni" ] # explicitly pinned to the default name
 touch "$FSR_RUN/healthy" "$FSR_RUN/bad-routes"
 if "$watchdog"; then exit 1; fi
 [ -f "$FSR_RUN/usque-failopen" ] && [ -f "$FSR_RUN/opera-auto" ] || exit 1
@@ -408,3 +421,144 @@ echo 'PASS: adopted WARP fallback and recovery without service ownership'
 cmp "$box/saved.conf" "$FSR_CONF"
 cmp "$box/orig.json" "$FSR_USQUE_DIR/config.json"
 echo 'PASS: watchdog lock, two failures, Fail-Open, H2/H3, probe cooldown, retry and safe recovery'
+
+# Verify the panel contract against the real CGI, lock, checkpoint and launcher.
+echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
+for input in '{}' 'null' '{"sni":null}' '{"sni":42}' '{"sni":"a.com"}{}' \
+  '{"sni":"bad..name"}' '{"sni":"NAME.example"}' '{"sni":"-a.com"}' \
+  '{"sni":"ya.ru\n"}' '{"sni":"\u0000"}' '{"sni":"example.com -s x"}' \
+  '{"sni":"https://vk.com/"}' '{"sni":"127.0.0.1"}'; do
+  cgi POST set_warp_sni "$input"
+  expect_failure 400
+  jq -e '.code=="bad_sni"' "$box/json" >/dev/null
+done
+(
+  export FSR_BACKUP="$FSR_RUN/healthy/blocked"
+  cgi POST set_warp_sni '{"sni":"vk.com"}'
+  expect_failure 500
+  jq -e '.code=="backup_failed"' "$box/json" >/dev/null
+)
+cmp "$box/saved.conf" "$FSR_CONF"
+[ ! -e "$FSR_RUN/arm.state" ] && [ "$(wc -l < "$FSR_RUN/restarts")" -eq 4 ] || exit 1
+echo ya.ru > "$FSR_RUN/usque-sni"
+cp "$box/fresh" "$FSR_RUN/warp-probe.json"
+echo '1 1' > "$FSR_RUN/usque-fails"
+cgi POST set_warp_sni '{"sni":"edge-1.example"}'
+jq -e '.ok and .armed and .usque_sni=="edge-1.example"' "$box/json" >/dev/null
+cp "$box/json" "$box/pending"
+cgi POST set_warp_sni '{"sni":""}'
+expect_failure 409
+cp "$box/pending" "$box/json"
+confirm_change
+grep -qx 'USQUE_SNI="edge-1.example"' "$FSR_CONF"
+for item in usque-sni usque-fails usque-candidate warp-probe.json; do [ ! -e "$FSR_RUN/$item" ]; done
+[ "$(wc -l < "$FSR_RUN/restarts")" -eq 5 ]
+cgi GET status
+jq -e '.usque_sni=="edge-1.example" and .config.usque_sni==.usque_sni and .usque.active_sni==""' "$box/json" >/dev/null
+echo ya.ru > "$FSR_RUN/usque-sni"
+"$FSR_SCRIPTS/usque-openwrt.sh"
+grep -A1 -x -- '-s' "$FSR_RUN/tunnel.args" | grep -Fxq edge-1.example
+cp "$box/fresh" "$FSR_RUN/warp-probe.json"
+cgi POST warp_apply "$best"
+expect_failure 409
+cgi POST warp_probe
+jq -e '.sni=="edge-1.example" and .best.latency_ms==12' "$box/json" >/dev/null
+grep -Fq -- '--resolve edge-1.example:8443:162.159.197.2 ' "$FSR_RUN/probe.args"
+cgi POST set_warp_sni '{"sni":""}'
+confirm_change
+grep -qx 'USQUE_SNI=""' "$FSR_CONF"
+[ ! -e "$FSR_RUN/usque-sni" ] && [ ! -e "$FSR_RUN/warp-probe.json" ] || exit 1
+"$FSR_SCRIPTS/usque-openwrt.sh"
+if grep -qx -- '-s' "$FSR_RUN/tunnel.args"; then exit 1; fi
+cgi GET status
+jq -e '.usque_sni=="" and .config.usque_sni=="" and .usque.active_sni==""' "$box/json" >/dev/null
+echo 'PASS: SNI validation, guarded save and reset, stale selection, status and launch priority'
+
+# Two new failures per attempt, no rotation on a healthy tick, lock or pending edit.
+cp "$FSR_CONF" "$box/auto.conf"
+rm -f "$FSR_RUN/healthy" "$FSR_RUN/usque-mode" "$FSR_RUN/usque-probe-time" "$FSR_RUN/probe.args"
+mkdir "$FSR_RUN/update.lock"
+"$watchdog"
+rmdir "$FSR_RUN/update.lock"
+[ ! -e "$FSR_RUN/usque-fails" ] && [ ! -e "$FSR_RUN/usque-sni" ] || exit 1
+echo 'fixture pending' > "$FSR_RUN/arm.state"
+"$watchdog"
+"$watchdog"
+[ ! -e "$FSR_RUN/usque-sni" ] && [ "$(wc -l < "$FSR_RUN/restarts")" -eq 6 ] || exit 1
+rm "$FSR_RUN/arm.state"
+touch "$FSR_RUN/healthy"
+"$watchdog"
+rm "$FSR_RUN/healthy"
+"$watchdog"
+[ ! -e "$FSR_RUN/usque-sni" ]
+cp "$box/fresh" "$FSR_RUN/warp-probe.json"
+"$watchdog"
+[ ! -e "$FSR_RUN/warp-probe.json" ]
+grep -qx h2 "$FSR_RUN/usque-mode"
+grep -Fxq www.google.com "$FSR_RUN/usque-sni"
+"$FSR_SCRIPTS/usque-openwrt.sh"
+grep -A1 -x -- '-s' "$FSR_RUN/tunnel.args" | grep -Fxq www.google.com
+"$watchdog"
+grep -Fxq www.google.com "$FSR_RUN/usque-sni"
+"$watchdog"
+grep -qx h3 "$FSR_RUN/usque-mode"
+grep -Fxq ya.ru "$FSR_RUN/usque-sni"
+grep -Fq -- '--resolve ya.ru:8443:162.159.197.2 ' "$FSR_RUN/probe.args"
+"$FSR_SCRIPTS/usque-openwrt.sh"
+grep -A1 -x -- '-s' "$FSR_RUN/tunnel.args" | grep -Fxq ya.ru
+"$watchdog"
+"$watchdog"
+grep -qx h2 "$FSR_RUN/usque-mode"
+[ ! -e "$FSR_RUN/usque-sni" ]
+"$FSR_SCRIPTS/usque-openwrt.sh"
+if grep -qx -- '-s' "$FSR_RUN/tunnel.args"; then exit 1; fi
+[ "$(wc -l < "$FSR_RUN/restarts")" -eq 9 ]
+cgi POST warp_probe
+jq -e '.sni=="consumer-masque.cloudflareclient.com" and .best.latency_ms==12' "$box/json" >/dev/null
+grep -Fq -- '--resolve consumer-masque.cloudflareclient.com:8443:162.159.197.2 ' "$FSR_RUN/probe.args"
+"$watchdog"
+"$watchdog"
+touch "$FSR_RUN/healthy"
+"$watchdog"
+[ ! -e "$FSR_RUN/usque-fails" ]
+grep -Fxq www.google.com "$FSR_RUN/usque-sni"
+cmp "$box/auto.conf" "$FSR_CONF"
+rm "$FSR_ETC/usque.owned" "$FSR_RUN/healthy"
+"$watchdog"
+"$watchdog"
+grep -Fxq www.google.com "$FSR_RUN/usque-sni"
+[ "$(wc -l < "$FSR_RUN/restarts")" -eq 10 ]
+echo 'PASS: managed automatic SNI cycle, effective TLS probe, retention and foreign tunnel isolation'
+
+echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
+touch "$FSR_RUN/healthy"
+"$watchdog"
+touch "$FSR_RUN/bad-restart"
+cgi POST set_warp_sni '{"sni":"vk.com"}'
+expect_failure 502
+jq -e '.code=="restart_failed"' "$box/json" >/dev/null
+[ -s "$FSR_RUN/arm.state" ]
+read -r arm_token saved_id < "$FSR_RUN/arm.state"
+"$FSR_SCRIPTS/rollback-arm.sh" confirm "$arm_token"
+echo 'fsr_set_conf() { return 1; }' >> "$FSR_LIB"
+cgi POST set_warp_sni '{"sni":"ya.ru"}'
+expect_failure 500
+jq -e '.code=="save_failed"' "$box/json" >/dev/null
+grep -qx 'USQUE_SNI="vk.com"' "$FSR_CONF"
+[ "$(wc -l < "$FSR_RUN/restarts")" -eq 11 ]
+"$FSR_SCRIPTS/rollback-arm.sh" confirm "$(awk '{print $1}' "$FSR_RUN/arm.state")"
+echo 'PASS: SNI restart and write failures are reported and rollback stays armed'
+
+# Restore the checkpoint from the failed restart through the real rollback path.
+rm "$FSR_RUN/bad-restart"
+printf '#!/bin/sh\n[ -d "$FSR_RUN/update.lock" ] && [ "$1" = apply ]\n' > "$FSR_SCRIPTS/smartdns-sync.sh"
+echo ya.ru > "$FSR_RUN/usque-sni"
+echo '1 1' > "$FSR_RUN/usque-fails"
+cp "$box/fresh" "$FSR_RUN/warp-probe.json"
+cgi POST rollback "{\"id\":\"$saved_id\"}"
+jq -e '.ok' "$box/json" >/dev/null
+cmp "$box/auto.conf" "$FSR_CONF"
+cmp "$box/orig.json" "$FSR_USQUE_DIR/config.json"
+for item in usque-sni usque-fails usque-mode warp-probe.json; do [ ! -e "$FSR_RUN/$item" ]; done
+[ "$(wc -l < "$FSR_RUN/restarts")" -eq 12 ]
+echo 'PASS: SNI rollback restores the configured policy and discards temporary choices'

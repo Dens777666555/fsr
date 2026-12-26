@@ -410,7 +410,7 @@ function controls(lang) {
   const fields = {};
   const $ = id => fields[id] ||= {
     style: {}, dataset: { act: (html.match(new RegExp('id="' + id + '"[^>]*data-act="([^"]+)"')) || [])[1] },
-    classList: { toggle() {}, contains: name => name === "open" && env.open }, addEventListener() {},
+    classList: { toggle() {}, contains: name => name === "open" && env.open }, addEventListener(event, fn) { this["on" + event] = fn; },
     focus() {}, scrollIntoView() { env.scrolled = id; },
     setAttribute(key, value) { this[key] = value; }, value: ""
   };
@@ -421,7 +421,7 @@ function controls(lang) {
     nodeTest: null, exitTest: null, lastStatus: { usque: u, opera: op, config: {} },
     lastSelfcheck: null, lastExpertTab: "d2k", activeTab: "expert", check: api.check, SC_ICONS: {}, esc: String,
     window: { closeSelfcheck() { env.open = false; }, setMode(mode) { env.mode = mode; } },
-    poll() {}, toast() {}, requestError: r => api.t("error", api.message(r.error)), apiPost: async (action, body) => {
+    poll() {}, toast(message) { env.toastText = message; }, requestError: r => api.t("error", api.message(r.error)), apiPost: async (action, body) => {
       actions.push([action, JSON.parse(JSON.stringify(body))]);
       return env.reply;
     }
@@ -518,7 +518,7 @@ test("transparent manual and automatic Opera use the routed channel in all five 
 });
 
 test("transport buttons are delegated, apply the measured result and clear the temporary donor", async () => {
-  for (const action of ["warp_probe", "warp_apply", "warp_migrate_test", "opera_install", "opera_auto_fallback"]) {
+  for (const action of ["warp_probe", "warp_apply", "warp_sni_apply", "warp_migrate_test", "opera_install", "opera_auto_fallback"]) {
     const button = html.match(new RegExp('<button [^>]*data-act="' + action + '"[^>]*>'));
     assert.ok(button, action);
     assert.doesNotMatch(button[0], /\bonclick=/);
@@ -556,6 +556,98 @@ test("transport buttons are delegated, apply the measured result and clear the t
     env.reply = { ok: true, armed: true, opera: { ...p.op, installed: true, auto_fallback: 1, region: "AS" } };
     await transportAction("opera_auto_fallback");
     assert.deepEqual(actions[5], ["opera_auto_fallback", { enable: 1, region: "AS" }]);
+  }
+});
+
+test("WARP SNI presets, drafts, validation and observed state in all five languages", async () => {
+  const card = html.slice(html.indexOf('id="warpProbeCard"'), html.indexOf('aria-labelledby="warpExitHeading"'));
+  assert.match(card, /id="warpSniPreset"/);
+  assert.match(card, /id="warpSniCustom"[^>]*dir="ltr"/);
+  assert.match(card, /<bdi id="warpSniActive"/);
+  assert.match(card, /data-act="warp_sni_apply" disabled/);
+  assert.deepEqual([...card.matchAll(/<option value="([^"]*)"/g)].map(m => m[1]),
+    ["", "www.google.com", "ya.ru", "vk.com", "custom"]);
+  assert.match(html, /"warp_sni_apply"[^\n]*\.includes\(act\)/);
+  assert.match(html, /esc\(t\("warpProbeCount"\)\)/);
+  for (const lang of languages) {
+    const { $, u, actions, t, env, select, renderWarpControls, transportAction } = controls(lang);
+    const preset = $("warpSniPreset"), input = $("warpSniCustom"), button = $("warpSniApply");
+    const active = $("warpSniActive");
+    for (const key of ["warpSni", "warpSniActive", "warpSniDefault", "warpSniCustom", "warpSniDomain",
+      "warpSniHint", "warpSniSaved", "apiWarpSni", "warpProbeCount"]) {
+      assert.notEqual(t(key), key);
+      if (lang !== "en") assert.notEqual(t(key), load("en").t(key));
+    }
+    assert.match(t("warpProbeHint"), /54|۵۴|٥٤/);
+    assert.match(t("warpProbeCount"), /54|۵۴|٥٤/);
+    assert.equal(load(lang).message("Enter a valid lowercase domain name"), t("apiWarpSni"));
+    u.active_sni = "ya.ru";
+    env.lastStatus.config.usque_sni = "";
+    renderWarpControls();
+    assert.equal(active.textContent, "ya.ru");
+    assert.equal(preset.value, "");
+    assert.ok(input.hidden && input.disabled && !button.disabled);
+    env.lastStatus.config.usque_sni = "saved.example";
+    renderWarpControls();
+    assert.equal(preset.value, "custom");
+    assert.equal(input.value, "saved.example");
+    assert.ok(!input.hidden && !input.disabled);
+    for (const invalid of ["", " a.com", "a.com\n", ".a.org", "a..b", "a-.b", "a.test/abc",
+      "UPPER.example", "127.0.0.1", "a".repeat(64) + ".com", "a.".repeat(126) + "org"]) {
+      input.value = invalid;
+      input.oninput();
+      await transportAction("warp_sni_apply");
+      assert.equal(env.toastText, t("apiWarpSni"));
+      assert.equal(actions.length, 0);
+    }
+    input.value = "edge-1.example";
+    input.oninput();
+    select(lang === "ar" ? "fa" : "ar");
+    u.active_sni = "www.google.com";
+    renderWarpControls();
+    assert.equal(input.value, "edge-1.example");
+    assert.equal(active.textContent, "www.google.com");
+    select(lang);
+    env.reply = { ok: false, error: "Cannot save FSR settings" };
+    await transportAction("warp_sni_apply");
+    assert.equal(input.value, "edge-1.example");
+    assert.equal(env.lastStatus.config.usque_sni, "saved.example");
+    assert.equal(active.textContent, "www.google.com");
+    env.nodeTest = { best: { endpoint: "162.159.199.1", port: 443, transport: "h2", latency_ms: 9 } };
+    env.reply = { ok: true, armed: true };
+    const pending = transportAction("warp_sni_apply");
+    assert.ok(button.disabled && preset.disabled && input.disabled);
+    await transportAction("warp_sni_apply");
+    await pending;
+    assert.equal(actions.length, 2);
+    assert.deepEqual(actions[1], ["set_warp_sni", { sni: "edge-1.example" }]);
+    assert.equal(env.nodeTest, null);
+    assert.equal(env.toastText, t("warpSniSaved"));
+    assert.equal(active.textContent, t("unknown"));
+    assert.equal(env.lastStatus.config.usque_sni, "edge-1.example");
+    assert.equal(button.disabled, true);
+    await transportAction("warp_sni_apply");
+    assert.equal(actions.length, 2);
+    for (const sni of ["www.google.com", "ya.ru", "vk.com", ""]) {
+      env.lastStatus.rollback_armed = false;
+      renderWarpControls();
+      preset.value = sni;
+      preset.onchange();
+      assert.ok(input.hidden && input.disabled);
+      renderWarpControls();
+      assert.equal(preset.value, sni);
+      await transportAction("warp_sni_apply");
+      assert.deepEqual(actions.at(-1), ["set_warp_sni", { sni }]);
+      assert.equal(env.lastStatus.usque_sni, sni);
+    }
+    env.lastStatus.rollback_armed = false;
+    for (const managed of [false, undefined, 1, "true"]) {
+      u.managed = managed;
+      renderWarpControls();
+      assert.ok(preset.disabled && input.disabled && button.disabled);
+      await transportAction("warp_sni_apply");
+      assert.equal(actions.length, 6);
+    }
   }
 });
 

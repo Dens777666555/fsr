@@ -60,6 +60,32 @@ fsr_cache_warp_trace usque0 "$(printf 'warp=on\nloc=NL\ncolo=AMS\n')"
 cgi GET status
 jq -e '.system.platform=="openwrt" and .usque.loc=="NL" and .usque.colo=="AMS" and .opera.installed==false' "$box/json" >/dev/null
 jq -e '.opera.last_reason=="" and .opera.log_tail==[]' "$box/json" >/dev/null
+
+# Check observed SNI through a real /proc command line and the shared launcher.
+# The stand-in never opens a socket. Pending preferences must not change status.
+[ "$FSR_USQUE_BIN" = "$box/share/bin/usque" ] && [ "$FSR_USQUE_DIR" = "$box/etc/usque" ] || exit 1
+mkdir -p "$FSR_SHARE/bin" "$FSR_USQUE_DIR"
+printf '#include <unistd.h>\nint main(void) { pause(); return 0; }\n' |
+  cc -Wall -Wextra -Werror -x c - -o "$FSR_USQUE_BIN"
+echo '{}' > "$FSR_USQUE_DIR/config.json"
+echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
+fsr_warp_state usque-sni ya.ru
+"$FSR_SCRIPTS/usque-openwrt.sh" &
+warp_pid=$!
+echo "$warp_pid" > "$FSR_RUN/usque.pid"
+for delay in 1 2 3; do fsr_warp_running true && break; sleep 1; done
+fsr_warp_running true
+fsr_set_conf USQUE_SNI vk.com
+cgi GET status
+jq -e '.usque.managed and .usque.active_sni=="ya.ru" and .usque_sni=="vk.com"' "$box/json" >/dev/null
+fsr_stop_pid "$FSR_RUN/usque.pid" usque
+wait "$warp_pid" 2>/dev/null || true
+cgi GET status
+jq -e '.usque.managed and .usque.active_sni=="" and .usque_sni=="vk.com"' "$box/json" >/dev/null
+fsr_set_conf USQUE_SNI ''
+rm "$FSR_RUN/usque-sni" "$FSR_ETC/usque.owned" "$FSR_USQUE_DIR/config.json" "$FSR_USQUE_BIN"
+echo 'PASS: observed SNI follows the live owned PID, not a pending configuration'
+
 # Even an otherwise valid line must not be read through a foreign symlink.
 printf 'Init complete\n' > "$box/foreign.log"
 ln -s "$box/foreign.log" "$FSR_RUN/opera-last.log"

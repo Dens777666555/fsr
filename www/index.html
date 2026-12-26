@@ -1177,13 +1177,22 @@
     #tab-expert .opera-controls { min-width:0; }
     .warp-result { font-weight:600; overflow-wrap:anywhere; }
     .warp-result:not(:empty) { margin-top:4px; }
+    .warp-sni {
+      flex:1 1 100%; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+      border-block-start:1px solid var(--sub-border); padding-block-start:10px;
+    }
+    .warp-sni label { font-size:14px; font-weight:700; }
+    .warp-sni bdi { display:inline-block; max-width:100%; font-weight:600; vertical-align:bottom; }
+    #warpSniCustom { flex:1 1 12em; width:15em; min-width:0; max-width:100%; }
+    #warpSniCustom[aria-invalid="true"] { border-color:var(--btn-red-fg); }
     #warpDonor { width:13em; max-width:100%; font-variant-numeric:tabular-nums; }
     #warpDoc a { color:var(--accent); text-decoration:underline; }
     .opera-auto { display:flex; gap:8px; align-items:center; max-width:100%; }
     .opera-auto .toggle-btn:disabled { opacity:.5; cursor:not-allowed; }
     @media (max-width:600px) {
       #tab-expert .opera-controls { width:100%; }
-      #warpDonor { flex:1 1 100%; font-size:16px; }
+      #warpDonor, #warpSniCustom { flex:1 1 100%; font-size:16px; }
+      #warpSniPreset { flex:1 1 auto; min-width:0; font-size:16px; }
     }
 
     /* Let short displays reach the bottom of both fixed scroll panes when labels wrap. */
@@ -1277,7 +1286,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.3</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.4</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -1966,12 +1975,31 @@
           <section id="warpProbeCard" tabindex="-1" class="sub-pill opera-card" aria-labelledby="warpProbeHeading">
             <div class="opera-copy">
               <h3 id="warpProbeHeading" data-i18n="warpNode">Узел WARP</h3>
-              <div id="warpProbeHint" class="muted" data-i18n="warpProbeHint">Проверим 42 сочетания адреса и порта. Туннель изменится только после применения.</div>
+              <div id="warpProbeHint" class="muted" data-i18n="warpProbeHint">Проверим 54 сочетания адреса и порта. Туннель изменится только после применения.</div>
               <div id="warpProbeResult" class="warp-result" role="status"></div>
             </div>
             <div class="opera-controls">
               <button type="button" id="warpProbe" class="btn btn-blue" data-act="warp_probe" disabled data-i18n="warpProbe">Подобрать рабочий узел WARP</button>
               <button type="button" id="warpApply" class="btn btn-green" data-act="warp_apply" hidden disabled data-i18n="apply">Применить</button>
+            </div>
+            <div class="warp-sni">
+              <div class="opera-copy">
+                <label for="warpSniPreset" data-i18n="warpSni">SNI-маскировка WARP</label>
+                <div class="muted" id="warpSniHint" data-i18n="warpSniHint">В режиме «По умолчанию» FSR пробует другое имя после двух сбоев подряд. Выберите домен, чтобы закрепить его.</div>
+                <div><span class="muted" data-i18n="warpSniActive">Активный SNI</span> · <bdi id="warpSniActive"></bdi></div>
+              </div>
+              <div class="opera-controls">
+                <select class="sel-mini" id="warpSniPreset" aria-describedby="warpSniHint" disabled>
+                  <option value="" data-i18n="warpSniDefault">По умолчанию</option>
+                  <option value="www.google.com" dir="ltr">www.google.com</option>
+                  <option value="ya.ru" dir="ltr">ya.ru</option>
+                  <option value="vk.com" dir="ltr">vk.com</option>
+                  <option value="custom" data-i18n="warpSniCustom">Свой…</option>
+                </select>
+                <input id="warpSniCustom" class="inp" type="text" dir="ltr" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+                  placeholder="example.org" aria-label="Домен для SNI" data-i18n-aria-label="warpSniDomain" aria-describedby="warpSniHint" hidden disabled>
+                <button type="button" id="warpSniApply" class="btn btn-blue" data-act="warp_sni_apply" disabled data-i18n="apply">Применить</button>
+              </div>
             </div>
           </section>
           <section class="sub-pill opera-card" aria-labelledby="warpExitHeading">
@@ -2689,6 +2717,46 @@
         return { live, label, exitLabel, viaOpera };
       }
 
+      let sniEditing = false;
+
+      function validWarpSni(name) {
+        if (name.length > 253 || /[^a-z0-9.-]/.test(name)) return false;
+        const labels = name.split(".");
+        return labels.length > 1 && labels.every(label => label && label.length <= 63 && !/^-|-$/.test(label)) &&
+          /^(?:[a-z]+|xn--.+)$/.test(labels[labels.length - 1]);
+      }
+
+      function renderWarpSni(u, external, locked) {
+        const preset = $("warpSniPreset"), input = $("warpSniCustom");
+        const saved = (lastStatus.config || {}).usque_sni ?? lastStatus.usque_sni ?? "";
+        // Keep edits across status polls and locale changes. On loss of
+        // ownership discard the draft before another tunnel can be managed.
+        if (external) sniEditing = false;
+        if (!sniEditing) {
+          const custom = !["", "www.google.com", "ya.ru", "vk.com"].includes(saved);
+          preset.value = custom ? "custom" : saved;
+          input.value = custom ? saved : "";
+          input.setAttribute("aria-invalid", "false");
+        }
+        input.hidden = preset.value !== "custom";
+        preset.disabled = $("warpSniApply").disabled = external || locked;
+        input.disabled = input.hidden || external || locked;
+        $("warpSniApply").textContent = t(transportBusy === "warp_sni_apply" ? "applying" : "apply");
+        $("warpSniHint").hidden = external;
+        $("warpSniActive").textContent = (!external && u.active_sni) || t("unknown");
+      }
+
+      $("warpSniPreset").addEventListener("change", () => {
+        sniEditing = true;
+        $("warpSniCustom").setAttribute("aria-invalid", "false");
+        renderWarpControls();
+        if (!$("warpSniCustom").hidden) $("warpSniCustom").focus();
+      });
+      $("warpSniCustom").addEventListener("input", () => {
+        sniEditing = true;
+        $("warpSniCustom").setAttribute("aria-invalid", "false");
+      });
+
       function renderWarpControls() {
         const u = lastStatus.usque || {};
         const locked = !!transportBusy || !!lastStatus.rollback_armed;
@@ -2716,6 +2784,7 @@
         $("warpProbe").disabled = external || locked;
         $("warpApply").hidden = external || !best;
         $("warpApply").disabled = external || !best || locked;
+        renderWarpSni(u, external, locked);
         $("warpDoc").hidden = !missing;
         $("warpExitHint").textContent = t(u.donor_configured ? "warpDefault" : "warpExitHint");
         $("warpTest").disabled = $("warpDonor").disabled = !!missing || external || locked;
@@ -2894,6 +2963,18 @@
         let body = {};
         if (action.startsWith("warp_") && u.managed !== true) return;
         switch (action) {
+          case "warp_sni_apply": {
+            const preset = $("warpSniPreset").value;
+            const sni = preset === "custom" ? $("warpSniCustom").value : preset;
+            if (preset !== "" && !validWarpSni(sni)) {
+              $("warpSniCustom").setAttribute("aria-invalid", "true");
+              $("warpSniCustom").focus();
+              toast(t("apiWarpSni"));
+              return;
+            }
+            body = { sni };
+            break;
+          }
           case "warp_probe": nodeTest = null; break;
           case "warp_apply":
             if (!nodeTest || !nodeTest.best) return;
@@ -2926,7 +3007,7 @@
         renderWarpControls();
         renderOpera();
         try {
-          const result = await apiPost(action, body);
+          const result = await apiPost(action === "warp_sni_apply" ? "set_warp_sni" : action, body);
           if (!result || !result.ok) {
             if (action === "warp_apply") nodeTest = null;
             if (action === "warp_probe" && typeof renderWarpProbeModal === "function") renderWarpProbeModal(null, requestError(result));
@@ -2942,6 +3023,14 @@
           if (action === "warp_probe") {
             nodeTest = result;
             if (typeof renderWarpProbeModal === "function") renderWarpProbeModal(result);
+          } else if (action === "warp_sni_apply") {
+            sniEditing = false;
+            nodeTest = null;
+            if (typeof closeWarpProbeModal === "function") closeWarpProbeModal();
+            lastStatus.usque_sni = body.sni;
+            if (lastStatus.config) lastStatus.config.usque_sni = body.sni;
+            if (lastStatus.usque) lastStatus.usque.active_sni = "";
+            toast(t("warpSniSaved"));
           } else if (action === "warp_apply") {
             nodeTest = { applied: body };
             if (typeof closeWarpProbeModal === "function") closeWarpProbeModal();
@@ -4018,7 +4107,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.4.3");
+        $("fsrVersion").textContent = "v" + (data.version || "0.4.4");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -4290,7 +4379,7 @@
           $("warpProbeBest").hidden = true;
           $("warpProbeBestApply").hidden = true;
           $("warpProbeRetry").disabled = true;
-          $("warpProbeList").innerHTML = `<div class="sc-row"><div class="sc-ico">…</div><div class="sc-body"><div class="sc-what">${esc(t("checking"))}</div><div class="sc-why">7 IP × 6 (42)</div></div></div>`;
+          $("warpProbeList").innerHTML = `<div class="sc-row"><div class="sc-ico">…</div><div class="sc-body"><div class="sc-what">${esc(t("checking"))}</div><div class="sc-why">${esc(t("warpProbeCount"))}</div></div></div>`;
         }
       }
       function renderWarpProbeModal(res, errMsg) {
@@ -4409,7 +4498,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.4.3") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.4.4") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -4767,7 +4856,7 @@
             nodeTest = Object.assign({}, nodeTest || {}, { best: { endpoint: v1, port: Number(v2), transport: v3 || "h3", latency_ms: Number(v4) || 1 } });
             transportAction("warp_apply");
           }
-        } else if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_migrate_test"].includes(act)) {
+        } else if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_sni_apply", "warp_migrate_test"].includes(act)) {
           if (!btn.disabled) transportAction(act);
         }
         else if (act === "restart_svc") window.restartService(v1);
