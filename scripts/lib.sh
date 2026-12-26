@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR common shell library (POSIX / BusyBox ash)
+# FSR common shell library (POSIX / BusyBox ash — hardened v0.2)
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
@@ -10,11 +10,37 @@ FSR_BACKUP="${FSR_BACKUP:-$FSR_ETC/backup}"
 FSR_SHARE="${FSR_SHARE:-/opt/share/fsr}"
 FSR_SCRIPTS="${FSR_SCRIPTS:-$FSR_SHARE/scripts}"
 FSR_WWW="${FSR_WWW:-$FSR_SHARE/www}"
+FSR_RUN="${FSR_RUN:-/tmp/fsr-run}"
 FSR_LOG="${FSR_LOG:-/tmp/fsr.log}"
 FSR_PID="${FSR_PID:-/opt/var/run/fsr-lighttpd.pid}"
 
+fsr_ensure_run_dir() {
+  if [ ! -d "$FSR_RUN" ]; then
+    mkdir -p "$FSR_RUN" 2>/dev/null || true
+    chmod 700 "$FSR_RUN" 2>/dev/null || true
+  fi
+}
+
+fsr_sanitize_conf_val() {
+  # Strict allowlist of safe config characters (no spaces, quotes, shell metachars)
+  printf '%s' "$1" | tr -dc 'A-Za-z0-9._:/-'
+}
+
+fsr_valid_conf_key() {
+  case "$1" in
+    FSR_PORT|PROFILE|LAN_IFACE|LAN_SUBNET|ROUTE_TABLE|USQUE_IFACE|TG_BACKEND|\
+    MOD_TELEGRAM|MOD_YOUTUBE_IPTV|MOD_D2K|MOD_SMARTDNS|SMARTDNS_MODE|\
+    EXTERNAL_DNS_IP|SMARTDNS_AI_ENABLED|SMARTDNS_AI_PROVIDER|SMARTDNS_DOH_ENABLED|\
+    SMARTDNS_GAMING_ENABLED|SMARTDNS_PORT|FSR_LOG_VERBOSE|WARP_AUTO_FAILOVER|\
+    WARP_WATCHDOG|USQUE_TRANSPORT|GOMEMLIMIT_MB)
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
+
 fsr_load_conf() {
-  # Defaults
+  # Safe defaults
   FSR_PORT="8095"
   PROFILE="auto"
   LAN_IFACE="br0"
@@ -38,15 +64,59 @@ fsr_load_conf() {
   WARP_WATCHDOG="1"
   USQUE_TRANSPORT="auto"
   GOMEMLIMIT_MB="16"
-  if [ -f "$FSR_CONF" ]; then
-    # shellcheck disable=SC1090
-    . "$FSR_CONF"
-  fi
+
+  # Safe line-by-line parser with strict allowlist (NEVER dot-source untrusted conf!)
+  [ -r "$FSR_CONF" ] || return 0
+  while IFS= read -r _line || [ -n "$_line" ]; do
+    _line="$(printf '%s' "$_line" | tr -d '\r')"
+    case "$_line" in
+      ''|'#'*|*'='*) ;;
+      *) continue ;;
+    esac
+    case "$_line" in
+      ''|'#'*) continue ;;
+    esac
+    _k="${_line%%=*}"
+    _v="${_line#*=}"
+    _k="$(printf '%s' "$_k" | tr -d ' \t')"
+    # Strip surrounding matching double/single quotes if present
+    case "$_v" in
+      \"*\") _v="${_v#\"}"; _v="${_v%\"}" ;;
+      \'*\') _v="${_v#\'}"; _v="${_v%\'}" ;;
+    esac
+    _v="$(fsr_sanitize_conf_val "$_v")"
+    case "$_k" in
+      FSR_PORT)                FSR_PORT="$_v" ;;
+      PROFILE)                 PROFILE="$_v" ;;
+      LAN_IFACE)               LAN_IFACE="$_v" ;;
+      LAN_SUBNET)              LAN_SUBNET="$_v" ;;
+      ROUTE_TABLE)             ROUTE_TABLE="$_v" ;;
+      USQUE_IFACE)             USQUE_IFACE="$_v" ;;
+      TG_BACKEND)              TG_BACKEND="$_v" ;;
+      MOD_TELEGRAM)            MOD_TELEGRAM="$_v" ;;
+      MOD_YOUTUBE_IPTV)        MOD_YOUTUBE_IPTV="$_v" ;;
+      MOD_D2K)                 MOD_D2K="$_v" ;;
+      MOD_SMARTDNS)            MOD_SMARTDNS="$_v" ;;
+      SMARTDNS_MODE)           SMARTDNS_MODE="$_v" ;;
+      EXTERNAL_DNS_IP)         EXTERNAL_DNS_IP="$_v" ;;
+      SMARTDNS_AI_ENABLED)     SMARTDNS_AI_ENABLED="$_v" ;;
+      SMARTDNS_AI_PROVIDER)    SMARTDNS_AI_PROVIDER="$_v" ;;
+      SMARTDNS_DOH_ENABLED)    SMARTDNS_DOH_ENABLED="$_v" ;;
+      SMARTDNS_GAMING_ENABLED) SMARTDNS_GAMING_ENABLED="$_v" ;;
+      SMARTDNS_PORT)           SMARTDNS_PORT="$_v" ;;
+      FSR_LOG_VERBOSE)         FSR_LOG_VERBOSE="$_v" ;;
+      WARP_AUTO_FAILOVER)      WARP_AUTO_FAILOVER="$_v" ;;
+      WARP_WATCHDOG)           WARP_WATCHDOG="$_v" ;;
+      USQUE_TRANSPORT)         USQUE_TRANSPORT="$_v" ;;
+      GOMEMLIMIT_MB)           GOMEMLIMIT_MB="$_v" ;;
+    esac
+  done < "$FSR_CONF"
 }
 
 fsr_set_conf() {
   key="$1"
-  val="$2"
+  fsr_valid_conf_key "$key" || return 1
+  val="$(fsr_sanitize_conf_val "$2")"
   tmp="$FSR_CONF.tmp.$$"
   mkdir -p "$FSR_ETC"
   if [ -f "$FSR_CONF" ]; then
@@ -59,20 +129,26 @@ fsr_set_conf() {
   else
     printf '%s="%s"\n' "$key" "$val" > "$tmp"
   fi
+  chmod 600 "$tmp" 2>/dev/null || true
   mv "$tmp" "$FSR_CONF"
 }
 
 fsr_log() {
   msg="$1"
+  fsr_ensure_run_dir
   ts="$(date '+%H:%M:%S' 2>/dev/null || echo '00:00:00')"
   line="$ts [fsr] $msg"
   printf '%s\n' "$line" >> "$FSR_LOG"
-  # Ring buffer: keep last 200 lines
-  if [ -f "$FSR_LOG" ]; then
-    cnt="$(wc -l < "$FSR_LOG" 2>/dev/null || echo 0)"
-    if [ "$cnt" -gt 220 ]; then
-      tail -n 200 "$FSR_LOG" > "$FSR_LOG.tmp.$$" && mv "$FSR_LOG.tmp.$$" "$FSR_LOG"
+  # Atomic directory lock to avoid concurrent rotation race
+  _lk="$FSR_RUN/log.lock"
+  if mkdir "$_lk" 2>/dev/null; then
+    if [ -f "$FSR_LOG" ]; then
+      cnt="$(wc -l < "$FSR_LOG" 2>/dev/null || echo 0)"
+      if [ "$cnt" -gt 220 ]; then
+        tail -n 200 "$FSR_LOG" > "$FSR_RUN/fsr.log.tmp.$$" && mv "$FSR_RUN/fsr.log.tmp.$$" "$FSR_LOG"
+      fi
     fi
+    rmdir "$_lk" 2>/dev/null || true
   fi
 }
 
@@ -81,8 +157,20 @@ fsr_detect_lan_ip() {
   ip -4 addr show "$iface" 2>/dev/null | awk '/inet / { sub(/\/.*/, "", $2); print $2; exit }'
 }
 
+fsr_detect_lan_subnet() {
+  iface="${1:-br0}"
+  # Read real kernel route subnet & prefix mask (works for /24, /22, /16, etc.)
+  _net="$(ip -4 route show dev "$iface" proto kernel scope link 2>/dev/null | awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ { print $1; exit }')"
+  if [ -n "$_net" ] && fsr_valid_ipv4_or_cidr "$_net"; then
+    echo "$_net"
+    return
+  fi
+  _ip="$(fsr_detect_lan_ip "$iface")"
+  [ -n "$_ip" ] || _ip="192.168.1.1"
+  echo "$_ip" | awk -F. '{print $1"."$2"."$3".0/24"}'
+}
+
 fsr_detect_arch() {
-  # Prefer Entware opkg architecture first (reliably distinguishes mipsel/mipsle from big-endian mips!)
   if [ -x /opt/bin/opkg ]; then
     _oa="$(/opt/bin/opkg print-architecture 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
     case "$_oa" in
@@ -233,16 +321,21 @@ fsr_backup_create() {
   label="${1:-$(date '+%Y%m%d-%H%M%S')}"
   reason="${2:-Ручной бэкап}"
   dest="$FSR_BACKUP/$label"
-  mkdir -p "$dest"
-  [ -f "$FSR_CONF" ] && cp -f "$FSR_CONF" "$dest/fsr.conf"
+  mkdir -p "$FSR_BACKUP" "$dest"
+  chmod 700 "$FSR_BACKUP" "$dest" 2>/dev/null || true
+  [ -f "$FSR_CONF" ] && cp -f "$FSR_CONF" "$dest/fsr.conf" && chmod 600 "$dest/fsr.conf" 2>/dev/null || true
   if [ -d "$FSR_PRESETS" ]; then
     mkdir -p "$dest/presets"
     cp -f "$FSR_PRESETS"/*.list "$dest/presets/" 2>/dev/null || true
   fi
   if [ -d /opt/etc/usque ]; then
     mkdir -p "$dest/usque"
+    chmod 700 "$dest/usque" 2>/dev/null || true
     for f in /opt/etc/usque/config.json /opt/etc/usque/routes.sh /opt/etc/usque/on-connect.sh /opt/etc/usque/on-disconnect.sh; do
-      [ -f "$f" ] && cp -f "$f" "$dest/usque/"
+      if [ -f "$f" ]; then
+        cp -f "$f" "$dest/usque/"
+        chmod 600 "$dest/usque/$(basename "$f")" 2>/dev/null || true
+      fi
     done
   fi
   if [ -d /opt/etc/smartdns ]; then
@@ -250,10 +343,15 @@ fsr_backup_create() {
     cp -f /opt/etc/smartdns/*.conf "$dest/smartdns/" 2>/dev/null || true
   fi
   [ -f /opt/d2k/config ] && cp -f /opt/d2k/config "$dest/d2k.config"
+  # Record S80lighttpd executable state before any modification
+  if [ -x /opt/etc/init.d/S80lighttpd ]; then
+    echo "1" > "$dest/s80lighttpd.was_exec"
+  else
+    echo "0" > "$dest/s80lighttpd.was_exec"
+  fi
   printf 'TS=%s\nLABEL=%s\nREASON=%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')" "$label" "$reason" > "$dest/meta.txt"
   rm -f "$FSR_BACKUP/latest"
   ln -s "$dest" "$FSR_BACKUP/latest" 2>/dev/null || printf '%s\n' "$dest" > "$FSR_BACKUP/latest.path"
-  # Prune auto-checkpoints beyond last 8 (never delete initial)
   _cnt=0
   for _d in $(ls -1dt "$FSR_BACKUP"/auto-* 2>/dev/null); do
     _cnt=$((_cnt + 1))
@@ -267,17 +365,16 @@ fsr_auto_checkpoint() {
   reason="${1:-Авто-точка}"
   lbl="auto-$(date '+%Y%m%d-%H%M%S')"
   fsr_backup_create "$lbl" "$reason" >/dev/null 2>&1 || true
+  echo "$lbl"
 }
 
 fsr_detect_ext_dns() {
-  # 1. Keenetic dns-proxy config
   if command -v ndmc >/dev/null 2>&1; then
     _ip="$(ndmc -c 'show dns-proxy' 2>/dev/null | awk '/^dns_server[ \t]*=/ { print $3; exit }' | tr -d '\r\n')"
     if [ -n "$_ip" ] && fsr_valid_ipv4_or_cidr "$_ip"; then
       case "$_ip" in 127.*|0.*) ;; *) echo "$_ip"; return ;; esac
     fi
   fi
-  # 2. Legacy custom netfilter redirect script
   if [ -f /opt/etc/ndm/netfilter.d/000-cadena-dns-first.sh ]; then
     _ip="$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' /opt/etc/ndm/netfilter.d/000-cadena-dns-first.sh | head -n 1 || true)"
     [ -n "$_ip" ] && { echo "$_ip"; return; }
@@ -286,7 +383,6 @@ fsr_detect_ext_dns() {
 }
 
 fsr_list_lan_devices_tsv() {
-  # Outputs: ip<TAB>name<TAB>mac<TAB>active(1|0)
   if command -v ndmc >/dev/null 2>&1; then
     ndmc -c 'show ip hotspot' 2>/dev/null | awk '
       function flush() {
@@ -319,4 +415,22 @@ fsr_list_lan_devices_tsv() {
       }
     '
   fi
+}
+
+fsr_ensure_csrf_token() {
+  fsr_ensure_run_dir
+  _tf="$FSR_RUN/csrf.token"
+  if [ ! -s "$_tf" ]; then
+    _tok=""
+    if command -v sha256sum >/dev/null 2>&1 && [ -r /dev/urandom ]; then
+      _tok="$(head -c 32 /dev/urandom 2>/dev/null | sha256sum 2>/dev/null | awk '{print substr($1,1,32)}')"
+    fi
+    if [ -z "$_tok" ] && command -v hexdump >/dev/null 2>&1 && [ -r /dev/urandom ]; then
+      _tok="$(hexdump -n 16 -v -e '/1 "%02x"' /dev/urandom 2>/dev/null)"
+    fi
+    [ -z "$_tok" ] && _tok="$(printf '%s%s' "$(date '+%s')" "$$" | cksum | awk '{print $1$2}')$(date '+%s')"
+    printf '%s' "$_tok" > "$_tf"
+    chmod 600 "$_tf" 2>/dev/null || true
+  fi
+  cat "$_tf" 2>/dev/null
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR idempotent routes & firewall sync (Fail-Open safe)
+# FSR idempotent routes & firewall sync (Fail-Open safe, hardened v0.2)
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
@@ -10,7 +10,11 @@ fsr_load_conf
 TABLE="${ROUTE_TABLE:-199}"
 IFACE="${USQUE_IFACE:-usque0}"
 LAN="${LAN_IFACE:-br0}"
-LAN_NET="${LAN_SUBNET:-192.168.1.0/24}"
+LAN_NET="${LAN_SUBNET:-$(fsr_detect_lan_subnet "$LAN")}"
+
+iface_is_up() {
+  ip link show "$IFACE" 2>/dev/null | grep -q 'UP'
+}
 
 fw_has_usque_forward() {
   iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "usque-masque" -j ACCEPT 2>/dev/null && return 0
@@ -25,7 +29,7 @@ fw_up() {
   fi
   if ! iptables -t mangle -C FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 -m comment --comment "usque-masque" 2>/dev/null && \
      ! iptables -t mangle -C FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 -m comment --comment "fsr-masque" 2>/dev/null; then
-    iptables -t mangle -I FORWARD 1 -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -m comment --comment "fsr-masque" -j TCPMSS --set-mss 1240
+    iptables -t mangle -I FORWARD 1 -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
   fi
   if ! iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "usque-masque" -j MASQUERADE 2>/dev/null && \
      ! iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "fsr-masque" -j MASQUERADE 2>/dev/null; then
@@ -34,14 +38,17 @@ fw_up() {
 }
 
 fw_down_fsr_only() {
-  while iptables -D FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null; do :; done
-  while iptables -D FORWARD -i "$IFACE" -o "$LAN" -m state --state RELATED,ESTABLISHED -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null; do :; done
-  while iptables -t mangle -D FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -m comment --comment "fsr-masque" -j TCPMSS --set-mss 1240 2>/dev/null; do :; done
-  while iptables -t nat -D POSTROUTING -o "$IFACE" -m comment --comment "fsr-masque" -j MASQUERADE 2>/dev/null; do :; done
+  for tag in fsr-masque; do
+    while iptables -D FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "$tag" -j ACCEPT 2>/dev/null; do :; done
+    while iptables -D FORWARD -i "$IFACE" -o "$LAN" -m state --state RELATED,ESTABLISHED -m comment --comment "$tag" -j ACCEPT 2>/dev/null; do :; done
+    while iptables -t mangle -D FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 -m comment --comment "$tag" 2>/dev/null; do :; done
+    while iptables -t nat -D POSTROUTING -o "$IFACE" -m comment --comment "$tag" -j MASQUERADE 2>/dev/null; do :; done
+  done
 }
 
 rules_flush_table() {
-  while ip rule del lookup "$TABLE" 2>/dev/null; do :; done
+  while ip rule del priority 1500 lookup "$TABLE" 2>/dev/null; do :; done
+  while ip rule del priority 1510 lookup "$TABLE" 2>/dev/null; do :; done
   while ip rule del priority 1490 lookup main 2>/dev/null; do :; done
   ip route flush table "$TABLE" 2>/dev/null || true
 }
@@ -50,20 +57,21 @@ add_rule_if_missing() {
   prio="$1"
   to_net="$2"
   fsr_valid_ipv4_or_cidr "$to_net" || return 0
-  if ! ip rule show | grep -q "from $LAN_NET to $to_net lookup $TABLE"; then
+  if ! ip rule show | grep -Fq "from $LAN_NET to $to_net lookup $TABLE"; then
     ip rule add from "$LAN_NET" to "$to_net" lookup "$TABLE" priority "$prio" 2>/dev/null || true
   fi
 }
 
 sync_up() {
-  # Fail-Open check: interface must exist and be up
-  if ! ip link show "$IFACE" >/dev/null 2>&1; then
+  set -f
+  # Fail-Open check: interface must exist AND have UP flag
+  if ! iface_is_up; then
     fsr_log "routes-sync: $IFACE is down -> Fail-Open (clearing table $TABLE)"
     rules_flush_table
+    set +f
     return 1
   fi
 
-  # Rebuild rules atomically (short lockless swap is fine on Keenetic LAN)
   ip route replace default dev "$IFACE" table "$TABLE"
 
   # 1. Excluded clients (always direct via main table)
@@ -73,7 +81,7 @@ sync_up() {
     ip rule add from "$cip" lookup main priority 1490 2>/dev/null || true
   done
 
-  # Clear existing priority 1500/1510 rules for clean rebuild
+  # Clear FSR-owned priorities 1500/1510 for clean rebuild
   while ip rule del priority 1500 lookup "$TABLE" 2>/dev/null; do :; done
   while ip rule del priority 1510 lookup "$TABLE" 2>/dev/null; do :; done
 
@@ -95,7 +103,8 @@ sync_up() {
 
   fw_up
   cnt="$(ip rule show | grep -c "lookup $TABLE" 2>/dev/null || echo 0)"
-  fsr_log "routes-sync: table $TABLE synced ($cnt rules, tg_backend=$TG_BACKEND)"
+  fsr_log "routes-sync: table $TABLE synced ($cnt rules, lan=$LAN_NET, tg_backend=$TG_BACKEND)"
+  set +f
 }
 
 case "${1:-up}" in
@@ -106,7 +115,7 @@ case "${1:-up}" in
     fsr_log "routes-sync: Fail-Open down (table $TABLE cleared)"
     ;;
   fw)
-    ip link show "$IFACE" >/dev/null 2>&1 && fw_up
+    iface_is_up && fw_up
     ;;
   *)
     echo "Usage: $0 {up|sync|down|fw}"

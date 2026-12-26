@@ -1,0 +1,33 @@
+name: FSR CI (POSIX & Security Checks)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  shell-lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install tools (shellcheck, jq)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck jq
+
+      - name: POSIX syntax check (sh -n)
+        run: |
+          for f in install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh; do
+            echo "Checking sh -n: $f"
+            sh -n "$f"
+          done
+
+      - name: ShellCheck (POSIX sh, error severity)
+        run: |
+          shellcheck -s sh -S error install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh
+
+      - name: Run unit & security tests
+        run: sh tests/run-tests.sh

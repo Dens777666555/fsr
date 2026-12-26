@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR safe rollback script (supports specific backup id or latest/initial)
+# FSR safe rollback script (hardened v0.2: prevents .. traversal, verifies canonical path, restores services)
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
@@ -9,16 +9,31 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 req="${1:-}"
 src=""
 if [ -n "$req" ]; then
-  # Sanitize backup ID (prevent path traversal)
-  clean_id="$(printf '%s' "$req" | tr -cd 'A-Za-z0-9._-')"
-  if [ -n "$clean_id" ] && [ -d "$FSR_BACKUP/$clean_id" ]; then
-    src="$FSR_BACKUP/$clean_id"
+  # Strictly disallow path traversal (., .., slashes)
+  case "$req" in
+    .|..|*/*|*..*|*\\*)
+      echo "Некорректный идентификатор точки отката." >&2
+      exit 1
+      ;;
+  esac
+  clean_id="$(printf '%s' "$req" | tr -cd 'A-Za-z0-9_-')"
+  if [ -n "$clean_id" ] && [ "$clean_id" = "$req" ] && [ -d "$FSR_BACKUP/$clean_id" ]; then
+    # Verify canonical path stays inside FSR_BACKUP
+    canon_base="$(cd "$FSR_BACKUP" 2>/dev/null && pwd -P)"
+    canon_src="$(cd "$FSR_BACKUP/$clean_id" 2>/dev/null && pwd -P)"
+    case "$canon_src" in
+      "$canon_base"/*) src="$canon_src" ;;
+      *) echo "Запрещённый путь точки отката." >&2; exit 1 ;;
+    esac
   fi
 else
   if [ -L "$FSR_BACKUP/latest" ] && [ -d "$FSR_BACKUP/latest" ]; then
-    src="$FSR_BACKUP/latest"
+    src="$(cd "$FSR_BACKUP/latest" 2>/dev/null && pwd -P)"
   elif [ -f "$FSR_BACKUP/latest.path" ]; then
-    src="$(cat "$FSR_BACKUP/latest.path")"
+    cand="$(cat "$FSR_BACKUP/latest.path" 2>/dev/null)"
+    canon_base="$(cd "$FSR_BACKUP" 2>/dev/null && pwd -P)"
+    [ -d "$cand" ] && canon_src="$(cd "$cand" 2>/dev/null && pwd -P)"
+    case "${canon_src:-}" in "$canon_base"/*) src="$canon_src" ;; esac
   elif [ -d "$FSR_BACKUP/initial" ]; then
     src="$FSR_BACKUP/initial"
   fi
@@ -29,7 +44,10 @@ if [ -z "$src" ] || [ ! -d "$src" ]; then
   exit 1
 fi
 
-[ -f "$src/fsr.conf" ] && cp -f "$src/fsr.conf" "$FSR_CONF"
+ERR=0
+if [ -f "$src/fsr.conf" ]; then
+  cp -f "$src/fsr.conf" "$FSR_CONF" && chmod 600 "$FSR_CONF" 2>/dev/null || ERR=1
+fi
 if [ -d "$src/presets" ]; then
   mkdir -p "$FSR_PRESETS"
   cp -f "$src/presets"/*.list "$FSR_PRESETS/" 2>/dev/null || true
@@ -37,6 +55,7 @@ fi
 if [ -d "$src/usque" ]; then
   mkdir -p /opt/etc/usque
   cp -f "$src/usque"/* /opt/etc/usque/ 2>/dev/null || true
+  [ -f /opt/etc/usque/config.json ] && chmod 600 /opt/etc/usque/config.json 2>/dev/null || true
   chmod +x /opt/etc/usque/*.sh 2>/dev/null || true
 fi
 if [ -d "$src/smartdns" ] && [ -d /opt/etc/smartdns ]; then
@@ -44,16 +63,24 @@ if [ -d "$src/smartdns" ] && [ -d /opt/etc/smartdns ]; then
 fi
 [ -f "$src/d2k.config" ] && [ -d /opt/d2k ] && cp -f "$src/d2k.config" /opt/d2k/config
 
-# Re-sync routes gently without dropping live usque0 if already up
-if ip link show "${USQUE_IFACE:-usque0}" >/dev/null 2>&1; then
-  /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+# Reload restored config and re-apply network state honestly
+fsr_load_conf
+if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+  /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || ERR=1
 elif [ -x /opt/etc/init.d/S97usque ]; then
-  /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || true
+  /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || ERR=1
 fi
 if [ -x /opt/etc/init.d/S50smartdns ] && pidof smartdns >/dev/null 2>&1; then
   /opt/etc/init.d/S50smartdns restart >/dev/null 2>&1 || true
 fi
 
 _lbl="$(basename "$src")"
-fsr_log "rollback restored from $_lbl"
-echo "Восстановлена точка отката: $_lbl"
+if [ "$ERR" = "0" ]; then
+  fsr_log "rollback restored from $_lbl (OK)"
+  echo "Восстановлена точка отката: $_lbl"
+  exit 0
+else
+  fsr_log "rollback from $_lbl completed with warnings"
+  echo "Восстановлена точка $_lbl (с предупреждениями — проверьте журнал)"
+  exit 1
+fi

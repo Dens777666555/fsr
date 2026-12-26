@@ -1,23 +1,25 @@
 #!/bin/sh
-# FSR lightweight WARP MASQUE (usque0) self-healing watchdog with auto H3 -> H2 fallback (Fail-Open safe)
+# FSR lightweight WARP MASQUE (usque0) self-healing watchdog with true Fail-Open & auto H3 -> H2 fallback
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
 fsr_load_conf
+fsr_ensure_run_dir
 
 [ "${WARP_WATCHDOG:-1}" = "1" ] || exit 0
 [ -x /opt/etc/init.d/S97usque ] || exit 0
 
 IFACE="${USQUE_IFACE:-usque0}"
-FAIL_FILE="/tmp/fsr-usque-fails"
-MODE_FILE="/tmp/fsr-usque-mode"
+FAIL_FILE="$FSR_RUN/usque-fails"
+MODE_FILE="$FSR_RUN/usque-mode"
 
 check_ok() {
   pidof usque >/dev/null 2>&1 || return 1
-  ip link show "$IFACE" >/dev/null 2>&1 || return 1
+  ip link show "$IFACE" 2>/dev/null | grep -q 'UP' || return 1
   if command -v curl >/dev/null 2>&1; then
+    # Verify actual traffic passes through the tunnel (not just interface existence)
     code="$(curl --interface "$IFACE" -s -o /dev/null -w '%{http_code}' -m 5 https://www.youtube.com/generate_204 2>/dev/null || echo 000)"
     [ "$code" = "204" ] || return 1
   fi
@@ -35,17 +37,20 @@ fails=$((fails + 1))
 echo "$fails" > "$FAIL_FILE"
 
 if [ "$fails" -ge 2 ]; then
+  # Immediate Fail-Open: drop tunnel routes so user traffic never hangs on a stalled tunnel!
+  "$SCRIPT_DIR/routes-sync.sh" down >/dev/null 2>&1 || true
+
   if [ "${USQUE_TRANSPORT:-auto}" = "auto" ]; then
     cur_mode="$(cat "$MODE_FILE" 2>/dev/null || echo h3)"
     if [ "$cur_mode" = "h2" ]; then
       echo "h3" > "$MODE_FILE"
-      fsr_log "watchdog: $IFACE не отвечает на HTTP/2 ($fails подряд) — пробую вернуться на HTTP/3 (QUIC)"
+      fsr_log "watchdog: $IFACE завис на HTTP/2 ($fails подряд) — Fail-Open + пробую HTTP/3 (QUIC)"
     else
       echo "h2" > "$MODE_FILE"
-      fsr_log "watchdog: $IFACE не отвечает на HTTP/3 ($fails подряд) — автопереход на HTTP/2 (TCP/TLS 1.3)"
+      fsr_log "watchdog: $IFACE завис на HTTP/3 ($fails подряд) — Fail-Open + автопереход на HTTP/2 (TCP/TLS 1.3)"
     fi
   else
-    fsr_log "watchdog: $IFACE не отвечает ($fails подряд) — мягкий перезапуск S97usque (Fail-Open активен)"
+    fsr_log "watchdog: $IFACE не отвечает ($fails подряд) — Fail-Open + мягкий перезапуск S97usque"
   fi
   /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || true
   rm -f "$FAIL_FILE"

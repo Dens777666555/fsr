@@ -1,4 +1,4 @@
-# FSR isolated lighttpd configuration (LAN only, minimal RAM)
+# FSR isolated lighttpd configuration (LAN only, hardened v0.2, minimal RAM)
 server.modules = (
   "mod_cgi"
 )
@@ -30,5 +30,5 @@ mimetype.assign = (
 )
 
 cgi.assign = ( ".cgi" => "/bin/sh" )
-static-file.exclude-extensions = ( ".cgi" )
-url.access-deny = ( "~", ".conf", ".bak" )
+static-file.exclude-extensions = ( ".cgi", ".sh" )
+url.access-deny = ( "~", ".conf", ".bak", ".sh", ".list", ".tsv", ".log", ".tmp" )

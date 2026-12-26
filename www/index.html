@@ -1104,7 +1104,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion">v0.1</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion">v0.2</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -1682,6 +1682,14 @@
             </button>
           </div>
 
+          <div id="extDnsNotice" class="sc-row warn hidden" style="padding:10px 14px;font-size:12.5px;line-height:1.45;">
+            <span class="sc-ico warn">!</span>
+            <div class="sc-body">
+              <div class="sc-name">Активен внешний DNS (например, AdGuard Home)</div>
+              <div class="sc-what" style="font-size:12px;">FSR не меняет настройки внешнего AdGuard-сервера. Переключатели DoH, провайдера ИИ и категорий ниже применяются только при использовании локального SmartDNS на роутере.</div>
+            </div>
+          </div>
+
           <div class="grid-2">
             <div class="sub-pill" style="border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;">
               <strong>Параметры узла и провайдера ИИ</strong>
@@ -1738,7 +1746,7 @@
               <button id="btnLogPause" class="btn btn-blue" onclick="toggleLogPause()">Автообновление: Вкл</button>
               <button id="btnLogVerbose" class="btn" onclick="toggleLogVerbose()">Подробный лог: Выкл</button>
               <button class="btn btn-red" onclick="clearFsrLog()">Очистить лог FSR</button>
-              <a class="btn btn-amber" href="/cgi-bin/api.cgi?action=diag_export" download style="text-decoration:none;display:inline-flex;align-items:center;">Скачать диагностику для GitHub</a>
+              <button class="btn btn-amber" onclick="openDiagPreview('full')">Диагностика для GitHub</button>
             </div>
           </div>
           <div class="chip-bar" id="logFilterBar">
@@ -1961,27 +1969,26 @@
     </div>
   </div>
 
-  <!-- Simple FSR-only Diagnostic Modal for Autopilot -->
+  <!-- Simple FSR Diagnostic Modal with Safe Preview (POST diag_export) -->
   <div id="fsrDiagModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="fsrDiagTitle" onclick="if(event.target===this)closeFsrDiagModal()">
-    <div class="glass sc-card" style="width:min(540px,100%);">
+    <div class="glass sc-card" style="width:min(620px,100%);">
       <div class="sc-head">
         <div>
           <h2 id="fsrDiagTitle" class="sc-title">Диагностика FSR</h2>
-          <div class="sc-sub">Сбор отчёта только по панели FSR и туннелю WARP (без логов D2K и SmartDNS)</div>
+          <div id="fsrDiagSub" class="sc-sub">Предпросмотр очищенного отчёта (IPv6, MAC, ключи и секреты скрыты автоматически)</div>
         </div>
         <button class="btn btn-icon" aria-label="Закрыть" onclick="closeFsrDiagModal()">✕</button>
       </div>
-      <div class="sc-row" style="flex-direction:column;gap:8px;padding:12px 14px;">
-        <div style="font-size:13.5px;line-height:1.5;">
-          <strong>Как отправить проблему разработчикам FSR:</strong><br>
-          1. Нажмите <strong>«Собрать и скачать диагностику FSR»</strong> — файл автоматически очистит ваш внешний IP, MAC-адреса и ключи.<br>
-          2. Нажмите <strong>«Открыть GitHub Issues FSR»</strong> и прикрепите скачанный файл к описанию проблемы.
+      <div class="sc-row" style="flex-direction:column;gap:6px;padding:10px 13px;">
+        <div style="font-size:12.5px;line-height:1.45;">
+          <strong>Проверьте отчёт перед отправкой:</strong> внешний IP не запрашивается, а IPv6, MAC-адреса и токены замаскированы. Скачайте файл и прикрепите его к GitHub Issue.
         </div>
-        <div class="muted" style="font-size:12px;">Полная диагностика вместе с D2K и SmartDNS доступна в режиме «Эксперт → Журнал событий».</div>
       </div>
+      <textarea id="fsrDiagPreview" class="preset-ed" style="min-height:200px;font-size:11.5px;" readonly placeholder="Нажмите «Собрать отчёт», чтобы увидеть очищенный текст перед сохранением..."></textarea>
       <div class="sc-foot">
-        <a class="btn btn-green" href="/cgi-bin/api.cgi?action=diag_export&scope=fsr" download style="text-decoration:none;display:inline-flex;align-items:center;" onclick="toast('Собираю и скачиваю диагностику FSR...')">Собрать и скачать диагностику FSR</a>
-        <a id="fsrIssueGhLink" class="btn btn-blue" href="https://github.com/Dens777666555/fsr/issues/new" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">Открыть GitHub Issues FSR</a>
+        <button id="btnBuildDiag" class="btn btn-blue" onclick="fetchDiagReport()">Собрать отчёт</button>
+        <button id="btnDownloadDiag" class="btn btn-green" onclick="downloadDiagBlob()" disabled>Скачать файл</button>
+        <a id="fsrIssueGhLink" class="btn btn-amber" href="https://github.com/Dens777666555/fsr/issues/new" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">GitHub Issues</a>
         <button class="btn" onclick="closeFsrDiagModal()">Закрыть</button>
       </div>
     </div>
@@ -2058,6 +2065,13 @@
       let logPaused = false;
       let sdnsFormInit = false;
       let selectedSdnsMode = "external";
+      let csrfToken = "";
+      let activeTab = "overview";
+      let pollTimer = null;
+      let netConfirmTimer = null;
+      let diagScope = "fsr";
+      let diagLastFilename = "fsr-diag.txt";
+      let diagLastContent = "";
 
       const $ = (id) => document.getElementById(id);
       const esc = (s) => String(s == null ? "" : s)
@@ -2211,12 +2225,33 @@
       }
 
       async function apiPost(action, bodyObj) {
+        if (!csrfToken) {
+          try {
+            const sr = await fetch("/cgi-bin/api.cgi?action=status&lite=1", { cache: "no-store" });
+            const sd = await sr.json();
+            if (sd && sd.csrf_token) csrfToken = sd.csrf_token;
+          } catch (_) {}
+        }
         const r = await fetch("/cgi-bin/api.cgi?action=" + encodeURIComponent(action), {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-FSR-Token": "1" },
+          headers: { "Content-Type": "application/json", "X-FSR-Token": csrfToken || "1" },
           body: bodyObj ? JSON.stringify(bodyObj) : "{}"
         });
-        return r.json();
+        const j = await r.json();
+        if (j && j.armed && action !== "confirm_net") {
+          scheduleNetConfirm();
+        }
+        return j;
+      }
+
+      function scheduleNetConfirm() {
+        clearTimeout(netConfirmTimer);
+        netConfirmTimer = setTimeout(async () => {
+          try {
+            const c = await apiPost("confirm_net", {});
+            if (c && c.ok) toast("Связь с панелью подтверждена • автооткат снят");
+          } catch (_) {}
+        }, 1800);
       }
 
       function updateSpark(val) {
@@ -2247,6 +2282,8 @@
 
       function render(data) {
         lastStatus = data;
+        if (data.csrf_token) csrfToken = data.csrf_token;
+        if (data.rollback_armed && !netConfirmTimer) scheduleNetConfirm();
         const sys = data.system || {};
         const cfg = data.config || {};
         const u = data.usque || {};
@@ -2345,9 +2382,9 @@
 
         // Top Trio: Card 3 (SmartDNS & AI Quick Controls)
         const sdModeLabel = cfg.smartdns_mode === "external"
-          ? ("Внешний " + (cfg.external_dns_ip || "DNS"))
+          ? ("Внешний " + (cfg.external_dns_ip || "AdGuard") + " (на узле)")
           : (cfg.smartdns_mode === "local" ? "Локальный SmartDNS" : "Системный DNS");
-        $("sdCardSub").textContent = sdModeLabel + " • " + (cfg.smartdns_ai_provider || "comss");
+        $("sdCardSub").textContent = sdModeLabel + (cfg.smartdns_mode === "external" ? "" : (" • " + (cfg.smartdns_ai_provider || "comss")));
         const setQt = (id, on) => { const el = $(id); if (el) { el.classList.toggle("on", !!on); el.classList.toggle("off", !on); } };
         setQt("qt-ai", cfg.smartdns_ai_enabled);
         setQt("qt-doh", cfg.smartdns_doh_enabled);
@@ -2484,7 +2521,7 @@
         $("procTable").innerHTML = procs.map((p) => {
           const svc = restartMap[p.name];
           const actBtn = svc
-            ? `<button class="btn btn-sm btn-blue" onclick="restartService('${svc}')">Перезапуск</button>`
+            ? `<button class="btn btn-sm btn-blue" data-act="restart_svc" data-v1="${esc(svc)}">Перезапуск</button>`
             : `<span class="muted" style="font-size:11px;">через d2k</span>`;
           return `
           <tr>
@@ -2512,6 +2549,7 @@
         ["external", "local", "system"].forEach((md) => {
           $("sdMode-" + md).classList.toggle("active", selectedSdnsMode === md);
         });
+        if ($("extDnsNotice")) $("extDnsNotice").classList.toggle("hidden", selectedSdnsMode !== "external");
         $("sdLocalBadge").textContent = cfg.smartdns_installed ? "Установлен" : "Не установлен";
 
         // D2K -> WARP Recommendations badge & list (#10)
@@ -2578,7 +2616,8 @@
 
       async function poll() {
         try {
-          const r = await fetch("/cgi-bin/api.cgi?action=status", { cache: "no-store" });
+          const qs = activeTab === "logs" ? "action=status" : "action=status&lite=1";
+          const r = await fetch("/cgi-bin/api.cgi?" + qs, { cache: "no-store" });
           const data = await r.json();
           if (data && data.ok) render(data);
         } catch (e) {
@@ -2586,6 +2625,18 @@
           $("topDot").className = "dot dot-off";
         }
       }
+
+      function schedulePoll() {
+        clearTimeout(pollTimer);
+        const ms = document.hidden ? 12000 : 2500;
+        pollTimer = setTimeout(async () => {
+          await poll();
+          schedulePoll();
+        }, ms);
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) { poll(); schedulePoll(); }
+      });
 
       let lastExpertTab = "d2k";
       window.setMode = function (mode) {
@@ -2600,6 +2651,7 @@
       };
 
       window.openTab = function (id, fromUser) {
+        activeTab = id;
         if (id !== "overview") lastExpertTab = id;
         ["overview", "d2k", "groups", "smartdns", "logs", "expert"].forEach((t) => {
           $("tab-" + t).classList.toggle("hidden", t !== id);
@@ -2613,6 +2665,9 @@
         if (id === "groups") {
           if (!presetsLoaded) window.loadPresets();
           window.loadLanDevices();
+        }
+        if (id === "logs") {
+          poll();
         }
         if (fromUser && window.innerWidth < 1024) {
           const ws = document.querySelector(".workspace");
@@ -2660,6 +2715,7 @@
       window.selectSdnsMode = function (md) {
         selectedSdnsMode = md;
         ["external", "local", "system"].forEach((m) => $("sdMode-" + m).classList.toggle("active", m === md));
+        if ($("extDnsNotice")) $("extDnsNotice").classList.toggle("hidden", md !== "external");
       };
 
       window.saveSmartdnsSettings = async function () {
@@ -2767,7 +2823,7 @@
                 </div>
                 <div class="sc-what">ID: ${esc(b.id)}</div>
               </div>
-              <button class="btn btn-sm btn-red" onclick="restoreBackup('${esc(b.id)}')">Откатить</button>
+              <button class="btn btn-sm btn-red" data-act="restore_backup" data-v1="${esc(b.id)}">Откатить</button>
             </div>`).join("");
         } catch (_) {
           $("rbList").innerHTML = `<div class="sc-row fail"><div class="sc-body"><div class="sc-name">Не удалось загрузить список бэкапов</div></div></div>`;
@@ -2853,7 +2909,7 @@
                 <div class="muted tabular" style="font-size:11px;">${esc(dev.ip)}${dev.mac ? ' · ' + esc(dev.mac) : ''}</div>
               </div>
             </div>
-            <button class="btn btn-sm ${dev.excluded ? 'btn-green' : ''}" style="white-space:nowrap;" onclick="toggleDeviceExclude('${esc(dev.ip)}','${esc(dev.name)}',${dev.excluded ? 'true' : 'false'})">${dev.excluded ? 'Напрямую ✓' : 'В исключ.'}</button>
+            <button class="btn btn-sm ${dev.excluded ? 'btn-green' : ''}" style="white-space:nowrap;" data-act="toggle_dev_excl" data-v1="${esc(dev.ip)}" data-v2="${esc(dev.name)}" data-v3="${dev.excluded ? '1' : '0'}">${dev.excluded ? 'Напрямую ✓' : 'В исключ.'}</button>
           </div>`;
       }
 
@@ -2950,7 +3006,7 @@
               <div><strong>${esc(p.name)}</strong> ${idx === 0 && p.ok ? '<span class="pill-mini ok-txt" style="background:var(--btn-green-bg);margin-left:4px;">Лучший</span>' : ''}</div>
               <div style="display:flex;align-items:center;gap:8px;">
                 <span class="tabular ${p.ok ? 'ok-txt' : 'warn-txt'}" style="font-weight:700;">${p.ok ? (p.ms + ' мс') : ('HTTP ' + p.code)}</span>
-                ${p.ok ? `<button type="button" class="btn btn-sm btn-green" onclick="pickBestAiProvider('${esc(p.id)}')">Выбрать</button>` : ''}
+                ${p.ok ? `<button type="button" class="btn btn-sm btn-green" data-act="pick_ai_prov" data-v1="${esc(p.id)}">Выбрать</button>` : ''}
               </div>
             </div>`).join("");
         } catch (_) {
@@ -2998,8 +3054,8 @@
               <span class="muted" style="margin-left:6px;font-size:11.5px;">${esc(r.reason)}</span>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button class="btn btn-sm btn-green" onclick="sendRecToWarp('${esc(r.target)}')">→ В WARP</button>
-              <button class="btn btn-sm" onclick="ignoreRec('${esc(r.target)}')">✕ Скрыть</button>
+              <button class="btn btn-sm btn-green" data-act="rec_warp" data-v1="${esc(r.target)}">→ В WARP</button>
+              <button class="btn btn-sm" data-act="rec_ignore" data-v1="${esc(r.target)}">✕ Скрыть</button>
             </div>
           </div>`).join("");
       }
@@ -3030,8 +3086,8 @@
               <div class="muted truncate" style="font-size:11px;">${esc(fb.reason)}${fb.boxes ? ' · ' + esc(fb.boxes) : ''}</div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button class="btn btn-sm btn-blue" onclick="openProbeModal('${esc(fb.domain)}');setTimeout(runSiteProbe,120)">Проверить</button>
-              <button class="btn btn-sm btn-green" onclick="returnDomainToD2k('${esc(fb.domain)}')">↩ В D2K</button>
+              <button class="btn btn-sm btn-blue" data-act="probe_domain" data-v1="${esc(fb.domain)}">Проверить</button>
+              <button class="btn btn-sm btn-green" data-act="return_d2k" data-v1="${esc(fb.domain)}">↩ В D2K</button>
             </div>
           </div>`).join("");
       }
@@ -3243,24 +3299,64 @@
           ? list.map((t) => `
             <div class="entry-item">
               <strong class="truncate" style="font-size:13px;">${esc(t)}</strong>
-              <button class="btn btn-sm btn-green" style="white-space:nowrap;" onclick="closeFamModal();openProbeModal('${esc(t)}');setTimeout(runSiteProbe,120)">Проверить</button>
+              <button class="btn btn-sm btn-green" style="white-space:nowrap;" data-act="fam_probe" data-v1="${esc(t)}">Проверить</button>
             </div>`).join("")
           : `<div class="muted" style="font-size:13px;padding:10px;">Список адресов для этого семейства пока пуст.</div>`;
         $("famModal").classList.add("open");
       };
 
       window.closeFsrDiagModal = function () { $("fsrDiagModal").classList.remove("open"); };
-      window.openFsrDiagModal = function () {
+      window.openFsrDiagModal = function () { window.openDiagPreview("fsr"); };
+      window.openDiagPreview = function (scope) {
+        diagScope = scope === "full" ? "full" : "fsr";
+        diagLastContent = "";
+        $("btnDownloadDiag").disabled = true;
+        $("fsrDiagTitle").textContent = diagScope === "full" ? "Полная диагностика (FSR + D2K + DNS)" : "Диагностика FSR";
+        $("fsrDiagSub").textContent = diagScope === "full"
+          ? "Включает FSR, туннель usque, D2K и DNS — проверьте предпросмотр перед скачиванием"
+          : "Только панель FSR и туннель WARP (без логов D2K и SmartDNS)";
+        $("fsrDiagPreview").value = "";
         const sys = (lastStatus && lastStatus.system) || {};
         const title = encodeURIComponent("Проблема с FSR на " + (sys.model || "роутере"));
         const body = encodeURIComponent(
           "### Описание проблемы\n(Напишите в 1–2 предложениях, что именно не работает)\n\n" +
           "### Устройство\n- Роутер: " + (sys.model || "—") + " (" + (sys.arch || "—") + ", профиль " + (sys.profile || "—") + ")\n" +
-          "- Версия FSR: " + ((lastStatus && lastStatus.version) || "0.1.0") + "\n\n" +
-          "### Файл диагностики\n(Перетащите сюда скачанный файл `fsr-only-diag-*.txt`)\n"
+          "- Версия FSR: " + ((lastStatus && lastStatus.version) || "0.2.0") + "\n\n" +
+          "### Файл диагностики\n(Перетащите сюда скачанный файл диагностики)\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
         $("fsrDiagModal").classList.add("open");
+        window.fetchDiagReport();
+      };
+      window.fetchDiagReport = async function () {
+        const btn = $("btnBuildDiag");
+        btn.disabled = true; btn.textContent = "Собираю…";
+        $("fsrDiagPreview").value = "Собираю и очищаю диагностику на роутере...";
+        try {
+          const r = await apiPost("diag_export", { scope: diagScope });
+          if (r && r.ok && typeof r.content === "string") {
+            diagLastFilename = r.filename || "fsr-diag.txt";
+            diagLastContent = r.content;
+            $("fsrDiagPreview").value = r.content;
+            $("btnDownloadDiag").disabled = false;
+          } else {
+            $("fsrDiagPreview").value = "Не удалось собрать диагностику: " + ((r && r.error) || "ошибка");
+          }
+        } catch (_) {
+          $("fsrDiagPreview").value = "Ошибка связи с роутером";
+        } finally {
+          btn.disabled = false; btn.textContent = "Обновить отчёт";
+        }
+      };
+      window.downloadDiagBlob = function () {
+        if (!diagLastContent) return;
+        const blob = new Blob([diagLastContent], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = diagLastFilename;
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 200);
+        toast("Файл диагностики сохранён: " + diagLastFilename);
       };
 
       // Specific Site Diagnostics & Smart Recommendations
@@ -3308,12 +3404,12 @@
           const cdnStr = cdns.join(" ");
           if (r.in_warp) {
             if (cdns.length) {
-              actBtn += `<button class="btn btn-green" onclick="applyProbeWarp('${esc(r.domain)}','${esc(dirDet)}','${esc(d2kDet)}','${esc(cdnStr)}')">+ Добавить CDN (${cdns.length}) в WARP</button>`;
+              actBtn += `<button class="btn btn-green" data-act="probe_warp" data-v1="${esc(r.domain)}" data-v2="${esc(dirDet)}" data-v3="${esc(d2kDet)}" data-v4="${esc(cdnStr)}">+ Добавить CDN (${cdns.length}) в WARP</button>`;
             }
-            actBtn += `<button class="btn btn-red" onclick="returnDomainToD2k('${esc(r.domain)}')">↩ Вернуть ${esc(r.domain)} обратно в D2K</button>`;
+            actBtn += `<button class="btn btn-red" data-act="return_d2k" data-v1="${esc(r.domain)}">↩ Вернуть ${esc(r.domain)} обратно в D2K</button>`;
           } else if (r.action === "warp") {
             const lbl = cdns.length ? (`→ Завернуть ${r.domain} + ${cdns.length} CDN в WARP`) : (`→ Завернуть ${r.domain} в WARP (+ в отчёт D2K)`);
-            actBtn += `<button class="btn btn-green" onclick="applyProbeWarp('${esc(r.domain)}','${esc(dirDet)}','${esc(d2kDet)}','${esc(cdnStr)}')">${esc(lbl)}</button>`;
+            actBtn += `<button class="btn btn-green" data-act="probe_warp" data-v1="${esc(r.domain)}" data-v2="${esc(dirDet)}" data-v3="${esc(d2kDet)}" data-v4="${esc(cdnStr)}">${esc(lbl)}</button>`;
           }
           if (r.action === "dns") {
             actBtn += `<button class="btn btn-blue" onclick="closeProbeModal();openSmartdnsSettings()">Открыть DNS / SmartDNS</button>`;
@@ -3486,13 +3582,13 @@
             <details class="sc-how" style="padding:7px 10px;">
               <summary style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                 <span><strong>${esc(g)}</strong> <span class="muted">(${items.length} IP)</span></span>
-                ${canDelGrp ? `<button type="button" class="entry-del" title="Удалить всю группу ${esc(g)}" onclick="event.preventDefault();deletePresetGroup('${esc(g)}')">✕</button>` : ''}
+                ${canDelGrp ? `<button type="button" class="entry-del" title="Удалить всю группу ${esc(g)}" data-act="del_group" data-v1="${esc(g)}">✕</button>` : ''}
               </summary>
               <div style="display:flex;flex-direction:column;gap:4px;margin-top:6px;">
                 ${items.map((e) => `
                   <div class="entry-item" style="padding:4px 8px;">
                     <span class="tabular"><strong>${esc(e.ip)}</strong>${e.comment ? ' <span class="muted" style="font-size:11px;">' + esc(e.comment) + '</span>' : ''}</span>
-                    <button type="button" class="entry-del" style="width:20px;height:20px;font-size:10px;" onclick="deletePresetEntry('custom','${esc(e.ip)}')">✕</button>
+                    <button type="button" class="entry-del" style="width:20px;height:20px;font-size:10px;" data-act="del_entry" data-v1="custom" data-v2="${esc(e.ip)}">✕</button>
                   </div>`).join("")}
               </div>
             </details>`;
@@ -3541,6 +3637,29 @@
         } catch (_) { toast("Ошибка сохранения"); }
       };
 
+      // Delegated safe click handler for dynamic data-act buttons (eliminates inline JS XSS)
+      document.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-act]");
+        if (!btn) return;
+        const act = btn.getAttribute("data-act");
+        const v1 = btn.getAttribute("data-v1") || "";
+        const v2 = btn.getAttribute("data-v2") || "";
+        const v3 = btn.getAttribute("data-v3") || "";
+        const v4 = btn.getAttribute("data-v4") || "";
+        if (act === "restart_svc") window.restartService(v1);
+        else if (act === "restore_backup") window.restoreBackup(v1);
+        else if (act === "toggle_dev_excl") window.toggleDeviceExclude(v1, v2, v3 === "1");
+        else if (act === "pick_ai_prov") window.pickBestAiProvider(v1);
+        else if (act === "rec_warp") window.sendRecToWarp(v1);
+        else if (act === "rec_ignore") window.ignoreRec(v1);
+        else if (act === "probe_domain") { window.openProbeModal(v1); setTimeout(window.runSiteProbe, 120); }
+        else if (act === "return_d2k") window.returnDomainToD2k(v1);
+        else if (act === "fam_probe") { window.closeFamModal(); window.openProbeModal(v1); setTimeout(window.runSiteProbe, 120); }
+        else if (act === "probe_warp") window.applyProbeWarp(v1, v2, v3, v4);
+        else if (act === "del_group") { e.preventDefault(); window.deletePresetGroup(v1); }
+        else if (act === "del_entry") window.deletePresetEntry(v1, v2);
+      });
+
       // Init saved theme + neutral sidebar chest
       try {
         const isDark = localStorage.getItem("fsr_theme") === "dark";
@@ -3553,8 +3672,7 @@
       if (ASSETS.crate_neutral) $("sidebarNeutralChest").src = ASSETS.crate_neutral;
       if (ASSETS.chip_blank_blue) $("sidebarFamChip").src = ASSETS.chip_blank_blue;
 
-      poll();
-      setInterval(poll, 2500);
+      poll().then(schedulePoll);
     })();
   </script>
 </body>

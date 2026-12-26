@@ -5,8 +5,8 @@ export PATH
 
 . /opt/share/fsr/scripts/lib.sh
 fsr_load_conf
+fsr_ensure_run_dir
 
-# Parse action from QUERY_STRING before emitting headers (diag_export uses text/plain!)
 ACTION="$(printf '%s' "${QUERY_STRING:-}" | awk -F'&' '{
   for (i=1; i<=NF; i++) {
     split($i, kv, "=");
@@ -28,42 +28,33 @@ query_param() {
 header_json() {
   printf 'Content-Type: application/json; charset=utf-8\r\n'
   printf 'Cache-Control: no-store, no-cache, must-revalidate\r\n'
+  printf 'X-Content-Type-Options: nosniff\r\n'
+  printf 'X-Frame-Options: DENY\r\n'
+  printf 'Referrer-Policy: no-referrer\r\n'
   printf '\r\n'
 }
 
 sanitize_text() {
-  # Mask WAN IPv4s (preserve RFC1918 192.168.x.x / 10.x.x.x / 172.16-31.x.x / 127.x / 100.64.x), MACs, and secrets
+  # Mask secrets (keys/tokens/cookies/auth/endpoints), MAC addresses, and IPv6 addresses
   awk '
     {
       line = $0;
       low = tolower(line);
-      if (index(low, "private_key") > 0 || index(low, "access_token") > 0 || index(low, "secret") > 0 || index(low, "password") > 0 || index(low, "client_secret") > 0) {
+      if (index(low, "private_key") > 0 || index(low, "access_token") > 0 || index(low, "secret") > 0 || index(low, "password") > 0 || index(low, "license_key") > 0 || index(low, "authorization:") > 0 || index(low, "cookie:") > 0 || index(low, "bearer ") > 0) {
         print "[REDACTED SECRET LINE]";
         next;
       }
       # Mask MAC addresses xx:xx:xx:xx:xx:xx
       gsub(/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/, "XX:XX:XX:XX:XX:XX", line);
+      # Mask IPv6 addresses (full or compressed with at least 2 colons)
+      gsub(/([0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}/, "<IPv6>", line);
       print line;
     }
   '
 }
 
-emit_diag_export() {
-  _scope="$(query_param scope)"
-  [ -n "$_scope" ] || _scope="full"
-  ts_file="$(date '+%Y%m%d-%H%M' 2>/dev/null || echo 'diag')"
-  _fname="fsr-diag-${ts_file}.txt"
-  [ "$_scope" = "fsr" ] && _fname="fsr-only-diag-${ts_file}.txt"
-  printf 'Content-Type: text/plain; charset=utf-8\r\n'
-  printf 'Content-Disposition: attachment; filename="%s"\r\n' "$_fname"
-  printf 'Cache-Control: no-store\r\n'
-  printf '\r\n'
-
-  wan_ip=""
-  if command -v curl >/dev/null 2>&1; then
-    wan_ip="$(curl -s -m 2 https://api.ipify.org 2>/dev/null | tr -cd '0-9.' || echo '')"
-  fi
-
+build_diag_text() {
+  _scope="${1:-fsr}"
   {
     if [ "$_scope" = "fsr" ]; then
       echo "=== FSR Autopilot Diagnostic (FSR & WARP only, sanitized for GitHub) ==="
@@ -71,7 +62,7 @@ emit_diag_export() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.1.0 | Scope: $_scope"
+    echo "FSR Version: 0.2.0 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -80,7 +71,7 @@ emit_diag_export() {
     echo "--- /opt/etc/fsr/fsr.conf ---"
     [ -r "$FSR_CONF" ] && cat "$FSR_CONF"
     echo ""
-    echo "--- FSR Processes ---"
+    echo "--- Processes ---"
     _plist="usque lighttpd"
     [ "$_scope" != "fsr" ] && _plist="usque d2kd d2kc d2ktg lighttpd smartdns"
     for p in $_plist; do
@@ -122,23 +113,20 @@ emit_diag_export() {
       [ -r /opt/d2k/log/d2kd.log ] && tail -n 30 /opt/d2k/log/d2kd.log
       [ -r /opt/d2k/log/service.log ] && tail -n 15 /opt/d2k/log/service.log
     fi
-  } 2>&1 | sanitize_text | if [ -n "$wan_ip" ]; then sed "s/$wan_ip/<WAN_IP>/g"; else cat; fi
-  exit 0
+  } 2>&1 | sanitize_text
 }
-
-if [ "$ACTION" = "diag_export" ]; then
-  emit_diag_export
-fi
 
 header_json
 
 read_post_body() {
   len="${CONTENT_LENGTH:-0}"
   case "$len" in ''|*[!0-9]*) len=0 ;; esac
-  if [ "$len" -gt 0 ] && [ "$len" -le 16384 ]; then
-    dd bs=1 count="$len" 2>/dev/null
-  else
-    cat 2>/dev/null || true
+  if [ "$len" -gt 16384 ]; then
+    printf '{"ok":false,"error":"Payload too large (max 16KB)"}\n'
+    exit 0
+  fi
+  if [ "$len" -gt 0 ]; then
+    head -c "$len" 2>/dev/null || dd bs="$len" count=1 2>/dev/null
   fi
 }
 
@@ -147,10 +135,25 @@ require_post_csrf() {
     printf '{"ok":false,"error":"POST required"}\n'
     exit 0
   fi
-  if [ "${HTTP_X_FSR_TOKEN:-}" != "1" ]; then
-    printf '{"ok":false,"error":"Missing X-FSR-Token header"}\n'
+  # Validate Origin header against Host if present (blocks cross-site requests from external web pages)
+  if [ -n "${HTTP_ORIGIN:-}" ] && [ -n "${HTTP_HOST:-}" ]; then
+    _orig_host="$(printf '%s' "$HTTP_ORIGIN" | sed 's|^https\?://||;s|/.*$||')"
+    if [ "$_orig_host" != "$HTTP_HOST" ]; then
+      printf '{"ok":false,"error":"Cross-origin request blocked"}\n'
+      exit 0
+    fi
+  fi
+  _expected="$(fsr_ensure_csrf_token)"
+  if [ -z "${HTTP_X_FSR_TOKEN:-}" ] || [ "$HTTP_X_FSR_TOKEN" != "$_expected" ]; then
+    printf '{"ok":false,"error":"Invalid or expired CSRF token — reload page"}\n'
     exit 0
   fi
+}
+
+arm_rollback() {
+  _cp_id="$1"
+  [ -n "$_cp_id" ] && [ -x /opt/share/fsr/scripts/rollback-arm.sh ] && \
+    /opt/share/fsr/scripts/rollback-arm.sh arm "$_cp_id" 60 >/dev/null 2>&1
 }
 
 proc_info_json() {
@@ -201,7 +204,7 @@ emit_status() {
   TABLE="${ROUTE_TABLE:-199}"
   NOW_UP="$(awk '{print $1}' /proc/uptime 2>/dev/null || echo 0)"
   NOW_TS="$(date +%s 2>/dev/null || echo 0)"
-  PREV_FILE="/tmp/fsr-prev.stat"
+  PREV_FILE="$FSR_RUN/prev.stat"
 
   RX_NOW=0; TX_NOW=0
   USQUE_UP=false
@@ -244,7 +247,7 @@ emit_status() {
   fi
 
   CPU_JSON='{"total":0,"cores":[]}'
-  CPU_PREV="/tmp/fsr-cpu.prev"
+  CPU_PREV="$FSR_RUN/cpu.prev"
   if [ -r "$CPU_PREV" ]; then
     CPU_JSON="$(awk '
       NR == FNR { pt[$1] = $2; pi[$1] = $3; next }
@@ -264,7 +267,7 @@ $CPU_CUR
 EOF
 )"
   fi
-  printf '%s\n' "$CPU_CUR" > "$CPU_PREV"
+  printf '%s\n' "$CPU_CUR" > "$CPU_PREV.tmp.$$" && mv "$CPU_PREV.tmp.$$" "$CPU_PREV"
 
   MEM_JSON="$(awk '
     /^MemTotal:/ { t=$2 }
@@ -412,13 +415,25 @@ EOF
   CNT_CUSTOM="$(fsr_clean_list "$FSR_PRESETS/custom.list" | wc -l | tr -d ' ')"
   CNT_EXCL="$(fsr_clean_list "$FSR_PRESETS/exclude_clients.list" | wc -l | tr -d ' ')"
 
-  # Per-source logs (JSON arrays)
-  LOG_LIMIT=35
-  [ "$FSR_LOG_VERBOSE" = "1" ] && LOG_LIMIT=80
-  LOGS_FSR="$( ([ -r /tmp/fsr.log ] && tail -n "$LOG_LIMIT" /tmp/fsr.log) 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
-  LOGS_USQUE="$( ([ -r /tmp/usque.log ] && tail -n 25 /tmp/usque.log | awk '{print "[usque] " $0}') 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
-  LOGS_D2K="$( { [ -r /opt/d2k/log/d2kd.log ] && tail -n 20 /opt/d2k/log/d2kd.log | awk '{print "[d2kd] " $0}'; [ -r /opt/d2k/log/service.log ] && tail -n 10 /opt/d2k/log/service.log | awk '{print "[d2k] " $0}'; } 2>/dev/null | tail -n 25 | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
-  LOGS_JSON="$(jq -cn --argjson a "$LOGS_FSR" --argjson b "$LOGS_USQUE" --argjson c "$LOGS_D2K" '$a + $b + $c' 2>/dev/null || echo '[]')"
+  # Per-source logs (skipped when ?lite=1 to save CPU/IO on 128/256 MB routers!)
+  LITE_MODE="$(query_param lite)"
+  if [ "$LITE_MODE" = "1" ]; then
+    LOGS_FSR='[]'
+    LOGS_USQUE='[]'
+    LOGS_D2K='[]'
+    LOGS_JSON='[]'
+  else
+    LOG_LIMIT=35
+    [ "$FSR_LOG_VERBOSE" = "1" ] && LOG_LIMIT=80
+    LOGS_FSR="$( ([ -r /tmp/fsr.log ] && tail -n "$LOG_LIMIT" /tmp/fsr.log) 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    LOGS_USQUE="$( ([ -r /tmp/usque.log ] && tail -n 25 /tmp/usque.log | awk '{print "[usque] " $0}') 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    LOGS_D2K="$( { [ -r /opt/d2k/log/d2kd.log ] && tail -n 20 /opt/d2k/log/d2kd.log | awk '{print "[d2kd] " $0}'; [ -r /opt/d2k/log/service.log ] && tail -n 10 /opt/d2k/log/service.log | awk '{print "[d2k] " $0}'; } 2>/dev/null | tail -n 25 | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    LOGS_JSON="$(jq -cn --argjson a "$LOGS_FSR" --argjson b "$LOGS_USQUE" --argjson c "$LOGS_D2K" '$a + $b + $c' 2>/dev/null || echo '[]')"
+  fi
+
+  CSRF_JSON="$(fsr_ensure_csrf_token | jq -Rs .)"
+  ARMED_ROLLBACK=false
+  [ -f "$FSR_RUN/arm.state" ] && ARMED_ROLLBACK=true
 
   # Cached last selfcheck summary
   LAST_SC="null"
@@ -475,7 +490,9 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "csrf_token": $CSRF_JSON,
+  "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
   "system": {
     "model": $MODEL_JSON,
@@ -557,6 +574,22 @@ case "$ACTION" in
   status)
     emit_status
     ;;
+  confirm_net)
+    require_post_csrf
+    /opt/share/fsr/scripts/rollback-arm.sh confirm >/dev/null 2>&1 || true
+    printf '{"ok":true,"confirmed":true}\n'
+    ;;
+  diag_export)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    _sc="$(printf '%s' "$BODY" | jq -r '.scope // "fsr"' 2>/dev/null)"
+    case "$_sc" in fsr|full) ;; *) _sc="fsr" ;; esac
+    _tsf="$(date '+%Y%m%d-%H%M' 2>/dev/null || echo 'diag')"
+    _fn="fsr-diag-${_tsf}.txt"
+    [ "$_sc" = "fsr" ] && _fn="fsr-only-diag-${_tsf}.txt"
+    _txt="$(build_diag_text "$_sc")"
+    jq -cn --arg fn "$_fn" --arg txt "$_txt" '{ok:true, filename:$fn, content:$txt}'
+    ;;
   toggle)
     require_post_csrf
     BODY="$(read_post_body)"
@@ -608,8 +641,7 @@ case "$ACTION" in
     printf '{"ok":true,"path":%s}\n' "$(printf '%s' "$bdir" | jq -Rs .)"
     ;;
   backups)
-    # List available rollback snapshots (newest first)
-    _tmp_b="/tmp/fsr-bkp-list.$$.tsv"
+    _tmp_b="$FSR_RUN/bkp-list.$$.tsv"
     : > "$_tmp_b"
     for _d in $(ls -1dt "$FSR_BACKUP"/* 2>/dev/null); do
       [ -d "$_d" ] || continue
@@ -662,12 +694,13 @@ case "$ACTION" in
     BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
     case "$BK" in
       usque|d2ktg)
-        fsr_auto_checkpoint "Перед сменой маршрута Telegram ($BK)"
+        _cp="$(fsr_auto_checkpoint "Перед сменой маршрута Telegram ($BK)")"
+        arm_rollback "$_cp"
         fsr_set_conf TG_BACKEND "$BK"
         fsr_load_conf
         /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
         fsr_log "Telegram backend -> $BK"
-        printf '{"ok":true,"backend":"%s"}\n' "$BK"
+        printf '{"ok":true,"backend":"%s","armed":true}\n' "$BK"
         ;;
       *)
         printf '{"ok":false,"error":"Допустимо: usque или d2ktg"}\n'
@@ -676,18 +709,20 @@ case "$ACTION" in
     ;;
   bulk_add)
     require_post_csrf
+    set -f
     BODY="$(read_post_body)"
     LIST="$(printf '%s' "$BODY" | jq -r '.list // "custom"' 2>/dev/null)"
     GRP="$(printf '%s' "$BODY" | jq -r '.group // ""' 2>/dev/null | tr -d '\r\n#')"
     TEXT="$(printf '%s' "$BODY" | jq -r '.text // ""' 2>/dev/null)"
     case "$LIST" in
       custom|exclude_clients) ;;
-      *) printf '{"ok":false,"error":"Недопустимый список"}\n'; exit 0 ;;
+      *) set +f; printf '{"ok":false,"error":"Недопустимый список"}\n'; exit 0 ;;
     esac
     TARGET_FILE="$FSR_PRESETS/$LIST.list"
     mkdir -p "$FSR_PRESETS"
     touch "$TARGET_FILE"
-    fsr_auto_checkpoint "Перед добавлением в $LIST.list"
+    _cp="$(fsr_auto_checkpoint "Перед добавлением в $LIST.list")"
+    arm_rollback "$_cp"
     DNS_SRV="127.0.0.1"
     [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
     ADDED_CNT=0
@@ -741,11 +776,12 @@ case "$ACTION" in
       fi
     done
     IFS="$OLD_IFS"
+    set +f
     if [ "$ADDED_CNT" -gt 0 ]; then
       /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
       fsr_log "bulk_add ($LIST, group=${GRP:-none}): +$ADDED_CNT, skip=$SKIP_CNT, err=$ERR_CNT"
     fi
-    printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT"
+    printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d,"armed":true}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT"
     ;;
   preset_delete_group)
     require_post_csrf
@@ -787,7 +823,7 @@ case "$ACTION" in
     ;;
   test_ai_providers)
     require_post_csrf
-    _tmp_p="/tmp/fsr-doh-test.$$.tsv"
+    _tmp_p="$FSR_RUN/doh-test.$$.tsv"
     : > "$_tmp_p"
     for row in \
       "comss|Comss.one|https://dns.comss.one/dns-query" \
@@ -850,12 +886,13 @@ case "$ACTION" in
     TR="$(printf '%s' "$BODY" | jq -r '.transport // ""' 2>/dev/null)"
     case "$TR" in
       auto|h3|h2)
-        fsr_auto_checkpoint "Перед сменой транспорта WARP ($TR)"
+        _cp="$(fsr_auto_checkpoint "Перед сменой транспорта WARP ($TR)")"
+        arm_rollback "$_cp"
         fsr_set_conf USQUE_TRANSPORT "$TR"
-        if [ "$TR" = "h2" ]; then echo "h2" > /tmp/fsr-usque-mode
-        else echo "h3" > /tmp/fsr-usque-mode; fi
+        if [ "$TR" = "h2" ]; then echo "h2" > "$FSR_RUN/usque-mode"
+        else echo "h3" > "$FSR_RUN/usque-mode"; fi
         fsr_log "USQUE_TRANSPORT -> $TR"
-        printf '{"ok":true,"transport":"%s"}\n' "$TR"
+        printf '{"ok":true,"transport":"%s","armed":true}\n' "$TR"
         ;;
       *)
         printf '{"ok":false,"error":"Допустимо: auto, h3 или h2"}\n'
@@ -899,7 +936,7 @@ case "$ACTION" in
     IFACE="${USQUE_IFACE:-usque0}"
     FIRST_IP="$(printf '%s' "$DNS_IPS" | awk '{print $1}')"
     IN_WARP=0
-    if [ -r "$FSR_PRESETS/custom.list" ] && grep -qi "$DOM" "$FSR_PRESETS/custom.list" 2>/dev/null; then
+    if [ -r "$FSR_PRESETS/custom.list" ] && grep -Fiq "$DOM" "$FSR_PRESETS/custom.list" 2>/dev/null; then
       IN_WARP=1
     fi
     ROUTED_VIA_WARP=0
@@ -935,7 +972,7 @@ case "$ACTION" in
     WARP_CODE="000"
     CDN_DOMS=""
     if ip link show "$IFACE" >/dev/null 2>&1; then
-      _html_tmp="/tmp/fsr-probe.$$.html"
+      _html_tmp="$FSR_RUN/probe.$$.html"
       W_OUT="$(curl --interface "$IFACE" -sL -o "$_html_tmp" -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
       WARP_CODE="$(printf '%s' "$W_OUT" | awk '{print $1}')"
       WARP_MS="$(printf '%s' "$W_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
@@ -1076,10 +1113,10 @@ case "$ACTION" in
     DOM="$(printf '%s' "$BODY" | jq -r '.domain // ""' 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9.-')"
     [ -n "$DOM" ] || { printf '{"ok":false,"error":"Пустой домен"}\n'; exit 0; }
     fsr_auto_checkpoint "Перед возвратом $DOM из WARP в D2K"
-    # Remove matching lines from custom.list (by group or domain comment)
+    # Remove matching lines from custom.list using literal substring match (not regex!)
     if [ -f "$FSR_PRESETS/custom.list" ]; then
       TMP="$FSR_PRESETS/custom.list.tmp.$$"
-      awk -v d="$DOM" 'tolower($0) !~ d { print }' "$FSR_PRESETS/custom.list" > "$TMP" && mv "$TMP" "$FSR_PRESETS/custom.list"
+      awk -v d="$DOM" 'index(tolower($0), d) == 0 { print }' "$FSR_PRESETS/custom.list" > "$TMP" && mv "$TMP" "$FSR_PRESETS/custom.list"
     fi
     # Remove from d2k_fallback.tsv
     FB_FILE="$FSR_ETC/d2k_fallback.tsv"
@@ -1121,8 +1158,8 @@ case "$ACTION" in
     if [ -x /opt/d2k/d2k-update.sh ]; then
       /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || true
       fsr_log "d2k update-check executed"
-      if [ -r /opt/d2k/state/update.json ]; then
-        printf '{"ok":true,"update":%s}\n' "$(cat /opt/d2k/state/update.json)"
+      if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
+        printf '{"ok":true,"update":%s}\n' "$(jq -c . /opt/d2k/state/update.json)"
       else
         printf '{"ok":true,"update":null,"version":%s}\n' "$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' | jq -Rs .)"
       fi
@@ -1188,12 +1225,18 @@ case "$ACTION" in
     PROF="$(printf '%s' "$BODY" | jq -r '.profile // ""' 2>/dev/null)"
     case "$PROF" in
       lite|standard|full)
-        fsr_auto_checkpoint "Перед сменой профиля ($PROF)"
+        _cp="$(fsr_auto_checkpoint "Перед сменой профиля ($PROF)")"
+        arm_rollback "$_cp"
         GML="$(fsr_profile_gomemlimit "$PROF")"
         fsr_set_conf PROFILE "$PROF"
         fsr_set_conf GOMEMLIMIT_MB "$GML"
+        # Apply GOMEMLIMIT to S97usque if it declares GOMEMLIMIT=
+        if [ -f /opt/etc/init.d/S97usque ] && grep -q '^export GOMEMLIMIT=' /opt/etc/init.d/S97usque 2>/dev/null; then
+          sed "s|^export GOMEMLIMIT=.*|export GOMEMLIMIT=${GML}MiB|" /opt/etc/init.d/S97usque > "$FSR_RUN/S97usque.tmp.$$" && \
+            chmod +x "$FSR_RUN/S97usque.tmp.$$" && mv "$FSR_RUN/S97usque.tmp.$$" /opt/etc/init.d/S97usque
+        fi
         fsr_log "profile switched to $PROF (GOMEMLIMIT=${GML}MiB)"
-        printf '{"ok":true,"profile":"%s","gomemlimit_mb":%s}\n' "$PROF" "$GML"
+        printf '{"ok":true,"profile":"%s","gomemlimit_mb":%s,"armed":true}\n' "$PROF" "$GML"
         ;;
       *)
         printf '{"ok":false,"error":"Invalid profile"}\n'
@@ -1378,7 +1421,8 @@ case "$ACTION" in
     if [ -n "$SMODE" ]; then
       case "$SMODE" in
         external|local|system)
-          fsr_auto_checkpoint "Перед изменением настроек DNS"
+          _cp="$(fsr_auto_checkpoint "Перед изменением настроек DNS")"
+          arm_rollback "$_cp"
           fsr_set_conf SMARTDNS_MODE "$SMODE"
           if [ "$SMODE" = "local" ]; then
             fsr_set_conf MOD_SMARTDNS "1"
@@ -1404,7 +1448,7 @@ case "$ACTION" in
       comss|dns-ai|geohide-eu|astracat|magicdns|dagami) fsr_set_conf SMARTDNS_AI_PROVIDER "$AI_PROV" ;;
     esac
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
-    printf '{"ok":true}\n'
+    printf '{"ok":true,"armed":true}\n'
     ;;
   smartdns_update_check)
     require_post_csrf
