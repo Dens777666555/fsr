@@ -26,7 +26,8 @@ case "${1:-status}" in
       [ -n "$prev_bid" ] && orig_bid="$prev_bid"
     fi
     token="${bid}-$(date +%s 2>/dev/null || echo 1)-$$"
-    printf '%s %s\n' "$token" "$orig_bid" > "$ARM_FILE"
+    printf '%s %s\n' "$token" "$orig_bid" > "$ARM_FILE" 2>/dev/null || exit 1
+    [ -s "$ARM_FILE" ] || exit 1
     chmod 600 "$ARM_FILE" 2>/dev/null || true
     (
       sleep "$sec"

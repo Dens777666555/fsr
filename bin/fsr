@@ -8,7 +8,7 @@ fsr_load_conf
 
 case "${1:-status}" in
   status)
-    echo "FSR v0.2.5 — $(fsr_detect_model) ($(fsr_detect_arch), $(fsr_detect_ram_mb) MB RAM, profile=$PROFILE)"
+    echo "FSR v0.2.6 — $(fsr_detect_model) ($(fsr_detect_arch), $(fsr_detect_ram_mb) MB RAM, profile=$PROFILE)"
     echo "Web UI    : http://$(fsr_detect_lan_ip "$LAN_IFACE"):$FSR_PORT"
     echo -n "Panel     : "; /opt/etc/init.d/S96fsr status
     if [ -x /opt/etc/init.d/S97usque ]; then
