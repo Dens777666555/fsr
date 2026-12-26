@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self';" />
   <meta name="theme-color" content="#0a84ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -1674,7 +1676,7 @@
             </button>
             <button type="button" id="sdMode-local" class="prof-card" onclick="selectSdnsMode('local')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong>Локальный SmartDNS</strong><span id="sdLocalBadge" class="pill-mini muted" style="background:var(--sub-bg);">Entware</span></div>
-              <div class="muted" style="margin-top:5px;">Локальный кэширующий резолвер на роутере (порт 5353) с DoH-апстримами для ИИ и медиа.</div>
+              <div class="muted" style="margin-top:5px;">Локальный резолвер Entware на 127.0.0.1:5354 (~7.5 МБ RAM) с DoH-апстримами для ИИ и медиа.</div>
             </button>
             <button type="button" id="sdMode-system" class="prof-card" onclick="selectSdnsMode('system')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong>Системный (NDM)</strong><span class="pill-mini muted" style="background:var(--sub-bg);">Базовый</span></div>
@@ -1791,6 +1793,34 @@
               <thead><tr><th>Процесс</th><th>Статус</th><th>PID</th><th>RAM (VmRSS)</th><th>Управление</th></tr></thead>
               <tbody id="procTable"></tbody>
             </table>
+          </div>
+        </div>
+
+        <div class="glass panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+              <h2>Порты сервисов (автоподбор свободного)</h2>
+              <div class="muted" style="font-size:12px;margin-top:2px;">Если порт занят другим сервисом на роутере, подберите свободный в 1 клик.</div>
+            </div>
+            <button class="btn btn-blue" onclick="scanFreePorts()">Подобрать свободные</button>
+          </div>
+          <div class="grid-2" style="font-size:12.5px;">
+            <div class="sub-pill" style="border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;">
+              <strong>Веб-панель FSR (lighttpd)</strong>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input id="inpPortFsr" class="inp tabular" type="number" min="1024" max="65535" placeholder="8095" style="max-width:110px;" />
+                <button class="btn btn-green" onclick="applyServicePort('fsr')">Применить</button>
+              </div>
+              <div id="portHintFsr" class="muted" style="font-size:11.5px;">После смены браузер перейдёт на новый порт.</div>
+            </div>
+            <div class="sub-pill" style="border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;">
+              <strong>Локальный SmartDNS (Entware)</strong>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input id="inpPortSdns" class="inp tabular" type="number" min="1024" max="65535" placeholder="5354" style="max-width:110px;" />
+                <button class="btn btn-green" onclick="applyServicePort('smartdns')">Применить</button>
+              </div>
+              <div id="portHintSdns" class="muted" style="font-size:11.5px;">Порт 5353 зарезервирован mDNS (avahi-daemon).</div>
+            </div>
           </div>
         </div>
 
@@ -2238,20 +2268,27 @@
           body: bodyObj ? JSON.stringify(bodyObj) : "{}"
         });
         const j = await r.json();
-        if (j && j.armed && action !== "confirm_net") {
-          scheduleNetConfirm();
+        if (j && j.armed && j.arm_token && action !== "confirm_net") {
+          scheduleNetConfirm(j.arm_token);
         }
         return j;
       }
 
-      function scheduleNetConfirm() {
+      function scheduleNetConfirm(armToken) {
         clearTimeout(netConfirmTimer);
+        // Two-step reachability check from the initiating tab only
         netConfirmTimer = setTimeout(async () => {
           try {
-            const c = await apiPost("confirm_net", {});
-            if (c && c.ok) toast("Связь с панелью подтверждена • автооткат снят");
+            const probe1 = await fetch("/cgi-bin/api.cgi?action=status&lite=1", { cache: "no-store" });
+            if (!probe1.ok) return;
+            netConfirmTimer = setTimeout(async () => {
+              try {
+                const c = await apiPost("confirm_net", { token: armToken });
+                if (c && c.ok) toast("Связь с панелью подтверждена • автооткат снят");
+              } catch (_) {}
+            }, 2000);
           } catch (_) {}
-        }, 1800);
+        }, 2000);
       }
 
       function updateSpark(val) {
@@ -2283,7 +2320,6 @@
       function render(data) {
         lastStatus = data;
         if (data.csrf_token) csrfToken = data.csrf_token;
-        if (data.rollback_armed && !netConfirmTimer) scheduleNetConfirm();
         const sys = data.system || {};
         const cfg = data.config || {};
         const u = data.usque || {};
@@ -2668,6 +2704,9 @@
         }
         if (id === "logs") {
           poll();
+        }
+        if (id === "expert") {
+          window.scanFreePorts(true);
         }
         if (fromUser && window.innerWidth < 1024) {
           const ws = document.querySelector(".workspace");
@@ -3168,6 +3207,38 @@
           toast(r.ok ? ("Служба " + svc + " перезапускается...") : ("Ошибка: " + r.error));
           setTimeout(poll, 2200);
         } catch (_) { toast("Ошибка перезапуска"); }
+      };
+
+      window.scanFreePorts = async function (silent) {
+        try {
+          const r = await fetch("/cgi-bin/api.cgi?action=ports_scan", { cache: "no-store" });
+          const d = await r.json();
+          if (!d || !d.ok) return;
+          if ($("inpPortFsr")) $("inpPortFsr").value = silent ? d.fsr_port : d.suggest_fsr;
+          if ($("inpPortSdns")) $("inpPortSdns").value = silent ? d.smartdns_port : d.suggest_smartdns;
+          if ($("portHintFsr")) $("portHintFsr").textContent = "Текущий: " + d.fsr_port + " • свободный: " + d.suggest_fsr;
+          if ($("portHintSdns")) $("portHintSdns").textContent = "Текущий: " + d.smartdns_port + " • свободный: " + d.suggest_smartdns;
+          if (!silent) toast("Подобраны свободные порты: FSR " + d.suggest_fsr + ", SmartDNS " + d.suggest_smartdns);
+        } catch (_) { if (!silent) toast("Не удалось опросить порты роутера"); }
+      };
+
+      window.applyServicePort = async function (svc) {
+        const inp = $(svc === "fsr" ? "inpPortFsr" : "inpPortSdns");
+        const port = Number(inp ? inp.value : 0);
+        if (!port || port < 1024 || port > 65535) { toast("Укажите порт 1024–65535"); return; }
+        if (svc === "fsr" && !confirm("Перенести веб-панель FSR на порт " + port + "? Страница автоматически откроется на новом порту.")) return;
+        try {
+          const r = await apiPost("set_port", { service: svc, port });
+          if (r && r.ok) {
+            if (svc === "fsr" && r.redirect_url) {
+              toast("Порт FSR изменён на " + port + " • перехожу...");
+              setTimeout(() => { window.location.href = r.redirect_url; }, 2400);
+            } else {
+              toast("Порт " + svc + " обновлён: " + port);
+              window.scanFreePorts(true);
+            }
+          } else toast("Ошибка: " + ((r && r.error) || "не удалось сменить порт"));
+        } catch (_) { toast("Ошибка смены порта"); }
       };
 
       window.switchProfile = async function (prof) {

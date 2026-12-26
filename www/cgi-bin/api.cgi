@@ -35,8 +35,12 @@ header_json() {
 }
 
 sanitize_text() {
-  # Mask secrets (keys/tokens/cookies/auth/endpoints), MAC addresses, and IPv6 addresses
-  awk '
+  # Mask secrets, MAC addresses, real IPv6 (NEVER HH:MM:SS timestamps!), and local WAN IPv4
+  _wan_ip="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}')"
+  case "$_wan_ip" in
+    10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[0-1].*|127.*|100.6[4-9].*|'') _wan_ip="" ;;
+  esac
+  awk -v wan="$_wan_ip" '
     {
       line = $0;
       low = tolower(line);
@@ -44,10 +48,16 @@ sanitize_text() {
         print "[REDACTED SECRET LINE]";
         next;
       }
+      if (wan != "") {
+        while ((pos = index(line, wan)) > 0) {
+          line = substr(line, 1, pos - 1) "<WAN_IP>" substr(line, pos + length(wan));
+        }
+      }
       # Mask MAC addresses xx:xx:xx:xx:xx:xx
       gsub(/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/, "XX:XX:XX:XX:XX:XX", line);
-      # Mask IPv6 addresses (full or compressed with at least 2 colons)
-      gsub(/([0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}/, "<IPv6>", line);
+      # Mask real IPv6 addresses (compressed with :: or 4+ hex groups — never HH:MM:SS!)
+      gsub(/([0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}/, "<IPv6>", line);
+      gsub(/[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{0,4}:?){1,6}/, "<IPv6>", line);
       print line;
     }
   '
@@ -62,7 +72,7 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.2.0 | Scope: $_scope"
+    echo "FSR Version: 0.2.1 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -152,8 +162,9 @@ require_post_csrf() {
 
 arm_rollback() {
   _cp_id="$1"
-  [ -n "$_cp_id" ] && [ -x /opt/share/fsr/scripts/rollback-arm.sh ] && \
-    /opt/share/fsr/scripts/rollback-arm.sh arm "$_cp_id" 60 >/dev/null 2>&1
+  if [ -n "$_cp_id" ] && [ -x /opt/share/fsr/scripts/rollback-arm.sh ]; then
+    /opt/share/fsr/scripts/rollback-arm.sh arm "$_cp_id" 60 2>/dev/null || echo ""
+  fi
 }
 
 proc_info_json() {
@@ -490,7 +501,7 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -576,8 +587,13 @@ case "$ACTION" in
     ;;
   confirm_net)
     require_post_csrf
-    /opt/share/fsr/scripts/rollback-arm.sh confirm >/dev/null 2>&1 || true
-    printf '{"ok":true,"confirmed":true}\n'
+    BODY="$(read_post_body)"
+    _atok="$(printf '%s' "$BODY" | jq -r '.token // ""' 2>/dev/null | tr -cd 'A-Za-z0-9_-')"
+    if [ -n "$_atok" ] && /opt/share/fsr/scripts/rollback-arm.sh confirm "$_atok" >/dev/null 2>&1; then
+      printf '{"ok":true,"confirmed":true}\n'
+    else
+      printf '{"ok":false,"confirmed":false,"error":"Token mismatch or expired"}\n'
+    fi
     ;;
   diag_export)
     require_post_csrf
@@ -598,16 +614,24 @@ case "$ACTION" in
     case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
     case "$MOD" in
       telegram)
+        _cp="$(fsr_auto_checkpoint "Перед переключением Telegram ($EN)")"
+        _atok="$(arm_rollback "$_cp")"
         fsr_set_conf MOD_TELEGRAM "$EN"
         fsr_load_conf
         /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
         fsr_log "toggle telegram -> $EN (backend=$TG_BACKEND)"
+        printf '{"ok":true,"module":"%s","enable":%s,"armed":true,"arm_token":"%s"}\n' "$MOD" "$EN" "$_atok"
+        exit 0
         ;;
       youtube_iptv)
+        _cp="$(fsr_auto_checkpoint "Перед переключением WARP туннеля ($EN)")"
+        _atok="$(arm_rollback "$_cp")"
         fsr_set_conf MOD_YOUTUBE_IPTV "$EN"
         fsr_load_conf
         /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
         fsr_log "toggle youtube_iptv -> $EN"
+        printf '{"ok":true,"module":"%s","enable":%s,"armed":true,"arm_token":"%s"}\n' "$MOD" "$EN" "$_atok"
+        exit 0
         ;;
       d2k)
         fsr_set_conf MOD_D2K "$EN"
@@ -622,6 +646,8 @@ case "$ACTION" in
         ;;
       smartdns)
         fsr_set_conf MOD_SMARTDNS "$EN"
+        fsr_load_conf
+        [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
         fsr_log "toggle smartdns -> $EN (mode=$SMARTDNS_MODE)"
         ;;
       *)
@@ -695,12 +721,12 @@ case "$ACTION" in
     case "$BK" in
       usque|d2ktg)
         _cp="$(fsr_auto_checkpoint "Перед сменой маршрута Telegram ($BK)")"
-        arm_rollback "$_cp"
+        _atok="$(arm_rollback "$_cp")"
         fsr_set_conf TG_BACKEND "$BK"
         fsr_load_conf
         /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
         fsr_log "Telegram backend -> $BK"
-        printf '{"ok":true,"backend":"%s","armed":true}\n' "$BK"
+        printf '{"ok":true,"backend":"%s","armed":true,"arm_token":"%s"}\n' "$BK" "$_atok"
         ;;
       *)
         printf '{"ok":false,"error":"Допустимо: usque или d2ktg"}\n'
@@ -722,7 +748,7 @@ case "$ACTION" in
     mkdir -p "$FSR_PRESETS"
     touch "$TARGET_FILE"
     _cp="$(fsr_auto_checkpoint "Перед добавлением в $LIST.list")"
-    arm_rollback "$_cp"
+    _atok="$(arm_rollback "$_cp")"
     DNS_SRV="127.0.0.1"
     [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
     ADDED_CNT=0
@@ -781,7 +807,7 @@ case "$ACTION" in
       /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
       fsr_log "bulk_add ($LIST, group=${GRP:-none}): +$ADDED_CNT, skip=$SKIP_CNT, err=$ERR_CNT"
     fi
-    printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d,"armed":true}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT"
+    printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d,"armed":true,"arm_token":"%s"}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT" "$_atok"
     ;;
   preset_delete_group)
     require_post_csrf
@@ -794,7 +820,8 @@ case "$ACTION" in
     esac
     TARGET_FILE="$FSR_PRESETS/$LIST.list"
     [ -f "$TARGET_FILE" ] && [ -n "$GRP" ] || { printf '{"ok":false,"error":"Группа не найдена"}\n'; exit 0; }
-    fsr_auto_checkpoint "Перед удалением группы $GRP"
+    _cp="$(fsr_auto_checkpoint "Перед удалением группы $GRP")"
+    _atok="$(arm_rollback "$_cp")"
     TMP="$TARGET_FILE.tmp.$$"
     awk -v g="$GRP" '
       {
@@ -810,7 +837,7 @@ case "$ACTION" in
     ' "$TARGET_FILE" > "$TMP" && mv "$TMP" "$TARGET_FILE"
     /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
     fsr_log "deleted group from $LIST.list: $GRP"
-    printf '{"ok":true,"group":%s}\n' "$(printf '%s' "$GRP" | jq -Rs .)"
+    printf '{"ok":true,"group":%s,"armed":true,"arm_token":"%s"}\n' "$(printf '%s' "$GRP" | jq -Rs .)" "$_atok"
     ;;
   detect_dns)
     require_post_csrf
@@ -887,12 +914,26 @@ case "$ACTION" in
     case "$TR" in
       auto|h3|h2)
         _cp="$(fsr_auto_checkpoint "Перед сменой транспорта WARP ($TR)")"
-        arm_rollback "$_cp"
+        _atok="$(arm_rollback "$_cp")"
         fsr_set_conf USQUE_TRANSPORT "$TR"
         if [ "$TR" = "h2" ]; then echo "h2" > "$FSR_RUN/usque-mode"
         else echo "h3" > "$FSR_RUN/usque-mode"; fi
-        fsr_log "USQUE_TRANSPORT -> $TR"
-        printf '{"ok":true,"transport":"%s","armed":true}\n' "$TR"
+        if [ -f /opt/etc/init.d/S97usque ]; then
+          if [ "$TR" = "h2" ]; then
+            if ! grep -q 'nativetun.* -2' /opt/etc/init.d/S97usque 2>/dev/null; then
+              sed 's|nativetun|nativetun -2|' /opt/etc/init.d/S97usque > "$FSR_RUN/S97usque.tr.$$" && \
+                chmod +x "$FSR_RUN/S97usque.tr.$$" && mv "$FSR_RUN/S97usque.tr.$$" /opt/etc/init.d/S97usque
+            fi
+          else
+            if grep -q 'nativetun -2' /opt/etc/init.d/S97usque 2>/dev/null; then
+              sed 's|nativetun -2|nativetun|g' /opt/etc/init.d/S97usque > "$FSR_RUN/S97usque.tr.$$" && \
+                chmod +x "$FSR_RUN/S97usque.tr.$$" && mv "$FSR_RUN/S97usque.tr.$$" /opt/etc/init.d/S97usque
+            fi
+          fi
+          /opt/etc/init.d/S97usque restart >/dev/null 2>&1 &
+        fi
+        fsr_log "USQUE_TRANSPORT -> $TR (applied to S97usque)"
+        printf '{"ok":true,"transport":"%s","armed":true,"arm_token":"%s"}\n' "$TR" "$_atok"
         ;;
       *)
         printf '{"ok":false,"error":"Допустимо: auto, h3 или h2"}\n'
@@ -1226,17 +1267,16 @@ case "$ACTION" in
     case "$PROF" in
       lite|standard|full)
         _cp="$(fsr_auto_checkpoint "Перед сменой профиля ($PROF)")"
-        arm_rollback "$_cp"
+        _atok="$(arm_rollback "$_cp")"
         GML="$(fsr_profile_gomemlimit "$PROF")"
         fsr_set_conf PROFILE "$PROF"
         fsr_set_conf GOMEMLIMIT_MB "$GML"
-        # Apply GOMEMLIMIT to S97usque if it declares GOMEMLIMIT=
         if [ -f /opt/etc/init.d/S97usque ] && grep -q '^export GOMEMLIMIT=' /opt/etc/init.d/S97usque 2>/dev/null; then
           sed "s|^export GOMEMLIMIT=.*|export GOMEMLIMIT=${GML}MiB|" /opt/etc/init.d/S97usque > "$FSR_RUN/S97usque.tmp.$$" && \
             chmod +x "$FSR_RUN/S97usque.tmp.$$" && mv "$FSR_RUN/S97usque.tmp.$$" /opt/etc/init.d/S97usque
         fi
         fsr_log "profile switched to $PROF (GOMEMLIMIT=${GML}MiB)"
-        printf '{"ok":true,"profile":"%s","gomemlimit_mb":%s,"armed":true}\n' "$PROF" "$GML"
+        printf '{"ok":true,"profile":"%s","gomemlimit_mb":%s,"armed":true,"arm_token":"%s"}\n' "$PROF" "$GML" "$_atok"
         ;;
       *)
         printf '{"ok":false,"error":"Invalid profile"}\n'
@@ -1276,9 +1316,9 @@ case "$ACTION" in
         fi
         ;;
       smartdns)
-        if [ -x /opt/etc/init.d/S50smartdns ]; then
-          /opt/etc/init.d/S50smartdns restart >/dev/null 2>&1 &
-          fsr_log "service restart: S50smartdns"
+        if [ -x /opt/etc/init.d/S38smartdns ]; then
+          /opt/etc/init.d/S38smartdns restart >/dev/null 2>&1 &
+          fsr_log "service restart: S38smartdns"
           printf '{"ok":true,"service":"smartdns"}\n'
         else
           printf '{"ok":false,"error":"SmartDNS не установлен локально"}\n'
@@ -1418,11 +1458,12 @@ case "$ACTION" in
     DOH_EN="$(printf '%s' "$BODY" | jq -r '.doh_enabled // ""' 2>/dev/null)"
     GAM_EN="$(printf '%s' "$BODY" | jq -r '.gaming_enabled // ""' 2>/dev/null)"
 
+    _atok=""
     if [ -n "$SMODE" ]; then
       case "$SMODE" in
         external|local|system)
           _cp="$(fsr_auto_checkpoint "Перед изменением настроек DNS")"
-          arm_rollback "$_cp"
+          _atok="$(arm_rollback "$_cp")"
           fsr_set_conf SMARTDNS_MODE "$SMODE"
           if [ "$SMODE" = "local" ]; then
             fsr_set_conf MOD_SMARTDNS "1"
@@ -1447,8 +1488,14 @@ case "$ACTION" in
     case "$AI_PROV" in
       comss|dns-ai|geohide-eu|astracat|magicdns|dagami) fsr_set_conf SMARTDNS_AI_PROVIDER "$AI_PROV" ;;
     esac
+    fsr_load_conf
+    [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
-    printf '{"ok":true,"armed":true}\n'
+    if [ -n "$_atok" ]; then
+      printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
+    else
+      printf '{"ok":true}\n'
+    fi
     ;;
   smartdns_update_check)
     require_post_csrf
@@ -1526,7 +1573,7 @@ case "$ACTION" in
         ok: true,
         ts: $ts,
         items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:$fsr_cur, available:false, note:"Локальная сборка v0.1"},
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:$fsr_cur, available:false, note:"Локальная сборка v0.2.1"},
           {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
           {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
           {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}
@@ -1536,12 +1583,13 @@ case "$ACTION" in
   presets)
     if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
       require_post_csrf
+      set -f
       BODY="$(read_post_body)"
       FILE="$(printf '%s' "$BODY" | jq -r '.name // ""' 2>/dev/null)"
       CONTENT="$(printf '%s' "$BODY" | jq -r '.content // ""' 2>/dev/null)"
       case "$FILE" in
         custom|exclude_clients) ;;
-        *) printf '{"ok":false,"error":"Read-only or invalid preset"}\n'; exit 0 ;;
+        *) set +f; printf '{"ok":false,"error":"Read-only or invalid preset"}\n'; exit 0 ;;
       esac
       TARGET="$FSR_PRESETS/$FILE.list"
       TMP="$TARGET.tmp.$$"
@@ -1563,15 +1611,18 @@ case "$ACTION" in
         fi
       done
       IFS="$OLD_IFS"
+      set +f
       if [ -n "$BAD" ]; then
         rm -f "$TMP"
         printf '{"ok":false,"error":%s}\n' "$(printf 'Некорректный IP/CIDR: %s' "$BAD" | jq -Rs .)"
         exit 0
       fi
+      _cp="$(fsr_auto_checkpoint "Перед правкой $FILE.list")"
+      _atok="$(arm_rollback "$_cp")"
       mv "$TMP" "$TARGET"
       /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
       fsr_log "preset updated: $FILE.list"
-      printf '{"ok":true,"name":"%s"}\n' "$FILE"
+      printf '{"ok":true,"name":"%s","armed":true,"arm_token":"%s"}\n' "$FILE" "$_atok"
     else
       NAME="$(query_param name)"
       case "$NAME" in
@@ -1594,6 +1645,74 @@ case "$ACTION" in
           ;;
       esac
     fi
+    ;;
+  ports_scan)
+    _used="$( (netstat -tuln 2>/dev/null || ss -tuln 2>/dev/null || true) | awk '{print $4}' | awk -F':' '{print $NF}' | grep -E '^[0-9]+$' | sort -nu | tr '\n' ' ' )"
+    find_free_port() {
+      _p="$1"; _max="$2"
+      while [ "$_p" -le "$_max" ]; do
+        case " $_used " in
+          *" $_p "*) _p=$((_p + 1)) ;;
+          *) echo "$_p"; return 0 ;;
+        esac
+      done
+      echo "$1"
+    }
+    _sug_fsr="$(find_free_port 8095 8130)"
+    _sug_sd="$(find_free_port 5354 5390)"
+    jq -cn --argjson fsr "${FSR_PORT:-8095}" --argjson sd "${SMARTDNS_PORT:-5354}" \
+      --argjson s_fsr "$_sug_fsr" --argjson s_sd "$_sug_sd" \
+      '{ok:true, fsr_port:$fsr, smartdns_port:$sd, suggest_fsr:$s_fsr, suggest_smartdns:$s_sd}'
+    ;;
+  set_port)
+    require_post_csrf
+    BODY="$(read_post_body)"
+    SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
+    NP="$(printf '%s' "$BODY" | jq -r '.port // 0' 2>/dev/null | tr -cd '0-9')"
+    if [ -z "$NP" ] || [ "$NP" -lt 1024 ] || [ "$NP" -gt 65535 ]; then
+      printf '{"ok":false,"error":"Порт должен быть в диапазоне 1024–65535"}\n'
+      exit 0
+    fi
+    _used="$( (netstat -tuln 2>/dev/null || ss -tuln 2>/dev/null || true) | awk '{print $4}' | awk -F':' '{print $NF}' | grep -E '^[0-9]+$' | sort -nu | tr '\n' ' ' )"
+    case "$SVC" in
+      fsr)
+        if [ "$NP" != "${FSR_PORT:-8095}" ]; then
+          case " $_used " in
+            *" $NP "*) printf '{"ok":false,"error":"Порт %s уже занят на роутере"}\n' "$NP"; exit 0 ;;
+          esac
+        fi
+        _cp="$(fsr_auto_checkpoint "Перед сменой порта FSR ($NP)")"
+        fsr_set_conf FSR_PORT "$NP"
+        LAN_IP="$(fsr_detect_lan_ip)"
+        if [ -f /opt/etc/fsr/lighttpd.conf.template ]; then
+          sed -e "s|__LAN_IP__|${LAN_IP}|g" -e "s|__FSR_PORT__|${NP}|g" \
+            /opt/etc/fsr/lighttpd.conf.template > /opt/etc/fsr/lighttpd.conf
+        fi
+        fsr_log "FSR_PORT changed -> $NP (restarting S96fsr)"
+        (sleep 1; /opt/etc/init.d/S96fsr restart >/dev/null 2>&1) &
+        printf '{"ok":true,"service":"fsr","port":%s,"redirect_url":"http://%s:%s"}\n' "$NP" "$LAN_IP" "$NP"
+        ;;
+      smartdns)
+        if [ "$NP" = "5353" ]; then
+          printf '{"ok":false,"error":"Порт 5353 зарезервирован системным avahi-daemon (mDNS)"}\n'
+          exit 0
+        fi
+        if [ "$NP" != "${SMARTDNS_PORT:-5354}" ]; then
+          case " $_used " in
+            *" $NP "*) printf '{"ok":false,"error":"Порт %s уже занят на роутере"}\n' "$NP"; exit 0 ;;
+          esac
+        fi
+        _cp="$(fsr_auto_checkpoint "Перед сменой порта SmartDNS ($NP)")"
+        fsr_set_conf SMARTDNS_PORT "$NP"
+        fsr_load_conf
+        [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
+        fsr_log "SMARTDNS_PORT changed -> $NP"
+        printf '{"ok":true,"service":"smartdns","port":%s}\n' "$NP"
+        ;;
+      *)
+        printf '{"ok":false,"error":"Допустимо: fsr или smartdns"}\n'
+        ;;
+    esac
     ;;
   *)
     printf '{"ok":false,"error":"Unknown action"}\n'

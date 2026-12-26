@@ -1,4 +1,4 @@
-name: FSR CI (POSIX & Security Checks)
+name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
@@ -28,6 +28,15 @@ jobs:
       - name: ShellCheck (POSIX sh, error severity)
         run: |
           shellcheck -s sh -S error install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh
+
+      - name: Secret & private key scan
+        run: |
+          if grep -rnE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}' \
+            --exclude-dir=.git --exclude='assets.js' .; then
+            echo "ERROR: Potential secret detected in repository!"
+            exit 1
+          fi
+          echo "Secret scan passed."
 
       - name: Run unit & security tests
         run: sh tests/run-tests.sh

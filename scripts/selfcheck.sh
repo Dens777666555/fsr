@@ -11,8 +11,10 @@ IFACE="${USQUE_IFACE:-usque0}"
 TABLE="${ROUTE_TABLE:-199}"
 LAN="${LAN_IFACE:-br0}"
 
-TMP_TSV="/tmp/fsr-selfcheck.$$.tsv"
+fsr_ensure_run_dir
+TMP_TSV="$FSR_RUN/selfcheck.$$.tsv"
 : > "$TMP_TSV"
+chmod 600 "$TMP_TSV" 2>/dev/null || true
 trap 'rm -f "$TMP_TSV"' EXIT INT TERM
 
 add_check() {

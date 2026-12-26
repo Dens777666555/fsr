@@ -1,8 +1,8 @@
 #!/bin/sh
-# FSR 60-second Dead-Man's Switch auto-rollback after network changes
+# FSR 60-second Dead-Man's Switch auto-rollback after network changes (token-bound v0.2.1)
 # Usage:
-#   rollback-arm.sh arm <backup_id> [seconds]   # starts background countdown
-#   rollback-arm.sh confirm                     # cancels countdown (browser reached panel!)
+#   rollback-arm.sh arm <backup_id> [seconds]   # starts background countdown, prints arm_token
+#   rollback-arm.sh confirm <arm_token>         # cancels countdown ONLY if token matches
 #   rollback-arm.sh status                      # prints remaining state
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -19,7 +19,7 @@ case "${1:-status}" in
     sec="${3:-60}"
     case "$sec" in ''|*[!0-9]*) sec=60 ;; esac
     [ -n "$bid" ] || exit 1
-    token="${bid}:$(date +%s 2>/dev/null || echo 1):$$"
+    token="${bid}-$(date +%s 2>/dev/null || echo 1)-$$"
     printf '%s\n' "$token" > "$ARM_FILE"
     chmod 600 "$ARM_FILE" 2>/dev/null || true
     (
@@ -30,12 +30,22 @@ case "${1:-status}" in
         "$SCRIPT_DIR/rollback.sh" "$bid" >/dev/null 2>&1 || true
       fi
     ) >/dev/null 2>&1 &
+    printf '%s\n' "$token"
     ;;
   confirm)
+    req_tok="$(printf '%s' "${2:-}" | tr -cd 'A-Za-z0-9_-')"
+    [ -n "$req_tok" ] || exit 1
     if [ -f "$ARM_FILE" ]; then
-      rm -f "$ARM_FILE"
-      fsr_log "network change confirmed by browser (auto-rollback disarmed)"
+      cur_tok="$(cat "$ARM_FILE" 2>/dev/null || echo '')"
+      if [ "$cur_tok" = "$req_tok" ]; then
+        rm -f "$ARM_FILE"
+        fsr_log "network change confirmed by initiating browser ($req_tok)"
+        exit 0
+      else
+        exit 2
+      fi
     fi
+    exit 0
     ;;
   status)
     if [ -f "$ARM_FILE" ]; then

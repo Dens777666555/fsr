@@ -58,7 +58,7 @@ fsr_load_conf() {
   SMARTDNS_AI_PROVIDER="comss"
   SMARTDNS_DOH_ENABLED="0"
   SMARTDNS_GAMING_ENABLED="0"
-  SMARTDNS_PORT="5353"
+  SMARTDNS_PORT="5354"
   FSR_LOG_VERBOSE="0"
   WARP_AUTO_FAILOVER="0"
   WARP_WATCHDOG="1"
@@ -79,6 +79,9 @@ fsr_load_conf() {
     _k="${_line%%=*}"
     _v="${_line#*=}"
     _k="$(printf '%s' "$_k" | tr -d ' \t')"
+    # Strip inline comments (# ...) and surrounding whitespace BEFORE quote stripping
+    _v="${_v%%#*}"
+    _v="$(printf '%s' "$_v" | sed 's/^[ \t]*//;s/[ \t]*$//')"
     # Strip surrounding matching double/single quotes if present
     case "$_v" in
       \"*\") _v="${_v#\"}"; _v="${_v%\"}" ;;

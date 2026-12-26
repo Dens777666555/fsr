@@ -11,12 +11,14 @@ export PATH
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 ADOPT=0
 DRY_RUN=0
+ALLOW_UNVERIFIED=0
 for arg in "$@"; do
   case "$arg" in
     --adopt) ADOPT=1 ;;
     --dry-run) DRY_RUN=1 ;;
+    --allow-unverified) ALLOW_UNVERIFIED=1 ;;
     --help|-h)
-      echo "Usage: $0 [--adopt] [--dry-run]"
+      echo "Usage: $0 [--adopt] [--dry-run] [--allow-unverified]"
       exit 0
       ;;
   esac
@@ -138,11 +140,9 @@ else
   echo "[3/5] Все пакеты Entware уже установлены — пропускаю opkg install."
 fi
 
-# Disable default Entware S80lighttpd ONLY after initial backup recorded its state
-if [ -x /opt/etc/init.d/S80lighttpd ]; then
-  /opt/etc/init.d/S80lighttpd stop >/dev/null 2>&1 || true
-  chmod -x /opt/etc/init.d/S80lighttpd 2>/dev/null || true
-  echo "      Штатный S80lighttpd остановлен и отключён (состояние сохранено в initial-бэкапе для uninstall.sh)."
+# Never disable existing S80lighttpd — FSR runs its own isolated lighttpd on $FSR_PORT
+if netstat -tuln 2>/dev/null | grep -q ":${FSR_PORT:-8095} "; then
+  echo "[FSR] ВНИМАНИЕ: порт ${FSR_PORT:-8095} уже занят другим сервисом; проверьте FSR_PORT в /opt/etc/fsr/fsr.conf"
 fi
 
 # 4. Deploy FSR files
@@ -176,6 +176,16 @@ if [ ! -f /opt/etc/fsr/fsr.conf ]; then
   fsr_set_conf PROFILE "$PROFILE"
   fsr_set_conf GOMEMLIMIT_MB "$GOMEM"
   fsr_set_conf LAN_SUBNET "$LAN_SUB"
+  fsr_set_conf SMARTDNS_PORT "5354"
+  _rt=199
+  while [ "$_rt" -ge 190 ]; do
+    _rdef="$(ip route show table "$_rt" 2>/dev/null || true)"
+    if [ -z "$_rdef" ] || printf '%s' "$_rdef" | grep -q 'usque0'; then
+      break
+    fi
+    _rt=$((_rt - 1))
+  done
+  fsr_set_conf ROUTE_TABLE "$_rt"
   if [ "$PROFILE" = "lite" ] || [ "$PROFILE" = "standard" ]; then
     fsr_set_conf TG_BACKEND "usque"
     fsr_set_conf MOD_D2K "1"
@@ -213,8 +223,10 @@ else
     NEED_USQ=1
   fi
   if [ "$NEED_USQ" = "1" ]; then
-    echo "      Загружаю Diniboy1123/usque ($ARCH) с проверкой SHA-256..."
-    REL_JSON="$(curl -fsSL -H 'User-Agent: FSR-Installer' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null || true)"
+    USQ_API_URL="https://api.github.com/repos/Diniboy1123/usque/releases/latest"
+    [ -n "${USQUE_VERSION:-}" ] && USQ_API_URL="https://api.github.com/repos/Diniboy1123/usque/releases/tags/${USQUE_VERSION}"
+    echo "      Загружаю Diniboy1123/usque ($ARCH) с обязательной проверкой SHA-256..."
+    REL_JSON="$(curl -fsSL -H 'User-Agent: FSR-Installer' "$USQ_API_URL" 2>/dev/null || true)"
     USQUE_NAME="$(printf '%s' "$REL_JSON" | jq -r --arg a "$ARCH" '.assets[] | select(.name | endswith("_linux_" + $a + ".zip")) | .name' | head -n 1 || true)"
     USQUE_URL="$(printf '%s' "$REL_JSON" | jq -r --arg n "$USQUE_NAME" '.assets[] | select(.name == $n) | .browser_download_url' | head -n 1 || true)"
     SUMS_URL="$(printf '%s' "$REL_JSON" | jq -r '.assets[] | select(.name == "checksums.txt") | .browser_download_url' | head -n 1 || true)"
@@ -229,19 +241,27 @@ else
       chmod 700 "$TMP_U"
       curl -fsSL "$USQUE_URL" -o "$TMP_U/$USQUE_NAME"
 
-      # Verify SHA-256 checksum against official release checksums.txt
-      SHA_OK=1
+      # Fail-closed SHA-256 verification against official release checksums.txt
+      SHA_OK=0
       if [ -n "$SUMS_URL" ] && command -v sha256sum >/dev/null 2>&1; then
         if curl -fsSL "$SUMS_URL" -o "$TMP_U/checksums.txt" 2>/dev/null; then
           EXP_SHA="$(awk -v fn="$USQUE_NAME" '$2 == fn || $2 == "*" fn { print $1; exit }' "$TMP_U/checksums.txt")"
           ACT_SHA="$(sha256sum "$TMP_U/$USQUE_NAME" | awk '{print $1}')"
-          if [ -n "$EXP_SHA" ] && [ "$EXP_SHA" != "$ACT_SHA" ]; then
-            echo "[FSR] ОШИБКА: SHA-256 не совпал для $USQUE_NAME (ожидалось $EXP_SHA, получено $ACT_SHA)!" >&2
-            SHA_OK=0
-          else
+          if [ -n "$EXP_SHA" ] && [ "$EXP_SHA" = "$ACT_SHA" ]; then
             echo "      SHA-256 подтверждён ($ACT_SHA)."
+            SHA_OK=1
+          else
+            echo "[FSR] ОШИБКА: SHA-256 не совпал для $USQUE_NAME (ожидалось ${EXP_SHA:-пусто}, получено $ACT_SHA)!" >&2
           fi
+        else
+          echo "[FSR] ОШИБКА: не удалось скачать checksums.txt для проверки $USQUE_NAME!" >&2
         fi
+      else
+        echo "[FSR] ОШИБКА: checksums.txt или sha256sum недоступны — установка usque остановлена (используйте --allow-unverified для принудительного обхода)." >&2
+      fi
+      if [ "$SHA_OK" = "0" ] && [ "$ALLOW_UNVERIFIED" = "1" ]; then
+        echo "[FSR] ВНИМАНИЕ: проверка SHA-256 пропущена по явному флагу --allow-unverified."
+        SHA_OK=1
       fi
 
       if [ "$SHA_OK" = "1" ]; then

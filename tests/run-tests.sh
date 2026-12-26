@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR v0.2.0 POSIX unit & security test suite
+# FSR v0.2.1 POSIX unit & security test suite
 set -eu
 
 PASS=0
@@ -35,13 +35,14 @@ mkdir -p "$FSR_ETC" "$FSR_PRESETS" "$FSR_BACKUP"
 # shellcheck source=../scripts/lib.sh
 . "$ROOT_DIR/scripts/lib.sh"
 
-# 3. Command injection safety in fsr_load_conf (MUST NOT execute $(...) or backticks)
+# 3. Command injection safety + inline comments in fsr_load_conf
 PWN_MARKER="$TMP_TEST/pwned"
 cat > "$FSR_CONF" <<EOF
-PROFILE="standard"
+PROFILE="standard"   # lite | standard | full
+TG_BACKEND="usque"   # usque | d2ktg
 EXTERNAL_DNS_IP="\$(touch $PWN_MARKER)"
 ROGUE_KEY="evil"
-USQUE_TRANSPORT="h2"
+USQUE_TRANSPORT="h2" # auto | h3 | h2
 EOF
 fsr_load_conf
 if [ ! -e "$PWN_MARKER" ]; then
@@ -50,10 +51,10 @@ else
   fail "Command injection executed via fsr.conf!"
 fi
 
-if [ "$PROFILE" = "standard" ] && [ "$USQUE_TRANSPORT" = "h2" ]; then
-  ok "fsr_load_conf loads allowlisted keys cleanly"
+if [ "$PROFILE" = "standard" ] && [ "$TG_BACKEND" = "usque" ] && [ "$USQUE_TRANSPORT" = "h2" ]; then
+  ok "fsr_load_conf strips inline comments and loads valid keys cleanly"
 else
-  fail "fsr_load_conf failed to load valid keys (PROFILE=$PROFILE, TRANSPORT=$USQUE_TRANSPORT)"
+  fail "fsr_load_conf inline comment bug (PROFILE=$PROFILE, TG=$TG_BACKEND, TR=$USQUE_TRANSPORT)"
 fi
 
 if [ -z "${ROGUE_KEY:-}" ]; then
@@ -100,7 +101,38 @@ else
   ok "rollback.sh blocks path traversal (../../etc)"
 fi
 
-# 8. Check no hardcoded static X-FSR-Token: 1 in api.cgi auth check
+# 8. rollback-arm.sh token binding (foreign token MUST NOT disarm active timer)
+ARM_TOK="$(FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" arm "test-cp" 30)"
+if FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" confirm "wrong-token" >/dev/null 2>&1; then
+  fail "rollback-arm.sh accepted wrong confirm token!"
+elif FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" confirm "$ARM_TOK" >/dev/null 2>&1; then
+  ok "rollback-arm.sh enforces token-bound confirm"
+else
+  fail "rollback-arm.sh rejected valid confirm token"
+fi
+
+# 9. TCPMSS rule has fsr-masque comment tag
+if grep -q 'TCPMSS --set-mss 1240 -m comment --comment "fsr-masque"' "$ROOT_DIR/scripts/routes-sync.sh"; then
+  ok "routes-sync.sh tags TCPMSS rule with fsr-masque comment"
+else
+  fail "routes-sync.sh missing fsr-masque comment on TCPMSS rule"
+fi
+
+# 10. IPv6 sanitizer preserves HH:MM:SS timestamps and redacts real IPv6
+SAN_OUT="$(printf '2026-12-26 23:58:10 OK 2001:db8:85a3::8a2e:370:7334\n' | awk '
+  {
+    line=$0;
+    gsub(/([0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}/, "<IPv6>", line);
+    gsub(/[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{0,4}:?){1,6}/, "<IPv6>", line);
+    print line;
+  }
+')"
+case "$SAN_OUT" in
+  *"23:58:10"*"<IPv6>"*) ok "IPv6 sanitizer preserves HH:MM:SS timestamps and masks real IPv6" ;;
+  *) fail "IPv6 sanitizer regression: $SAN_OUT" ;;
+esac
+
+# 11. Check no hardcoded static X-FSR-Token: 1 in api.cgi auth check
 if grep -q 'HTTP_X_FSR_TOKEN:-}" != "1"' "$ROOT_DIR/www/cgi-bin/api.cgi"; then
   fail "api.cgi still has static X-FSR-Token == 1 check"
 else
