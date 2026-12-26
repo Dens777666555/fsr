@@ -1554,6 +1554,7 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-green" onclick="checkD2kUpdate()" data-i18n="checkUpdates">Проверить обновления</button>
+              <button id="btnD2kInstallHero" class="btn btn-amber hidden" data-act="install_d2k" data-i18n="installUpdate">Установить обновление</button>
               <button class="btn btn-blue" onclick="restartD2k()" data-i18n="restartD2k">Перезапуск D2K</button>
               <button class="btn btn-amber" onclick="clearD2kFound()" data-i18n="clearPlans">Очистить подобранное</button>
               <button id="btnD2kPower" class="btn btn-red" onclick="stopD2k()" data-i18n="stopD2k">Остановить D2K</button>
@@ -2619,6 +2620,19 @@
         // D2K Hero
         $("d2kModeBadge").textContent = t("modeValue", modeName);
         $("d2kVerBadge").textContent = d2k.version || t("notFound");
+        const d2kUpd = d2k.update || null;
+        const d2kLatId = d2kUpd ? ((d2kUpd.latest && typeof d2kUpd.latest === "object") ? (d2kUpd.latest.release_id || d2kUpd.latest.version || "") : (d2kUpd.latest || d2kUpd.version || "")) : "";
+        const d2kBusy = !!(d2kUpd && d2kUpd.busy === "installing");
+        const d2kHasUpd = !!(d2kUpd && (d2kUpd.available || (d2kLatId && d2k.version && d2kLatId !== d2k.version)));
+        const btnInstHero = $("btnD2kInstallHero");
+        if (btnInstHero) {
+          btnInstHero.classList.toggle("hidden", !d2kHasUpd && !d2kBusy);
+          btnInstHero.textContent = d2kBusy ? t("updatingD2k") : t("installUpdate");
+        }
+        document.querySelectorAll('[data-act="install_d2k"]').forEach(button => {
+          button.dataset.busy = d2kBusy ? "1" : "0";
+          button.disabled = d2kBusy || updateBusy;
+        });
         const m = d2k.measurements || {};
         $("d2kHeroSub").textContent = d2k.present
           ? t("d2kSummary", d2k.queue, m.active, m.limit, m.queued, d2k.targets_count)
@@ -3509,7 +3523,7 @@
       function setUpdateBusy(busy) {
         updateBusy = busy;
         document.querySelectorAll('[data-act="update_component"], [data-act="install_d2k"], [data-act="check_updates"]')
-          .forEach(button => { button.disabled = busy; });
+          .forEach(button => { button.disabled = busy || button.dataset.busy === "1"; });
       }
 
       function renderUpdates(r) {
@@ -3531,7 +3545,7 @@
               </div>
               <div class="sc-what">${esc(note)}</div>
             </div>
-            ${available ? `<button class="btn btn-sm btn-green" data-act="update_component" data-v1="${it.id}" ${updateBusy ? "disabled" : ""}>${t("componentUpdate")}</button>` : ""}
+            ${available ? `<button class="btn btn-sm btn-green" data-act="update_component" data-v1="${it.id}" data-busy="${it.busy ? "1" : "0"}" ${updateBusy || it.busy ? "disabled" : ""}>${t("componentUpdate")}</button>` : ""}
           </div>`;
         }).join("");
       }
@@ -3539,7 +3553,7 @@
       async function installComponent(id, standalone = false) {
         if (updateBusy) return;
         const item = lastUpdates && lastUpdates.items.find(it => it.id === id);
-        if (standalone ? id !== "d2k" : !item || !canUpdate(item)) return;
+        if (standalone ? id !== "d2k" : !item || item.busy || !canUpdate(item)) return;
         if (!confirm(id === "d2k" ? t("askUpdateD2k") : t("askComponentUpdate", message(item.name)))) return;
         setUpdateBusy(true);
         let reloading = false;
@@ -3890,9 +3904,15 @@
         toast(t("checkingD2k"));
         try {
           const r = await apiPost("d2k_update_check");
-          if (!r.ok) toast(requestError(r, "updatesError"));
-          else if (r.update && r.update.available) toast(t("newD2k", r.update.latest || r.update.version || "—"));
-          else toast(t("currentD2k", (lastStatus && lastStatus.d2k && lastStatus.d2k.version) || "OK"));
+          if (!r.ok) { toast(requestError(r, "updatesError")); return; }
+          const u = r.update || null;
+          const cur = (lastStatus && lastStatus.d2k && lastStatus.d2k.version) || (u && u.current) || "";
+          const latId = u ? ((u.latest && typeof u.latest === "object") ? (u.latest.release_id || u.latest.version || "") : (u.latest || u.version || "")) : "";
+          const latLbl = u && u.latest && typeof u.latest === "object" ? (u.latest.version || u.latest.release_id || latId) : latId;
+          const avail = !!(u && (u.available || (latId && cur && latId !== cur)));
+          if (avail) toast(t("newD2k", latLbl || "—"));
+          else toast(t("currentD2k", cur || "OK"));
+          poll();
         } catch (_) { toast(t("updatesError")); }
       };
 

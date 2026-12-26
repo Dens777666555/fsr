@@ -1767,6 +1767,7 @@ case "$ACTION" in
     fi
     D2K_AVAIL=false
     D2K_FAILED=false
+    D2K_BUSY=false
     D2K_LAT="$D2K_CUR"
     D2K_NOTE="Ночное автообновление D2K (03:00–05:00) активно"
     if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/d2k/d2k-update.sh ]; then
@@ -1774,8 +1775,16 @@ case "$ACTION" in
          [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
         _da="$(jq -r '.available // false' /opt/d2k/state/update.json 2>/dev/null)"
         _dl="$(jq -r 'if (.latest | type) == "object" then (.latest.release_id // .latest.version // "") else (.latest // .version // "") end' /opt/d2k/state/update.json 2>/dev/null)"
-        [ "$_da" = "true" ] && D2K_AVAIL=true
+        _db="$(jq -r '.busy // ""' /opt/d2k/state/update.json 2>/dev/null)"
         [ -n "$_dl" ] && D2K_LAT="$_dl"
+        if [ "$_da" = "true" ] || { [ -n "$_dl" ] && [ -n "$D2K_CUR" ] && [ "$_dl" != "$D2K_CUR" ]; }; then
+          D2K_AVAIL=true
+          D2K_NOTE="Доступно обновление D2K ($D2K_LAT)"
+        fi
+        if [ "$_db" = "installing" ]; then
+          D2K_BUSY=true
+          D2K_NOTE="Идёт установка обновления D2K..."
+        fi
       else
         D2K_FAILED=true
         D2K_NOTE="Не удалось проверить обновления D2K"
@@ -1788,10 +1797,11 @@ case "$ACTION" in
     jq -cn --arg ts "$(date '+%H:%M:%S')" \
       --argjson panel "$FSR_ITEM" --argjson usque "$USQ_ITEM" --argjson dns "$SD_ITEM" \
       --arg d2k_cur "$D2K_CUR" --arg d2k_lat "$D2K_LAT" --argjson d2k_av "$D2K_AVAIL" \
+      --argjson d2k_busy "$D2K_BUSY" \
       --arg d2k_note "$D2K_NOTE" --argjson d2k_failed "$D2K_FAILED" \
       '{ok:true,ts:$ts,items:[$panel,
         {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat,
-          available:$d2k_av, note:$d2k_note, failed:$d2k_failed},
+          available:$d2k_av, busy:$d2k_busy, note:$d2k_note, failed:$d2k_failed},
         $usque,$dns]}'
     ;;
   presets)

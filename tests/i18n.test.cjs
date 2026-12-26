@@ -121,6 +121,7 @@ test("component updates use localized, delegated buttons only for real offers", 
     "Доступен релиз v1.2.3 на GitHub", "Не удалось проверить GitHub API", "Не удалось сравнить версии",
     "usque не установлен", "Нет совместимого архива usque с контрольной суммой",
     "Не удалось проверить обновления opkg", "Доступно обновление через opkg",
+    "Доступно обновление D2K (release-a)", "Идёт установка обновления D2K...",
     "Не удалось проверить обновления D2K", "Перед обновлением usque", "Перед обновлением SmartDNS"
   ];
   for (const lang of languages) {
@@ -133,6 +134,9 @@ test("component updates use localized, delegated buttons only for real offers", 
     assert.doesNotMatch(content, /onclick=/i);
     assert.deepEqual(Array.from(content.matchAll(/data-act="update_component" data-v1="(\w+)"/g), m => m[1]), ids);
     assert.equal(content.split(t("componentUpdate")).length, 5);
+    render({items: [{...items[1], busy: true}]});
+    assert.match(fields.updList.innerHTML, /data-v1="d2k"[^>]+disabled/);
+    assert.match(html, /id="btnD2kInstallHero"[^>]+data-act="install_d2k"/);
     assert.match(t("panelUpdating"), /8/);
     assert.match(t("componentUpdated", "SmartDNS"), /SmartDNS/);
     render({ items: [{...items[0], available: "true", failed: true}, {...items[1], available: false},
