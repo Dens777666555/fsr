@@ -7,40 +7,20 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
 
 req="${1:-}"
-src=""
+base="$(cd "$FSR_BACKUP" 2>/dev/null && pwd -P)" || exit 1
 if [ -n "$req" ]; then
-  # Strictly disallow path traversal (., .., slashes)
-  case "$req" in
-    .|..|*/*|*..*|*\\*)
-      echo "Некорректный идентификатор точки отката." >&2
-      exit 1
-      ;;
-  esac
-  clean_id="$(printf '%s' "$req" | tr -cd 'A-Za-z0-9_-')"
-  if [ -n "$clean_id" ] && [ "$clean_id" = "$req" ] && [ -d "$FSR_BACKUP/$clean_id" ]; then
-    # Verify canonical path stays inside FSR_BACKUP
-    canon_base="$(cd "$FSR_BACKUP" 2>/dev/null && pwd -P)"
-    canon_src="$(cd "$FSR_BACKUP/$clean_id" 2>/dev/null && pwd -P)"
-    case "$canon_src" in
-      "$canon_base"/*) src="$canon_src" ;;
-      *) echo "Запрещённый путь точки отката." >&2; exit 1 ;;
-    esac
-  fi
+  case "$req" in *[!A-Za-z0-9_-]*) echo "Некорректный идентификатор точки отката." >&2; exit 1 ;; esac
+  candidate="$base/$req"
+elif [ -f "$base/latest.path" ] && [ ! -L "$base/latest.path" ]; then
+  candidate="$(cat "$base/latest.path")" || exit 1
+elif [ -L "$base/latest" ]; then
+  candidate="$base/latest"
 else
-  if [ -L "$FSR_BACKUP/latest" ] && [ -d "$FSR_BACKUP/latest" ]; then
-    src="$(cd "$FSR_BACKUP/latest" 2>/dev/null && pwd -P)"
-  elif [ -f "$FSR_BACKUP/latest.path" ]; then
-    cand="$(cat "$FSR_BACKUP/latest.path" 2>/dev/null)"
-    canon_base="$(cd "$FSR_BACKUP" 2>/dev/null && pwd -P)"
-    [ -d "$cand" ] && canon_src="$(cd "$cand" 2>/dev/null && pwd -P)"
-    case "${canon_src:-}" in "$canon_base"/*) src="$canon_src" ;; esac
-  elif [ -d "$FSR_BACKUP/initial" ]; then
-    src="$FSR_BACKUP/initial"
-  fi
+  candidate="$base/initial"
 fi
-
-if [ -z "$src" ] || [ ! -d "$src" ]; then
-  echo "Точка отката не найдена." >&2
+src="$(cd "$candidate" 2>/dev/null && pwd -P)" || { echo "Точка отката не найдена." >&2; exit 1; }
+if [ "${src%/*}" != "$base" ] || ! fsr_snapshot_valid "$src" || [ -L "$FSR_PRESETS" ]; then
+  echo "Точка отката неполна или повреждена." >&2
   exit 1
 fi
 
@@ -48,32 +28,36 @@ ERR=0
 OLD_PORT="${FSR_PORT:-8095}"
 [ -r "$FSR_CONF" ] && { fsr_load_conf; OLD_PORT="${FSR_PORT:-8095}"; }
 
-if [ -f "$src/fsr.conf" ]; then
-  fsr_restore_file "$src/fsr.conf" "$FSR_CONF" 600 || ERR=1
-fi
+fsr_restore_file "$src/fsr.conf" "$FSR_CONF" 600 || exit 1
 if [ -d "$src/presets" ]; then
-  mkdir -p "$FSR_PRESETS"
+  mkdir -p "$FSR_PRESETS" || exit 1
   for _f in "$src/presets"/*.list; do
+    [ -e "$_f" ] || continue
+    fsr_restore_file "$_f" "$FSR_PRESETS/${_f##*/}" 644 || exit 1
+  done
+  # Only prune routes after all lists in the saved set have been restored.
+  for _f in "$FSR_PRESETS"/*.list; do
     [ -f "$_f" ] || continue
-    fsr_restore_file "$_f" "$FSR_PRESETS/$(basename "$_f")" 644 || ERR=1
+    [ -f "$src/presets/${_f##*/}" ] || rm -f "$_f" || exit 1
   done
 fi
-if [ "$FSR_PLATFORM" != openwrt ] && [ -d "$src/usque" ]; then
-  mkdir -p /opt/etc/usque
-  for _f in "$src/usque"/*; do
-    [ -f "$_f" ] || continue
-    _name="$(basename "$_f")"
-    _mode=644
-    case "$_name" in
-      config.json) _mode=600 ;;
-      *.sh) _mode=755 ;;
-    esac
-    fsr_restore_file "$_f" "/opt/etc/usque/$_name" "$_mode" || ERR=1
-  done
-fi
-S97_RESTORED=0
-if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$src/S97usque" ]; then
-  if fsr_restore_file "$src/S97usque" /opt/etc/init.d/S97usque 755; then S97_RESTORED=1; else ERR=1; fi
+
+# Neither old snapshots nor a separately installed tunnel confer ownership.
+# Never roll an old wrapper with unchecked PID handling back into service.
+if fsr_usque_owned && [ -f "$src/manifest" ]; then
+  if [ -d "$src/usque" ]; then
+    mkdir -p "$FSR_USQUE_DIR" || exit 1
+    for _name in config.json routes.sh on-connect.sh on-disconnect.sh; do
+      [ -f "$src/usque/$_name" ] || continue
+      _mode=700
+      if [ "$_name" = config.json ]; then _mode=600; fi
+      fsr_restore_file "$src/usque/$_name" "$FSR_USQUE_DIR/$_name" "$_mode" || exit 1
+    done
+  fi
+  if [ "$FSR_PLATFORM" = keenetic_entware ] && [ -f "$src/S97usque" ] &&
+     grep -qx '# Managed by FSR' "$src/S97usque"; then
+    fsr_restore_file "$src/S97usque" /opt/etc/init.d/S97usque 755 || exit 1
+  fi
 fi
 if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$src/lighttpd.conf" ]; then
   fsr_restore_file "$src/lighttpd.conf" "$FSR_ETC/lighttpd.conf" 600 || ERR=1
@@ -85,14 +69,12 @@ fi
 # Reload restored config and re-apply network & panel state honestly
 fsr_load_conf
 "$FSR_SCRIPTS/opera-proxy.sh" apply >/dev/null 2>&1 || ERR=1
-if [ "$FSR_PLATFORM" = openwrt ] && fsr_usque_managed; then
+if fsr_usque_managed; then
   fsr_restart_usque >/dev/null 2>&1 || ERR=1
-elif [ "$S97_RESTORED" = "1" ] && [ -x /opt/etc/init.d/S97usque ]; then
-  /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || ERR=1
 elif ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
   "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1 || ERR=1
-elif [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S97usque ]; then
-  /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || ERR=1
+else
+  "$FSR_SCRIPTS/routes-sync.sh" down >/dev/null 2>&1 || ERR=1
 fi
 if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
   "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1 || ERR=1

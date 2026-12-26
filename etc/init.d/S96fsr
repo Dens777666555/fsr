@@ -26,25 +26,11 @@ render_conf() {
 }
 
 start_watchdog() {
-  [ "${WARP_WATCHDOG:-1}" = "1" ] || return 0
-  if [ -f "$WD_PID" ] && kill -0 "$(cat "$WD_PID")" 2>/dev/null; then
-    return 0
-  fi
-  (
-    while true; do
-      sleep 60
-      /opt/share/fsr/scripts/usque-watchdog.sh >/dev/null 2>&1 || true
-    done
-  ) >/dev/null 2>&1 &
+  [ "${WARP_WATCHDOG:-1}" = 1 ] && fsr_usque_managed || return 0
+  fsr_pid_running "$WD_PID" watchdog && return 0
+  [ ! -L "$WD_PID" ] && [ ! -d "$WD_PID" ] || return 1
+  "$FSR_SCRIPTS/usque-watchdog.sh" loop </dev/null >/dev/null 2>&1 &
   echo $! > "$WD_PID"
-}
-
-stop_watchdog() {
-  if [ -f "$WD_PID" ]; then
-    wpid="$(cat "$WD_PID" 2>/dev/null || echo '')"
-    [ -n "$wpid" ] && kill "$wpid" 2>/dev/null || true
-    rm -f "$WD_PID"
-  fi
 }
 
 start() {
@@ -53,8 +39,8 @@ start() {
   if [ "$OPERA_ENABLED" = 1 ]; then
     "$FSR_SCRIPTS/opera-proxy.sh" apply || fsr_log "FSR: Opera Proxy unavailable"
   fi
-  if [ -f "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null; then
-    start_watchdog
+  if fsr_pid_running "$FSR_PID" panel; then
+    start_watchdog || return 1
     echo "fsr web already running (pid $(cat "$FSR_PID"))"
     return 0
   fi
@@ -63,11 +49,11 @@ start() {
     return 1
   fi
   mkdir -p /opt/var/run
-  render_conf
-  "$LIGHTTPD_BIN" -f "$CONF"
+  [ ! -L "$FSR_PID" ] && render_conf || return 1
+  "$LIGHTTPD_BIN" -f "$CONF" || return 1
   sleep 1
-  if [ -f "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null; then
-    start_watchdog
+  if fsr_pid_running "$FSR_PID" panel; then
+    start_watchdog || return 1
     [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
     fsr_log "web panel started on http://$(fsr_detect_lan_ip "$LAN_IFACE"):$FSR_PORT (pid $(cat "$FSR_PID"))"
     echo "fsr web started (pid $(cat "$FSR_PID"))"
@@ -78,20 +64,16 @@ start() {
 }
 
 stop() {
-  stop_watchdog
-  "$FSR_SCRIPTS/opera-proxy.sh" stop || fsr_log "FSR: Opera Proxy stop failed"
-  [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh stop >/dev/null 2>&1 || true
-  if [ -f "$FSR_PID" ]; then
-    pid="$(cat "$FSR_PID")"
-    kill "$pid" 2>/dev/null || true
-    rm -f "$FSR_PID"
-    fsr_log "web panel stopped (pid $pid)"
-  fi
+  fsr_stop_pid "$WD_PID" watchdog || return 1
+  "$FSR_SCRIPTS/opera-proxy.sh" stop || return 1
+  /opt/share/fsr/scripts/smartdns-sync.sh stop || return 1
+  fsr_stop_pid "$FSR_PID" panel || return 1
+  fsr_log "web panel stopped"
   echo "fsr web stopped"
 }
 
 status() {
-  if [ -f "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null; then
+  if fsr_pid_running "$FSR_PID" panel; then
     echo "running pid=$(cat "$FSR_PID") port=$FSR_PORT"
   else
     echo "stopped"
@@ -101,7 +83,7 @@ status() {
 case "${1:-status}" in
   start) start ;;
   stop) stop ;;
-  restart) stop; sleep 1; start ;;
+  restart) stop && sleep 1 && start ;;
   status) status ;;
   *) echo "Usage: $0 {start|stop|restart|status}"; exit 1 ;;
 esac

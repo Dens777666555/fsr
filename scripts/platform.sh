@@ -53,39 +53,112 @@ fsr_platform_init() {
   fi
 }
 
-# A policy rule may reference a table even when it has no routes yet.
-# On Entware preserve the existing rule that a usque0 table may be adopted.
-fsr_choose_route_table() {
-  _rt_rules=""
-  if [ "$FSR_PLATFORM" = openwrt ]; then
-    _rt_rules="$(ip rule show 2>/dev/null)" || return 1
+# iproute2 returns an error for an empty, not-yet-created FIB. Other
+# inspection failures must not be interpreted as an unused routing table.
+fsr_table_routes() {
+  _rt_out="$(LC_ALL=C ip route show table "$1" 2>&1)" || {
+    case "$_rt_out" in *"FIB table does not exist"*) return 0 ;; esac
+    return 1
+  }
+  printf '%s\n' "$_rt_out"
+}
+
+FSR_ROUTE_METRIC=19900
+
+# During a reinstall only the exact entries recorded by routes-sync are ours.
+# Discovery and a fresh route sync pass no ledger and require an empty table.
+fsr_table_free() {
+  case "$1" in 19[0-9]) ;; *) return 1 ;; esac
+  _rt_routes="$(fsr_table_routes "$1")" || return 1
+  _rt_ledger=/dev/null
+  if [ -n "${3:-}" ] && [ -e "$3" ]; then
+    [ -f "$3" ] && [ -r "$3" ] && [ ! -L "$3" ] || return 1
+    _rt_ledger="$3"
   fi
+  printf '%s\n%s\n' "$_rt_routes" "$2" |
+    awk -v table="$1" -v metric="$FSR_ROUTE_METRIC" '
+      FILENAME==ARGV[1] {
+        if ($4!=table || NF!=4) next
+        if ($1=="default" && $3==metric) dev=$2
+        if ($1==1500 || $1==1510) {
+          sub(/\/32$/, "", $2); sub(/\/32$/, "", $3)
+          owned[$1 ":",$2,$3]=1
+        }
+        next
+      }
+      NF==0 {next}
+      $1 !~ /^[0-9]+:$/ {
+        if (seen++ || $1!="default" || $2!="dev" || $3!=dev) exit 1
+        for (i=4; i<NF; i++) if ($i=="metric" && $(i+1)==metric) next
+        exit 1
+      }
+      {
+        for (i=1; i<NF; i++) if (($i=="lookup" || $i=="table") && $(i+1)==table) {
+          sub(/\/32$/, "", $3); sub(/\/32$/, "", $5)
+          if (NF!=7 || i!=6 || $2!="from" || $4!="to" || !owned[$1,$3,$5]) exit 1
+          delete owned[$1,$3,$5]
+        }
+      }' "$_rt_ledger" -
+}
+
+fsr_choose_route_table() {
+  _rt_rules="$(ip rule show 2>/dev/null)" || return 1
   for _rt in 199 198 197 196 195 194 193 192 191 190; do
-    _rt_routes="$(ip route show table "$_rt" 2>/dev/null || true)"
-    if [ -n "$_rt_routes" ]; then
-      case "$FSR_PLATFORM:$_rt_routes" in
-        keenetic_entware:*usque0*) ;;
-        *) continue ;;
-      esac
+    if fsr_table_free "$_rt" "$_rt_rules"; then
+      printf '%s\n' "$_rt"
+      return 0
     fi
-    if printf '%s\n' "$_rt_rules" | awk -v table="$_rt" '
-      { for (i=1; i<NF; i++) if ($i=="lookup" && $(i+1)==table) used=1 }
-      END { exit !used }'; then
-      continue
-    fi
-    printf '%s\n' "$_rt"
-    return 0
   done
   return 1
 }
 
-fsr_usque_managed() {
-  if [ "$FSR_PLATFORM" = openwrt ]; then
-    [ -x "$FSR_USQUE_BIN" ] && [ -s "$FSR_USQUE_DIR/config.json" ] &&
-      [ ! -e "$FSR_ETC/adopt" ]
+# A running FSR panel may keep its own port on an in-place install. An
+# unrelated lighttpd/uhttpd or an unreadable socket inventory is a conflict.
+fsr_panel_port_available() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$1" -gt 0 ] && [ "$1" -le 65535 ] || return 1
+  if fsr_pid_running "$FSR_PID" panel; then return 0; fi
+  if _sockets="$(netstat -lnt 2>/dev/null)" || _sockets="$(ss -lnt 2>/dev/null)"; then
+    printf '%s\n' "$_sockets" | awk -v port="$1" '
+      $1 ~ /^tcp/ || $1=="LISTEN" {
+        localaddr=($2=="LISTEN" ? $5 : $4)
+        sub(/^.*:/,"",localaddr)
+        if (localaddr==port) exit 1
+      }'
   else
-    [ -x /opt/etc/init.d/S97usque ]
+    [ -r /proc/net/tcp ] || return 1
+    for _tcp in /proc/net/tcp /proc/net/tcp6; do
+      [ -r "$_tcp" ] || continue
+      awk -v port="$(printf '%04X' "$1")" '
+        $4=="0A" {split($2,a,":"); if (a[2]==port) exit 1}' "$_tcp" || return 1
+    done
   fi
+}
+
+fsr_usque_owned() {
+  case "$FSR_PLATFORM" in keenetic_entware|openwrt) ;; *) return 1 ;; esac
+  [ -f "$FSR_ETC/usque.owned" ] && [ ! -L "$FSR_ETC/usque.owned" ] &&
+    [ "$(cat "$FSR_ETC/usque.owned" 2>/dev/null)" = 'Managed by FSR' ] &&
+    [ ! -e "$FSR_ETC/adopt" ] && [ ! -L "$FSR_ETC/adopt" ] &&
+    [ ! -L "$FSR_USQUE_BIN" ] && [ ! -L "$FSR_USQUE_DIR" ] &&
+    [ ! -L "$FSR_USQUE_DIR/config.json" ] || return 1
+  if [ "$FSR_PLATFORM" = keenetic_entware ]; then
+    [ ! -L /opt/etc/init.d/S97usque ] || return 1
+    [ -e /opt/etc/init.d/S97usque ] || return 0
+    [ -f /opt/etc/init.d/S97usque ] || return 1
+    # Also recognize the exact launch paths of the pre-0.3.5 FSR wrapper
+    # during migration. A standalone service must never be rewritten.
+    grep -qx '# Managed by FSR' /opt/etc/init.d/S97usque 2>/dev/null ||
+      { grep -Fq 'FSR_LIB=/opt/share/fsr/scripts/lib.sh' /opt/etc/init.d/S97usque &&
+        grep -Fq -- '--on-connect /opt/etc/usque/on-connect.sh' /opt/etc/init.d/S97usque; }
+  fi
+}
+
+fsr_usque_managed() {
+  fsr_usque_owned && [ -f "$FSR_USQUE_BIN" ] && [ -x "$FSR_USQUE_BIN" ] &&
+    [ -s "$FSR_USQUE_DIR/config.json" ] || return 1
+  [ "$FSR_PLATFORM" = openwrt ] ||
+    { [ -x /opt/etc/init.d/S97usque ] && grep -qx '# Managed by FSR' /opt/etc/init.d/S97usque; }
 }
 
 fsr_restart_usque() {

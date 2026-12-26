@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.3.4
+FSR_VERSION=0.3.5
 
 fsr_ensure_run_dir() {
   [ ! -L "$FSR_RUN" ] || return 1
@@ -28,6 +28,19 @@ fsr_update_unlock() {
 fsr_d2k_busy() {
   [ "$FSR_PLATFORM" = keenetic_entware ] && [ -r /opt/d2k/state/update.json ] &&
     jq -e '.busy=="installing"' /opt/d2k/state/update.json >/dev/null 2>&1
+}
+# Call once at an entry point, before any side effect. Internal service and
+# route helpers run under this same reservation without acquiring it again.
+fsr_begin_operation() {
+  fsr_ensure_run_dir && fsr_update_lock || return 1
+  trap 'fsr_update_unlock' 0
+  trap 'exit 1' HUP INT TERM
+  if fsr_d2k_busy; then
+    trap - 0 HUP INT TERM
+    fsr_update_unlock
+    return 1
+  fi
+  return 0
 }
 
 # Prepare privately, then commit by renaming a sibling. /tmp and /opt need
@@ -66,6 +79,7 @@ fsr_valid_conf_key() {
 
 fsr_load_conf() {
   # Safe defaults
+  FSR_CONF_LOADED=0
   FSR_PORT="8095"
   PROFILE="auto"
   LAN_IFACE="$FSR_LAN_DEFAULT"
@@ -115,6 +129,8 @@ fsr_load_conf() {
       \'*\') _v="${_v#\'}"; _v="${_v%\'}" ;;
     esac
     _v="$(fsr_sanitize_conf_val "$_v")"
+    fsr_valid_conf_key "$_k" || continue
+    FSR_CONF_LOADED=1
     case "$_k" in
       FSR_PORT)                FSR_PORT="$_v" ;;
       PROFILE)                 PROFILE="$_v" ;;
@@ -145,25 +161,28 @@ fsr_load_conf() {
   done < "$FSR_CONF"
 }
 
-fsr_set_conf() {
+fsr_set_conf() (
   key="$1"
-  fsr_valid_conf_key "$key" || return 1
-  val="$(fsr_sanitize_conf_val "$2")"
-  tmp="$FSR_CONF.tmp.$$"
-  mkdir -p "$FSR_ETC"
+  fsr_valid_conf_key "$key" || exit 1
+  val="$(fsr_sanitize_conf_val "$2")" || exit 1
+  umask 077
+  mkdir -p "${FSR_CONF%/*}" || exit 1
+  [ ! -L "$FSR_CONF" ] && { [ ! -e "$FSR_CONF" ] || [ -f "$FSR_CONF" ]; } || exit 1
+  tmp="$(mktemp "$FSR_CONF.tmp.XXXXXX")" || exit 1
+  trap 'rm -f "$tmp"' 0
+  trap 'exit 1' HUP INT TERM
   if [ -f "$FSR_CONF" ]; then
     awk -v k="$key" -v v="$val" '
       BEGIN { found = 0 }
       $0 ~ "^" k "=" { print k "=\"" v "\""; found = 1; next }
       { print }
       END { if (!found) print k "=\"" v "\"" }
-    ' "$FSR_CONF" > "$tmp"
+    ' "$FSR_CONF" > "$tmp" || exit 1
   else
-    printf '%s="%s"\n' "$key" "$val" > "$tmp"
+    printf '%s="%s"\n' "$key" "$val" > "$tmp" || exit 1
   fi
-  chmod 600 "$tmp" 2>/dev/null || true
-  mv "$tmp" "$FSR_CONF"
-}
+  [ -s "$tmp" ] && chmod 600 "$tmp" && mv -f "$tmp" "$FSR_CONF"
+)
 
 fsr_log() {
   msg="$1"
@@ -316,41 +335,93 @@ fsr_clean_list() {
   }' "$file"
 }
 
-fsr_backup_create() {
-  label="${1:-$(date '+%Y%m%d-%H%M%S')}"
+# A snapshot is published only after every present file has been copied.
+# Recompute the inventory locally instead of following paths in a manifest.
+fsr_snapshot_manifest() (
+  cd "$1" || exit 1
+  set +f
+  LC_ALL=C; export LC_ALL
+  for _file in fsr.conf presets/*.list fsr-smartdns.conf lighttpd.conf S97usque \
+      usque/config.json usque/routes.sh usque/on-connect.sh usque/on-disconnect.sh; do
+    [ ! -L "$_file" ] || exit 1
+    [ -e "$_file" ] || continue
+    [ -f "$_file" ] && sha256sum "$_file" || exit 1
+  done
+)
+
+fsr_snapshot_valid() (
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/fsr.conf" ] && [ -s "$1/fsr.conf" ] || exit 1
+  for _part in fsr.conf presets usque meta.txt manifest; do
+    [ ! -L "$1/$_part" ] || exit 1
+  done
+  FSR_CONF="$1/fsr.conf"
+  fsr_load_conf || exit 1
+  [ "$FSR_CONF_LOADED" = 1 ] || exit 1
+  case "$ROUTE_TABLE" in 19[0-9]) ;; *) exit 1 ;; esac
+  case "$FSR_PORT" in ''|*[!0-9]*) exit 1 ;; esac
+  [ "$FSR_PORT" -gt 0 ] && [ "$FSR_PORT" -le 65535 ] &&
+    fsr_valid_ifname "$LAN_IFACE" && fsr_valid_ifname "$USQUE_IFACE" || exit 1
+  for _part in presets usque; do
+    [ ! -e "$1/$_part" ] || [ -d "$1/$_part" ] || exit 1
+  done
+  # Validate even legacy files before replacing any live settings.
+  _actual="$(fsr_snapshot_manifest "$1")" || exit 1
+  if [ -e "$1/manifest" ] || grep -qx 'FORMAT=2' "$1/meta.txt" 2>/dev/null; then
+    [ -d "$1/presets" ] && [ -f "$1/manifest" ] && [ -s "$1/manifest" ] && [ -f "$1/meta.txt" ] || exit 1
+    [ "$_actual" = "$(cat "$1/manifest")" ] || exit 1
+  fi
+)
+
+fsr_backup_file() {
+  [ ! -L "$1" ] || return 1
+  [ -e "$1" ] || return 0
+  [ -f "$1" ] && cp -f "$1" "$2" && chmod "$3" "$2"
+}
+
+fsr_backup_create() (
+  umask 077
+  set +f
+  label="${1:-$(date '+%Y%m%d-%H%M%S')-$$}"
   reason="${2:-Ручной бэкап}"
+  case "$label" in ''|latest|*[!A-Za-z0-9_-]*) exit 1 ;; esac
   dest="$FSR_BACKUP/$label"
-  mkdir -p "$FSR_BACKUP" "$dest" 2>/dev/null || return 1
-  chmod 700 "$FSR_BACKUP" "$dest" 2>/dev/null || true
-  if [ -f "$FSR_CONF" ]; then
-    cp -f "$FSR_CONF" "$dest/fsr.conf" 2>/dev/null || return 1
-    chmod 600 "$dest/fsr.conf" 2>/dev/null || true
-  fi
-  if [ -d "$FSR_PRESETS" ]; then
-    mkdir -p "$dest/presets" 2>/dev/null || return 1
+  [ -s "$FSR_CONF" ] && [ -f "$FSR_CONF" ] && [ ! -L "$FSR_CONF" ] &&
+    [ ! -L "$FSR_BACKUP" ] && [ ! -e "$dest" ] && [ ! -L "$dest" ] &&
+    [ ! -d "$FSR_BACKUP/latest.path" ] || exit 1
+  mkdir -p "$FSR_BACKUP" && chmod 700 "$FSR_BACKUP" || exit 1
+  stage="$(mktemp -d "$FSR_BACKUP/.snapshot.XXXXXX")" || exit 1
+  trap 'rm -rf "$stage"' 0
+  trap 'exit 1' HUP INT TERM
+  mkdir "$stage/presets" || exit 1
+  fsr_backup_file "$FSR_CONF" "$stage/fsr.conf" 600 || exit 1
+  [ ! -L "$FSR_PRESETS" ] || exit 1
+  if [ -e "$FSR_PRESETS" ]; then
+    [ -d "$FSR_PRESETS" ] && [ -r "$FSR_PRESETS" ] && [ -x "$FSR_PRESETS" ] || exit 1
     for _pf in "$FSR_PRESETS"/*.list; do
-      [ -f "$_pf" ] || continue
-      cp -f "$_pf" "$dest/presets/" 2>/dev/null || return 1
+      fsr_backup_file "$_pf" "$stage/presets/${_pf##*/}" 600 || exit 1
     done
   fi
-  if [ "$FSR_PLATFORM" != openwrt ] && [ -d /opt/etc/usque ]; then
-    mkdir -p "$dest/usque"
-    chmod 700 "$dest/usque" 2>/dev/null || true
-    for f in /opt/etc/usque/config.json /opt/etc/usque/routes.sh /opt/etc/usque/on-connect.sh /opt/etc/usque/on-disconnect.sh; do
-      if [ -f "$f" ]; then
-        cp -f "$f" "$dest/usque/"
-        chmod 600 "$dest/usque/$(basename "$f")" 2>/dev/null || true
-      fi
+  if fsr_usque_owned; then
+    mkdir "$stage/usque" || exit 1
+    for _name in config.json routes.sh on-connect.sh on-disconnect.sh; do
+      fsr_backup_file "$FSR_USQUE_DIR/$_name" "$stage/usque/$_name" 600 || exit 1
     done
+    if [ "$FSR_PLATFORM" = keenetic_entware ]; then
+      fsr_backup_file /opt/etc/init.d/S97usque "$stage/S97usque" 700 || exit 1
+    fi
   fi
-  [ -f "$FSR_ETC/smartdns.conf" ] && cp -f "$FSR_ETC/smartdns.conf" "$dest/fsr-smartdns.conf" && chmod 600 "$dest/fsr-smartdns.conf" 2>/dev/null || true
+  fsr_backup_file "$FSR_ETC/smartdns.conf" "$stage/fsr-smartdns.conf" 600 || exit 1
   if [ "$FSR_PLATFORM" = keenetic_entware ]; then
-    [ -f /opt/etc/init.d/S97usque ] && cp -f /opt/etc/init.d/S97usque "$dest/S97usque" && chmod 700 "$dest/S97usque" 2>/dev/null || true
-    [ -f "$FSR_ETC/lighttpd.conf" ] && cp -f "$FSR_ETC/lighttpd.conf" "$dest/lighttpd.conf" && chmod 600 "$dest/lighttpd.conf" 2>/dev/null || true
+    fsr_backup_file "$FSR_ETC/lighttpd.conf" "$stage/lighttpd.conf" 600 || exit 1
   fi
-  printf 'TS=%s\nLABEL=%s\nREASON=%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')" "$label" "$reason" > "$dest/meta.txt" 2>/dev/null || return 1
-  rm -f "$FSR_BACKUP/latest"
-  ln -s "$dest" "$FSR_BACKUP/latest" 2>/dev/null || printf '%s\n' "$dest" > "$FSR_BACKUP/latest.path"
+  printf 'FORMAT=2\nTS=%s\nLABEL=%s\nREASON=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$label" "$reason" > "$stage/meta.txt" || exit 1
+  fsr_snapshot_manifest "$stage" > "$stage/manifest" && fsr_snapshot_valid "$stage" || exit 1
+  printf '%s\n' "$dest" > "$stage/latest.path" || exit 1
+  mv "$stage" "$dest" || exit 1
+  if ! mv -f "$dest/latest.path" "$FSR_BACKUP/latest.path"; then
+    rm -rf "$dest"
+    exit 1
+  fi
   _arm_keep=""
   [ -f "$FSR_RUN/arm.state" ] && _arm_keep="$(awk '{print $2}' "$FSR_RUN/arm.state" 2>/dev/null || echo '')"
   _cnt=0
@@ -362,8 +433,16 @@ fsr_backup_create() {
     fi
   done
   fsr_log "backup created: $label ($reason)"
-  echo "$dest"
-}
+  printf '%s\n' "$dest"
+)
+
+# Manual callers need a usable, published path even when an I/O error
+# happens while writing the very last file of the snapshot.
+fsr_checkpoint() (
+  _path="$(fsr_backup_create "" "Ручной бэкап")" || exit 1
+  [ -n "$_path" ] && [ -s "$_path/fsr.conf" ] && [ -s "$_path/manifest" ] || exit 1
+  printf '%s\n' "$_path"
+)
 
 fsr_auto_checkpoint() {
   reason="${1:-Авто-точка}"
@@ -390,16 +469,67 @@ fsr_smartdns_port() {
 
 # PID files can survive a crash and the kernel may reuse a process number.
 # Match both private arguments even when opkg replaced the executable on disk.
-fsr_owns_smartdns() {
+fsr_owns_pid() {
   case "$1" in ''|0*|1|*[!0-9]*) return 1 ;; esac
-  [ -r "/proc/$1/cmdline" ] || return 1
-  tr '\000' '\n' < "/proc/$1/cmdline" 2>/dev/null | awk -v c="$FSR_ETC/smartdns.conf" -v p="$FSR_RUN/smartdns.pid" '
-    NR==1 { sub(/^.*\//,""); exe=($0=="smartdns") }
-    prev=="-c" && $0==c {conf=1}
-    prev=="-p" && $0==p {pid=1}
-    {prev=$0}
-    END {exit !(exe && conf && pid)}'
+  [ "${#1}" -le 7 ] && [ -r "/proc/$1/cmdline" ] || return 1
+  tr '\000' '\n' 2>/dev/null < "/proc/$1/cmdline" |
+    awk -v kind="$2" -v etc="$FSR_ETC" -v run="$FSR_RUN" -v www="$FSR_WWW" \
+        -v httpd="$FSR_HTTPD" -v wd="$FSR_SCRIPTS/usque-watchdog.sh" \
+        -v bin="$FSR_USQUE_BIN" -v dir="$FSR_USQUE_DIR" '
+      NR==1 { exe=$0; name=exe; sub(/^.*\//,"",name) }
+      NR==2 { first=$0 }
+      NR==3 { second=$0 }
+      prev=="-f" && $0==etc "/lighttpd.conf" {light=1}
+      prev=="-h" && $0==www {web=1}
+      prev=="-c" && $0==etc "/smartdns.conf" {dns=1}
+      prev=="-p" && $0==run "/smartdns.pid" {pid=1}
+      prev=="-c" && $0==dir "/config.json" {cfg=1}
+      prev=="--on-connect" && $0==dir "/on-connect.sh" {hook=1}
+      $0=="nativetun" {tun=1}
+      {prev=$0}
+      END {
+        if (kind=="panel") exit !(name==httpd && ((name=="lighttpd" && light) || (name=="uhttpd" && web)))
+        if (kind=="watchdog") exit !((exe==wd && first=="loop") ||
+          ((name=="sh" || name=="ash") && first==wd && second=="loop"))
+        if (kind=="usque") exit !(exe==bin && cfg && hook && tun)
+        if (kind=="smartdns") exit !(name=="smartdns" && dns && pid)
+        exit 1
+      }'
 }
+
+fsr_owns_smartdns() { fsr_owns_pid "$1" smartdns; }
+
+fsr_pid_running() {
+  [ -f "$1" ] && [ ! -L "$1" ] && _fsr_pid="$(cat "$1" 2>/dev/null)" &&
+    fsr_owns_pid "$_fsr_pid" "$2" && kill -0 "$_fsr_pid" 2>/dev/null
+}
+
+fsr_stop_pid() (
+  [ ! -L "$1" ] || exit 1
+  [ -e "$1" ] || exit 0
+  [ -f "$1" ] || exit 1
+  pid="$(cat "$1")" || exit 1
+  # Do not turn an inaccessible live process into a successful stop.
+  case "$pid" in
+    ''|0*|1|*[!0-9]*) ;;
+    *) if [ -d "/proc/$pid" ] && [ ! -r "/proc/$pid/cmdline" ]; then exit 1; fi ;;
+  esac
+  if fsr_owns_pid "$pid" "$2"; then
+    kill -TERM "$pid" 2>/dev/null || { ! fsr_owns_pid "$pid" "$2" || exit 1; }
+    for delay in 1 2 3; do
+      fsr_owns_pid "$pid" "$2" || break
+      sleep 1
+    done
+    if fsr_owns_pid "$pid" "$2"; then
+      [ "$2" = smartdns ] || exit 1
+      kill -KILL "$pid" 2>/dev/null || exit 1
+      sleep 1
+      if fsr_owns_pid "$pid" "$2"; then exit 1; fi
+    fi
+  fi
+  # A new owner may have written a fresh PID while the old process exited.
+  [ ! -e "$1" ] || { [ "$(cat "$1")" = "$pid" ] && rm -f "$1"; }
+)
 
 # Keep only public exit metadata. Never store trace IP, headers or account data.
 fsr_warp_trace() {

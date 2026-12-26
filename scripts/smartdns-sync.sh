@@ -28,16 +28,7 @@ provider_doh_url() {
 
 # Verify the process even when the PID file is stale.
 stop_fsr_smartdns() {
-  # Stop ONLY the FSR-owned smartdns process recorded in SD_PID
-  if [ -f "$SD_PID" ]; then
-    _p="$(cat "$SD_PID" 2>/dev/null)"
-    if fsr_owns_smartdns "$_p"; then
-      kill "$_p" 2>/dev/null || true
-      sleep 1
-      fsr_owns_smartdns "$_p" && kill -9 "$_p" 2>/dev/null || true
-    fi
-    rm -f "$SD_PID"
-  fi
+  fsr_stop_pid "$SD_PID" smartdns
 }
 
 generate_conf() {
@@ -103,9 +94,8 @@ generate_conf() {
       done
       echo ""
     fi
-  } > "$tmp"
-  chmod 600 "$tmp" 2>/dev/null || true
-  mv "$tmp" "$SD_CONF"
+  } > "$tmp" || return 1
+  [ ! -d "$SD_CONF" ] && chmod 600 "$tmp" && mv "$tmp" "$SD_CONF"
 }
 
 start_fsr_smartdns() {
@@ -113,7 +103,7 @@ start_fsr_smartdns() {
     fsr_log "smartdns-sync: binary smartdns not installed"
     return 1
   fi
-  stop_fsr_smartdns
+  stop_fsr_smartdns || return 1
   smartdns -c "$SD_CONF" -p "$SD_PID" >/dev/null 2>&1 || return 1
   sleep 1
   if [ -f "$SD_PID" ]; then
@@ -140,7 +130,7 @@ case "${1:-apply}" in
         exit 1
       fi
     else
-      stop_fsr_smartdns
+      stop_fsr_smartdns || exit 1
       fsr_log "smartdns-sync: mode=${SMARTDNS_MODE:-external}, FSR smartdns stopped"
       exit 0
     fi

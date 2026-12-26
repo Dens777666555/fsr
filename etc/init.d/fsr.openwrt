@@ -39,10 +39,12 @@ start_service() {
     procd_open_instance warp
     procd_set_param command "$FSR_SCRIPTS/usque-openwrt.sh"
     procd_set_param respawn 60 5 5
+    procd_set_param pidfile "$FSR_RUN/usque.pid"
     procd_set_param stderr 1
     procd_close_instance
     procd_open_instance watchdog
     procd_set_param command "$FSR_SCRIPTS/usque-watchdog.sh" loop
+    procd_set_param pidfile "$FSR_RUN/watchdog.pid"
     procd_set_param respawn 3600 5 5
     procd_close_instance
   elif ip link show "$USQUE_IFACE" 2>/dev/null | grep -q 'UP'; then
@@ -54,9 +56,9 @@ start_service() {
 
 stop_service() {
   fsr_init_config || return 1
-  "$FSR_SCRIPTS/opera-proxy.sh" stop || fsr_log "FSR: Opera Proxy stop failed"
-  "$FSR_SCRIPTS/smartdns-sync.sh" stop
-  "$FSR_SCRIPTS/routes-sync.sh" down
+  "$FSR_SCRIPTS/opera-proxy.sh" stop &&
+    "$FSR_SCRIPTS/smartdns-sync.sh" stop &&
+    "$FSR_SCRIPTS/routes-sync.sh" down
 }
 
 service_triggers() {
