@@ -75,7 +75,7 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.3.0-dev | Scope: $_scope"
+    echo "FSR Version: 0.3.0 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -589,7 +589,7 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.3.0-dev",
+  "version": "0.3.0",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -1727,7 +1727,7 @@ case "$ACTION" in
   check_all_updates)
     require_post_csrf
     # 1. FSR
-    FSR_CUR="0.3.0-dev"
+    FSR_CUR="0.3.0"
     # 2. D2K
     D2K_CUR=""
     if [ "$FSR_PLATFORM" != openwrt ]; then
@@ -1788,7 +1788,7 @@ case "$ACTION" in
         ok: true,
         ts: $ts,
         items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.3.0-dev (проверяйте новые релизы на GitHub)"},
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.3.0 (проверяйте новые релизы на GitHub)"},
           {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
           {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
           {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}
