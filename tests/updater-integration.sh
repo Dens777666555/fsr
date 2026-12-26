@@ -1,7 +1,40 @@
 #!/bin/sh
-# Sourced by linux-netns.sh after the network tests. Only modify private copies.
-[ "$$" = 1 ] && [ "$FSR_SCRIPTS" = "$box/share/scripts" ] &&
-  [ "$FSR_RUN" = "$box/run" ] && [ "$TEST_PLATFORM" = openwrt ] || exit 1
+# Direct runs create a private installation with offline fixtures. The Linux
+# CI parent also exercises actual processes and sockets in its PID/net namespaces.
+set -eu
+kernel_tests=0
+if [ "${0##*/}" = updater-integration.sh ]; then
+  ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
+  box="$(mktemp -d "${TMPDIR:-/tmp}/fsr-integration.XXXXXX")"
+  trap 'rm -rf "$box"' 0
+  TEST_JQ="$(command -v jq)"
+  export TEST_JQ
+  . "$ROOT/tests/cgi-fixture.sh"
+  setup_cgi
+  token=""
+  origin=http://router
+  bearer="Bearer fixture-token"
+  cat >> "$FSR_LIB" <<'STUB'
+pidof() { if [ -f "$FSR_RUN/foreign" ]; then echo 999999; else return 1; fi; }
+fsr_owns_smartdns() { return 1; }
+ip() { return 1; }
+STUB
+  # Git for Windows uses native jq, and ships unzip but not always zip.
+  case "$(uname -s)" in
+    MSYS*|MINGW*)
+      jq() { "$TEST_JQ" -b "$@"; }
+      printf '\njq() { "$TEST_JQ" -b "$@"; }\n' >> "$FSR_LIB"
+      if ! command -v zip >/dev/null 2>&1; then
+        bsdtar="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
+        zip() { shift; "$bsdtar" -a -cf "$@"; }
+      fi ;;
+  esac
+  printf '\nfsr_update_dns_socket() { [ -e "$FSR_RUN/socket" ]; }\n' >> "$FSR_SCRIPTS/updater.sh"
+else
+  [ "$$" = 1 ] && [ "$FSR_SCRIPTS" = "$box/share/scripts" ] &&
+    [ "$FSR_RUN" = "$box/run" ] && [ "$TEST_PLATFORM" = openwrt ] || exit 1
+  kernel_tests=1
+fi
 echo "Testing the updater CGI against offline release fixtures"
 export releases="$box/releases"
 mkdir -p "$releases" "$FSR_SHARE/bin" "$FSR_USQUE_DIR"
@@ -18,6 +51,14 @@ curl() {
     shift
   done
   case "$1" in
+    'http://127.0.0.1:18095/cgi-bin/api.cgi?action=status&lite=1')
+      [ "$output" = /dev/null ] && [ "$limit" -le 3 ] || return 1
+      echo probe >> "$FSR_RUN/probes"
+      case "$(cat "$releases/mode")" in
+        http_failed) echo 503 ;;
+        retry) if [ "$(wc -l < "$FSR_RUN/probes")" -lt 2 ]; then echo 302; else echo 200; fi ;;
+        *) return 1 ;;
+      esac ;;
     https://api.github.com/repos/Dens777666555/fsr/releases/latest)
       [ "$limit" = 5 ] && cat "$releases/fsr.json" ;;
     https://api.github.com/repos/Diniboy1123/usque/releases/latest)
@@ -34,13 +75,24 @@ opkg() {
     "status smartdns") cat "$releases/status" ;;
     update) [ ! -e "$releases/feed-failure" ] ;;
     list-upgradable) echo 'smartdns - 1-r1 - 1-r2' ;;
-    "upgrade smartdns") [ -s "$FSR_RUN/arm.state" ] ;;
+    "upgrade smartdns")
+      [ -s "$FSR_RUN/arm.state" ] || return 1
+      case "$(cat "$releases/upgrade")" in
+        unchanged) return 0 ;;
+        missing) : > "$releases/status" ;;
+        *) printf 'Package: smartdns\nVersion: 1-r2\nStatus: install user installed\n' > "$releases/status" ;;
+      esac ;;
     *) return 1 ;;
   esac
 }
 MOCKS
 cat > "$FSR_RUN/init" <<'INIT'
 #!/bin/sh
+if [ "$1" = restart ]; then
+  echo restart > "$FSR_RUN/restarted"
+  [ "$(cat "$releases/mode")" != recovery_failed ] || exit 1
+  exit 0
+fi
 [ "$1" = restart_tunnel ] || exit 1
 [ -e "$releases/restart-failure" ] || exit 0
 rm "$releases/restart-failure"
@@ -82,8 +134,17 @@ jq -e '.items[0].available and .items[0].latest=="v9.0.0"' "$box/json" >/dev/nul
 archive=fsr-v9.0.0.tar.gz
 cat > "$releases/install.sh" <<'INSTALL'
 #!/bin/sh
-[ "$1" = --adopt ] && [ "$FSR_SELF_UPDATE" = 1 ] && [ -d "$FSR_RUN/updater.lock" ] || exit 1
+[ "$1" = --adopt ] && [ "$FSR_SELF_UPDATE" = 1 ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
+[ -s "$FSR_RUN/prev-fsr/share/.installed" ] && [ -x "$FSR_RUN/prev-fsr/init" ] || exit 1
 echo done > "$FSR_RUN/installed"
+echo new > "$FSR_SHARE/.installed"
+touch "$FSR_SHARE/new-file"
+rm -f "$FSR_SHARE/old-file"
+printf '#!/bin/sh\necho new\n' > "$FSR_BIN/fsr"
+if [ "$(cat "$releases/mode")" != retry ]; then
+  printf '#!/bin/sh\nexit 1\n' > "$FSR_RUN/init"
+fi
+case "$(cat "$releases/mode")" in install_failed|recovery_failed) exit 1 ;; esac
 INSTALL
 touch "$releases/entry"
 for name in '../outside' "$box/absolute"; do
@@ -102,14 +163,62 @@ cgi POST fsr_update_install
 expect_failure 502
 [ ! -e "$FSR_RUN/installed" ] && [ ! -e "$box/absolute" ] && [ ! -e "$FSR_RUN/arm.state" ] || exit 1
 (cd "$releases" && sha256sum "$archive" > SHA256SUMS)
+printf 'FSR_PORT="18095"\n' > "$FSR_CONF"
+printf '#!/bin/sh\necho old\n' > "$FSR_BIN/fsr"
+chmod 755 "$FSR_BIN/fsr"
+echo old > "$FSR_SHARE/.installed"
+touch "$FSR_SHARE/old-file"
+wait_for_update() {
+  tries=0
+  while [ -d "$FSR_RUN/update.lock" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 25 ] || return 1
+    sleep 1
+  done
+}
+
+# Fail before invoking the installer if a previous recovery is still pending.
+mkdir "$FSR_RUN/prev-fsr"
+echo preserve > "$FSR_RUN/prev-fsr/old"
 cgi POST fsr_update_install
-grep -q '^Status: 202 ' "$box/response"
-jq -e '.ok and .started and .armed' "$box/json" >/dev/null
-[ -d "$FSR_RUN/updater.lock" ]
-confirm_update FSR
-for delay in 1 2 3 4 5; do [ -d "$FSR_RUN/updater.lock" ] || break; sleep 1; done
-[ -f "$FSR_RUN/installed" ] && [ ! -e "$FSR_RUN/updater.lock" ] || exit 1
-echo 'PASS: CGI tokens, version checks, SHA-256, TAR validation and background FSR installation'
+expect_failure 500
+[ "$(cat "$FSR_RUN/prev-fsr/old")" = preserve ] && [ ! -e "$FSR_RUN/installed" ] || exit 1
+rm "$FSR_RUN/prev-fsr/old"
+rmdir "$FSR_RUN/prev-fsr"
+
+for mode in install_failed http_failed recovery_failed retry; do
+  echo "$mode" > "$releases/mode"
+  rm -f "$FSR_RUN/installed" "$FSR_RUN/probes" "$FSR_RUN/restarted"
+  cgi POST fsr_update_install
+  grep -q '^Status: 202 ' "$box/response"
+  jq -e '.ok and .started and .armed' "$box/json" >/dev/null
+  [ -d "$FSR_RUN/update.lock" ] && [ -d "$FSR_RUN/prev-fsr" ] || exit 1
+  confirm_update FSR
+  wait_for_update
+  [ -f "$FSR_RUN/installed" ]
+  cgi GET status
+  if [ "$mode" = recovery_failed ]; then
+    jq -e '.fsr_update | .state=="recovery_failed" and .error=="install_failed"' "$box/json" >/dev/null
+    grep -q 'snapshot retained' "$FSR_RUN/updater.log"
+    [ -f "$FSR_RUN/prev-fsr/share/old-file" ] && [ -x "$FSR_RUN/prev-fsr/init" ] || exit 1
+    mv "$FSR_RUN/prev-fsr" "$box/retained"
+    continue
+  fi
+  [ ! -e "$FSR_RUN/prev-fsr" ]
+  if [ "$mode" = retry ]; then
+    jq -e '.fsr_update | .state=="installed" and .error==null' "$box/json" >/dev/null
+    [ "$(wc -l < "$FSR_RUN/probes")" -eq 2 ] && [ ! -e "$FSR_RUN/restarted" ] || exit 1
+    [ "$("$FSR_BIN/fsr")" = new ] && [ -f "$FSR_SHARE/new-file" ] || exit 1
+  else
+    jq -e --arg reason "$mode" '.fsr_update | .state=="rolled_back" and .error==$reason' "$box/json" >/dev/null
+    [ "$(cat "$FSR_RUN/restarted")" = restart ] && [ "$("$FSR_BIN/fsr")" = old ] || exit 1
+    [ "$(cat "$FSR_SHARE/.installed")" = old ] && [ -e "$FSR_SHARE/old-file" ] && [ ! -e "$FSR_SHARE/new-file" ] || exit 1
+    grep -q "$mode" "$FSR_RUN/updater.log"
+    if [ "$mode" = http_failed ]; then [ "$(wc -l < "$FSR_RUN/probes")" -gt 1 ]; fi
+    echo "PASS: restored and restarted after $mode"
+  fi
+done
+echo 'PASS: FSR snapshot guard, failed installer, failed HTTP, rollback and successful retry'
 
 archive=usque_2.0.0_linux_arm64.zip
 printf '#!/bin/sh\necho "usque version: v2.0.0"\n' > "$releases/usque"
@@ -152,34 +261,81 @@ cgi POST usque_update_install
 confirm_update usque
 echo 'PASS: usque SHA-256, ZIP paths, ownership, rollback after restart failure and replacement'
 
-# Use a standalone process. Some CI images ship sleep as a multicall binary
-# that will not start with an argv[0] of smartdns.
-cc -x c -o "$box/smartdns" - <<'STANDIN'
+# A foreign S97usque exists, but FSR never installed the binary. Rewrite all
+# Keenetic paths only in the private fixture, including D2K's shared busy check.
+mkdir -p "$box/opt/etc/init.d" "$box/opt/sbin" "$box/d2k/state" "$box/traffic"
+for f in "$FSR_LIB" "$FSR_SCRIPTS/platform.sh" "$FSR_WWW/cgi-bin/api.cgi"; do
+  sed "s|/opt/d2k/|$box/d2k/|g;s|/tmp/d2k/|$box/traffic/|g;s|/opt/etc/|$box/opt/etc/|g;s|/opt/sbin/usque|$box/opt/sbin/usque|g" \
+    "$f" > "$box/rewrite"
+  cat "$box/rewrite" > "$f"
+done
+TEST_PLATFORM=keenetic_entware
+token=fixture-token
+printf '#!/bin/sh\necho "$1" >> "$FSR_RUN/usque.calls"\necho "usque version: v1.0.0"\n' > "$box/opt/sbin/usque"
+printf '#!/bin/sh\necho "$1" >> "$FSR_RUN/keenetic-restarts"\n' > "$box/opt/etc/init.d/S97usque"
+chmod 755 "$box/opt/sbin/usque" "$box/opt/etc/init.d/S97usque"
+cgi POST usque_update_install
+expect_failure 409
+jq -e '.code=="unsupported"' "$box/json" >/dev/null
+cgi POST check_all_updates
+jq -e '.items[2].available==false' "$box/json" >/dev/null
+[ ! -e "$FSR_RUN/usque.calls" ] && [ ! -e "$FSR_RUN/keenetic-restarts" ] || exit 1
+echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
+cgi POST usque_update_install
+confirm_update usque
+[ "$(cat "$FSR_RUN/keenetic-restarts")" = restart ]
+"$box/opt/sbin/usque" version | grep -Fq v2.0.0
+TEST_PLATFORM=openwrt
+token=""
+echo 'PASS: Keenetic usque ownership enforced before execution or restart'
+
+if [ "$kernel_tests" = 1 ]; then
+  # Use a standalone process. BusyBox sleep may reject argv[0] of smartdns.
+  cc -x c -o "$box/smartdns" - <<'STANDIN'
 #include <unistd.h>
-int main(void) { alarm(30); pause(); return 0; }
+#include <netinet/in.h>
+#include <sys/socket.h>
+int main(int argc, char **argv) {
+    if (argc == 6) {
+        struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons(18554),
+                                    .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+        int fd = socket(AF_INET, SOCK_DGRAM, 0);
+        if (fd < 0 || bind(fd, (struct sockaddr *)&addr, sizeof(addr))) return 1;
+    }
+    alarm(60);
+    pause();
+    return 0;
+}
 STANDIN
-"$box/smartdns" -c "$box/system.conf" -p "$box/system.pid" &
-other_dns=$!
-sleep 1
-# A stale FSR PID must not be enough to signal a running foreign instance.
-echo "$other_dns" > "$FSR_RUN/smartdns.pid"
-"$FSR_SCRIPTS/smartdns-sync.sh" stop
-kill -0 "$other_dns"
+  "$box/smartdns" -c "$box/system.conf" -p "$box/system.pid" &
+  other_dns=$!
+  sleep 1
+  # A stale FSR PID must not be enough to signal a running foreign instance.
+  echo "$other_dns" > "$FSR_RUN/smartdns.pid"
+  "$FSR_SCRIPTS/smartdns-sync.sh" stop
+  kill -0 "$other_dns"
+else
+  touch "$FSR_RUN/foreign"
+fi
 : > "$FSR_RUN/opkg.calls"
 cgi POST smartdns_update_install
 expect_failure 409
 jq -e '.code=="foreign_dns"' "$box/json" >/dev/null
-"$box/smartdns" -c "$FSR_ETC/smartdns.conf" -p "$FSR_RUN/smartdns.pid" &
-owned_dns=$!
-echo "$owned_dns" > "$FSR_RUN/smartdns.pid"
-sleep 1
-fsr_owns_smartdns "$owned_dns"
-"$FSR_SCRIPTS/smartdns-sync.sh" stop
-rc=0; wait "$owned_dns" 2>/dev/null || rc=$?
-[ "$rc" = 143 ]
-kill -0 "$other_dns"
-kill "$other_dns"
-wait "$other_dns" 2>/dev/null || true
+if [ "$kernel_tests" = 1 ]; then
+  "$box/smartdns" -c "$FSR_ETC/smartdns.conf" -p "$FSR_RUN/smartdns.pid" &
+  owned_dns=$!
+  echo "$owned_dns" > "$FSR_RUN/smartdns.pid"
+  sleep 1
+  fsr_owns_smartdns "$owned_dns"
+  "$FSR_SCRIPTS/smartdns-sync.sh" stop
+  rc=0; wait "$owned_dns" 2>/dev/null || rc=$?
+  [ "$rc" = 143 ]
+  kill -0 "$other_dns"
+  kill "$other_dns"
+  wait "$other_dns" 2>/dev/null || true
+else
+  rm "$FSR_RUN/foreign"
+fi
 mv "$releases/status" "$releases/saved"
 cgi POST smartdns_update_install
 expect_failure 409
@@ -192,29 +348,98 @@ expect_failure 502
 if grep -q '^upgrade' "$FSR_RUN/opkg.calls"; then exit 1; fi
 rm "$releases/feed-failure"
 printf '#!/bin/sh\necho "$*" >> "$FSR_RUN/sync.calls"\n' > "$FSR_SCRIPTS/smartdns-sync.sh"
-for mode in external local; do
+reset_version() {
   : > "$FSR_RUN/opkg.calls"
-  printf 'SMARTDNS_MODE="%s"\nMOD_SMARTDNS="1"\n' "$mode" > "$FSR_CONF"
+  printf 'Package: smartdns\nVersion: 1-r1\nStatus: install user installed\n' > "$releases/status"
+  echo "$1" > "$releases/upgrade"
+}
+close_failed_change() {
+  t="$(awk '{print $1}' "$FSR_RUN/arm.state")"
+  cgi POST confirm_net "{\"token\":\"$t\"}"
+  jq -e '.ok and .confirmed' "$box/json" >/dev/null
+}
+reset_version unchanged
+cgi POST smartdns_update_install
+expect_failure 409
+jq -e '.code=="unchanged"' "$box/json" >/dev/null
+[ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/sync.calls" ] || exit 1
+reset_version missing
+cgi POST smartdns_update_install
+expect_failure 502
+jq -e '.code=="version_unknown"' "$box/json" >/dev/null
+close_failed_change
+reset_version changed
+printf 'SMARTDNS_MODE="external"\nMOD_SMARTDNS="1"\n' > "$FSR_CONF"
+cgi POST smartdns_update_install
+confirm_update SmartDNS
+[ ! -e "$FSR_RUN/sync.calls" ]
+[ "$(cat "$FSR_RUN/opkg.calls")" = "$(printf 'status smartdns\nupdate\nupgrade smartdns\nstatus smartdns')" ]
+if [ "$kernel_tests" = 1 ]; then
+  "$box/smartdns" -c "$FSR_ETC/smartdns.conf" -p "$FSR_RUN/smartdns.pid" listen &
+  owned_dns=$!
+  echo "$owned_dns" > "$FSR_RUN/smartdns.pid"
+  sleep 1
+  fsr_owns_smartdns "$owned_dns"
+fi
+for port in 18555 18554; do
+  reset_version changed
+  printf 'SMARTDNS_MODE="local"\nMOD_SMARTDNS="1"\nSMARTDNS_PORT="%s"\n' "$port" > "$FSR_CONF"
   cgi POST smartdns_update_install
-  confirm_update SmartDNS
-  [ "$(cat "$FSR_RUN/opkg.calls")" = "$(printf 'status smartdns\nupdate\nupgrade smartdns')" ]
-  if [ "$mode" = external ]; then [ ! -e "$FSR_RUN/sync.calls" ]; fi
+  if [ "$port" = 18555 ]; then
+    expect_failure 502
+    jq -e '.code=="dns_socket"' "$box/json" >/dev/null
+    close_failed_change
+    if [ "$kernel_tests" = 0 ]; then touch "$FSR_RUN/socket"; fi
+  else
+    confirm_update SmartDNS
+  fi
 done
-[ "$(cat "$FSR_RUN/sync.calls")" = apply ]
-
+if [ "$kernel_tests" = 1 ]; then
+  kill "$owned_dns"
+  wait "$owned_dns" 2>/dev/null || true
+fi
+[ "$(cat "$FSR_RUN/sync.calls")" = "$(printf 'apply\napply')" ]
 [ -z "$(find "$FSR_RUN" "$FSR_SHARE/bin" -name 'update.*' -o -name '*.update.*' -o -name updater.lock)" ]
-echo 'PASS: SmartDNS package and service isolation, stale PID and failed opkg index'
+echo 'PASS: SmartDNS isolation, failed feed, unchanged/missing version and socket check'
 
 # Use private D2K state and a recording stub. A restart may temporarily remove live.json.
 TEST_PLATFORM=keenetic_entware
 token=fixture-token
 bearer=""
-mkdir -p "$box/d2k/state" "$box/traffic"
-sed "s|/opt/d2k/|$box/d2k/|g;s|/tmp/d2k/|$box/traffic/|g;s|/opt/etc/init.d/S99d2k|$box/fake-init|g" \
-  "$ROOT/www/cgi-bin/api.cgi" > "$FSR_WWW/cgi-bin/api.cgi"
 printf '#!/bin/sh\necho "$*" >> "$FSR_RUN/d2k.calls"\n' > "$box/d2k/d2k-update.sh"
-cp "$box/d2k/d2k-update.sh" "$box/fake-init"
-chmod 755 "$box/d2k/d2k-update.sh" "$box/fake-init" "$FSR_WWW/cgi-bin/api.cgi"
+cp "$box/d2k/d2k-update.sh" "$box/opt/etc/init.d/S99d2k"
+chmod 755 "$box/d2k/d2k-update.sh" "$box/opt/etc/init.d/S99d2k"
+mkdir "$FSR_RUN/update.lock"
+cp "$FSR_CONF" "$box/before"
+cgi POST d2k_update_install
+expect_failure 409
+jq -e '.code=="updater_busy"' "$box/json" >/dev/null
+cgi POST toggle '{"module":"telegram","enable":0}'
+jq -e '.ok==false and .code=="updater_busy" and (.error|length)>0' "$box/json" >/dev/null
+cmp "$FSR_CONF" "$box/before"
+[ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/d2k.calls" ] || exit 1
+rmdir "$FSR_RUN/update.lock"
+# The asynchronous D2K launcher keeps the reservation after the CGI returns.
+cat > "$box/opt/etc/init.d/S99d2k" <<'LAUNCHER'
+#!/bin/sh
+[ "$1" = update-install ] || exit 1
+for tick in 1 2 3 4 5; do
+  [ -e "$FSR_RUN/hold" ] || break
+  sleep 1
+done
+echo released > "$FSR_RUN/launched"
+LAUNCHER
+touch "$FSR_RUN/hold"
+cgi POST d2k_update_install
+jq -e '.ok and .started' "$box/json" >/dev/null
+[ -d "$FSR_RUN/update.lock" ]
+cgi POST fsr_update_install
+expect_failure 409
+jq -e '.code=="updater_busy"' "$box/json" >/dev/null
+rm "$FSR_RUN/hold"
+wait_for_update
+grep -qx released "$FSR_RUN/launched"
+echo 'PASS: shared lock blocks competing updates and network mutations'
 printf 'r1\n' > "$box/d2k/release-id"
 upd="$box/d2k/state/update.json"
 cat > "$upd" <<'UPD'
@@ -227,6 +452,9 @@ cgi POST check_all_updates
 jq -e '.items[1] | .id=="d2k" and .busy and .latest=="r2" and .update.latest.notes=="<img>"' "$box/json" >/dev/null
 cgi POST d2k_update_check
 jq -e '.ok and .update.busy=="installing"' "$box/json" >/dev/null
+cgi POST usque_update_install
+expect_failure 409
+jq -e '.code=="updater_busy"' "$box/json" >/dev/null
 cgi POST d2k_update_install
 jq -e '.ok==false and (.error|length)>0' "$box/json" >/dev/null
 [ ! -e "$FSR_RUN/d2k.calls" ]
@@ -251,3 +479,20 @@ cgi GET status
 jq -e '.d2k.present and .d2k.update==null' "$box/json" >/dev/null
 [ "$(cat "$FSR_RUN/d2k.calls")" = check ]
 echo 'PASS: D2K update status independent of live traffic, busy guard and explicit checks only'
+
+# Exercise the complete selfcheck JSON path with private cache and no network.
+TEST_PLATFORM=openwrt
+printf 'MOD_TELEGRAM="1"\nTG_BACKEND="usque"\n' > "$FSR_CONF"
+cat >> "$FSR_LIB" <<'CHECKS'
+ip() { [ "$*" = 'rule show' ] && cat "$FSR_RUN/rules"; }
+nslookup() { return 1; }
+nft() { return 1; }
+CHECKS
+sed 's|/tmp/fsr-last-selfcheck|$FSR_RUN/last-selfcheck|g' "$FSR_SCRIPTS/selfcheck.sh" > "$box/check.sh"
+echo '15100: other' > "$FSR_RUN/rules"
+FSR_LIB="$FSR_LIB" sh "$box/check.sh" --json > "$box/check.json"
+jq -e '.checks[] | select(.id=="telegram") | .status=="warn" and (.detail|contains("1510"))' "$box/check.json" >/dev/null
+printf '1510: one\n1511: other\n1510: two\n' > "$FSR_RUN/rules"
+FSR_LIB="$FSR_LIB" sh "$box/check.sh" --json > "$box/check.json"
+jq -e '.checks[] | select(.id=="telegram") | .status=="ok" and (.detail|startswith("2 "))' "$box/check.json" >/dev/null
+echo 'PASS: selfcheck handles zero or multiple Telegram rules with priority 1510'

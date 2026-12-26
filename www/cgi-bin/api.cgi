@@ -138,7 +138,7 @@ build_diag_text() {
 # Delay the CGI headers for actions with explicit HTTP error codes.
 case "$ACTION" in
   opera_status|opera_enable|opera_region|\
-  fsr_update_install|usque_update_install|smartdns_update_install) DEFER_HEADERS=1 ;;
+  fsr_update_install|usque_update_install|smartdns_update_install|d2k_update_install) DEFER_HEADERS=1 ;;
   *) DEFER_HEADERS=0; header_json ;;
 esac
 
@@ -210,15 +210,34 @@ arm_rollback() {
   fi
 }
 
+require_update_lock() {
+  if fsr_update_lock; then
+    if ! fsr_d2k_busy; then return 0; fi
+    fsr_update_unlock
+  fi
+  api_error "409 Conflict" updater_busy "A component update is in progress. Try again later."
+}
+
 require_checkpoint_and_arm() {
-  _reason="$1"
-  _cp="$(fsr_auto_checkpoint "$_reason")" || _cp=""
+  # The updater calls this while already holding the lock. Other requests
+  # reserve it until arm.state takes over, closing the check-to-arm race.
+  if [ "${2:-}" != updater ]; then
+    require_update_lock
+    trap 'fsr_update_unlock; exit 1' HUP INT TERM
+  fi
+  _cp="$(fsr_auto_checkpoint "$1")" || _cp=""
+  _atok=""
+  if [ -n "$_cp" ]; then _atok="$(arm_rollback "$_cp")"; fi
+  if [ "${2:-}" != updater ]; then
+    trap - HUP INT TERM
+    fsr_update_unlock
+  fi
   if [ -z "$_cp" ]; then
     response_headers "500 Internal Server Error"
     printf '{"ok":false,"error":"Не удалось создать точку отката (проверьте свободное место на диске) — изменение отменено"}\n'
     exit 0
   fi
-  _atok="$(arm_rollback "$_cp")"
+
   if [ -z "$_atok" ]; then
     response_headers "500 Internal Server Error"
     printf '{"ok":false,"error":"Не удалось запустить таймер автоотката — изменение отменено"}\n'
@@ -566,6 +585,11 @@ EOF
   CSRF_JSON="$(fsr_ensure_csrf_token | jq -Rs .)"
   ARMED_ROLLBACK=false
   [ -f "$FSR_RUN/arm.state" ] && ARMED_ROLLBACK=true
+  FSR_UPDATE_JSON=null
+  if [ -r "$FSR_RUN/updater.status" ]; then
+    FSR_UPDATE_JSON="$(jq -cse 'select(length==1) | .[0] | select(type=="object")
+      | {state, version, error}' "$FSR_RUN/updater.status" 2>/dev/null)" || FSR_UPDATE_JSON=null
+  fi
 
   # Cached last selfcheck summary
   LAST_SC="null"
@@ -631,6 +655,7 @@ EOF
 {
   "ok": true,
   "version": "$FSR_VERSION",
+  "fsr_update": $FSR_UPDATE_JSON,
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -750,6 +775,7 @@ apply_list_routes() {
 if [ "$FSR_PLATFORM" = openwrt ]; then
   case "$ACTION" in
     d2k_*|return_to_d2k)
+      response_headers "409 Conflict"
       printf '{"ok":false,"error":"D2K is unavailable on OpenWrt"}\n'
       exit 0 ;;
   esac
@@ -1463,16 +1489,24 @@ case "$ACTION" in
     ;;
   d2k_update_install)
     require_post_csrf
-    read_d2k_update
-    if d2k_installing; then
-      printf '{"ok":false,"error":"Идёт установка обновления D2K..."}\n'
-    elif [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-      /opt/etc/init.d/S99d2k update-install >/dev/null 2>&1 &
-      fsr_log "d2k update-install triggered"
-      printf '{"ok":true,"started":true}\n'
-    else
-      printf '{"ok":false,"error":"S99d2k not found"}\n'
+    require_update_lock
+    if [ -f "$FSR_RUN/arm.state" ]; then
+      fsr_update_unlock
+      api_error "409 Conflict" busy "Network change pending"
     fi
+    if [ ! -x /opt/etc/init.d/S99d2k ]; then
+      fsr_update_unlock
+      api_error "503 Service Unavailable" missing "S99d2k not found"
+    fi
+    (
+      trap '' HUP
+      trap 'fsr_update_unlock' 0
+      trap 'exit 1' INT TERM
+      /opt/etc/init.d/S99d2k update-install
+    ) </dev/null >/dev/null 2>&1 &
+    fsr_log "d2k update-install triggered"
+    response_headers
+    printf '{"ok":true,"started":true}\n'
     ;;
   d2k_restart)
     require_post_csrf
@@ -1757,7 +1791,7 @@ case "$ACTION" in
     . "$FSR_SCRIPTS/updater.sh"
     fsr_update_checkpoint() {
       [ ! -f "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
-      require_checkpoint_and_arm "$1"
+      require_checkpoint_and_arm "$1" updater
     }
     _component="${ACTION%_update_install}"
     _atok=""
@@ -1766,7 +1800,7 @@ case "$ACTION" in
     if [ "$_rc" != 0 ]; then
       # A failure before mutation, or a fully restored binary, needs no delayed restart.
       case "$_component:$_rc" in
-        *:9|usque:11|smartdns:14|smartdns:15)
+        *:9|usque:11|smartdns:14|smartdns:15|smartdns:16)
           [ -z "$_atok" ] || "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
       esac
       case "$_rc" in
@@ -1781,6 +1815,9 @@ case "$ACTION" in
         12|15) api_error "502 Bad Gateway" opkg_failed "SmartDNS package update failed" ;;
         13) api_error "500 Internal Server Error" recovery_failed "Could not restore usque automatically" ;;
         14) api_error "409 Conflict" foreign_dns "System SmartDNS is active. Update the package manually." ;;
+        16) api_error "409 Conflict" unchanged "SmartDNS version did not change after upgrade" ;;
+        17) api_error "502 Bad Gateway" dns_socket "Local SmartDNS is not listening on its configured port" ;;
+        18) api_error "502 Bad Gateway" version_unknown "Could not verify the installed SmartDNS version" ;;
         *) api_error "500 Internal Server Error" update_failed "Component update failed" ;;
       esac
     fi

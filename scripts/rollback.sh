@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR safe rollback script (hardened v0.2: prevents .. traversal, verifies canonical path, restores services)
+# FSR safe rollback script (hardened v0.3: prevents .. traversal, verifies canonical path, restores services)
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
@@ -49,7 +49,7 @@ OLD_PORT="${FSR_PORT:-8095}"
 [ -r "$FSR_CONF" ] && { fsr_load_conf; OLD_PORT="${FSR_PORT:-8095}"; }
 
 if [ -f "$src/fsr.conf" ]; then
-  cp -f "$src/fsr.conf" "$FSR_CONF" && chmod 600 "$FSR_CONF" 2>/dev/null || ERR=1
+  fsr_restore_file "$src/fsr.conf" "$FSR_CONF" 600 || ERR=1
 fi
 if [ -d "$src/presets" ]; then
   mkdir -p "$FSR_PRESETS"
@@ -63,13 +63,13 @@ if [ "$FSR_PLATFORM" != openwrt ] && [ -d "$src/usque" ]; then
 fi
 S97_RESTORED=0
 if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$src/S97usque" ]; then
-  cp -f "$src/S97usque" /opt/etc/init.d/S97usque && chmod +x /opt/etc/init.d/S97usque 2>/dev/null && S97_RESTORED=1 || ERR=1
+  if fsr_restore_file "$src/S97usque" /opt/etc/init.d/S97usque 755; then S97_RESTORED=1; else ERR=1; fi
 fi
 if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$src/lighttpd.conf" ]; then
-  cp -f "$src/lighttpd.conf" /opt/etc/fsr/lighttpd.conf && chmod 600 /opt/etc/fsr/lighttpd.conf 2>/dev/null || true
+  fsr_restore_file "$src/lighttpd.conf" "$FSR_ETC/lighttpd.conf" 600 || ERR=1
 fi
 if [ -f "$src/fsr-smartdns.conf" ]; then
-  cp -f "$src/fsr-smartdns.conf" "$FSR_ETC/smartdns.conf" && chmod 600 "$FSR_ETC/smartdns.conf" 2>/dev/null || ERR=1
+  fsr_restore_file "$src/fsr-smartdns.conf" "$FSR_ETC/smartdns.conf" 600 || ERR=1
 fi
 
 # Reload restored config and re-apply network & panel state honestly
@@ -89,11 +89,15 @@ if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
 fi
 if [ "${FSR_PORT:-8095}" != "$OLD_PORT" ]; then
   LAN_IP="$(fsr_detect_lan_ip)"
-  if [ "$FSR_PLATFORM" != openwrt ] && [ -f /opt/etc/fsr/lighttpd.conf.template ]; then
-    fsr_ensure_run_dir
-    sed -e "s|__LAN_IP__|${LAN_IP}|g" -e "s|__FSR_PORT__|${FSR_PORT:-8095}|g" \
-      /opt/etc/fsr/lighttpd.conf.template > "$FSR_RUN/lighttpd.rb.$$" && \
-      chmod 600 "$FSR_RUN/lighttpd.rb.$$" && mv "$FSR_RUN/lighttpd.rb.$$" /opt/etc/fsr/lighttpd.conf
+  if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$FSR_ETC/lighttpd.conf.template" ]; then
+    if fsr_ensure_run_dir && _conf="$(mktemp "$FSR_RUN/lighttpd.XXXXXX")"; then
+      sed -e "s|__LAN_IP__|$LAN_IP|g" -e "s|__FSR_PORT__|${FSR_PORT:-8095}|g" \
+        "$FSR_ETC/lighttpd.conf.template" > "$_conf" &&
+        fsr_restore_file "$_conf" "$FSR_ETC/lighttpd.conf" 600 || ERR=1
+      rm -f "$_conf"
+    else
+      ERR=1
+    fi
   fi
   [ -x "$FSR_INIT" ] && (sleep 1; "$FSR_INIT" restart >/dev/null 2>&1) &
 fi

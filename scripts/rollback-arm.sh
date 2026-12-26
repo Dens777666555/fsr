@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR 60-second Dead-Man's Switch auto-rollback (v0.2.2: token-bound & preserves original confirmed checkpoint)
+# FSR 60-second Dead-Man's Switch auto-rollback (v0.3, token-bound & preserves original confirmed checkpoint)
 # Usage:
 #   rollback-arm.sh arm <backup_id> [seconds]   # starts countdown, preserves earliest unconfirmed backup_id, prints arm_token
 #   rollback-arm.sh confirm <arm_token>         # cancels countdown ONLY if token matches

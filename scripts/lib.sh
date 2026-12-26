@@ -1,10 +1,10 @@
 #!/bin/sh
-# FSR common shell library (POSIX / BusyBox ash — hardened v0.2)
+# FSR common shell library (POSIX / BusyBox ash — hardened v0.3)
 # POSIX sh has no portable way to discover a sourced file's path.
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.3.1
+FSR_VERSION=0.3.2
 
 fsr_ensure_run_dir() {
   [ ! -L "$FSR_RUN" ] || return 1
@@ -12,6 +12,39 @@ fsr_ensure_run_dir() {
     (umask 077 && mkdir -p "$FSR_RUN") || return 1
   fi
 }
+
+# Reserve the same slot while arming a network change and while installing.
+# A running 0.3.1 updater may still hold its old lock during handover.
+fsr_update_lock() {
+  [ ! -d "$FSR_RUN/updater.lock" ] &&
+    (umask 077; mkdir "$FSR_RUN/update.lock" 2>/dev/null)
+}
+
+fsr_update_unlock() {
+  rmdir "$FSR_RUN/update.lock" 2>/dev/null || true
+}
+
+# An external D2K update can outlive the process that requested it.
+fsr_d2k_busy() {
+  [ "$FSR_PLATFORM" = keenetic_entware ] && [ -r /opt/d2k/state/update.json ] &&
+    jq -e '.busy=="installing"' /opt/d2k/state/update.json >/dev/null 2>&1
+}
+
+# Prepare privately, then commit by renaming a sibling. /tmp and /opt need
+# not share a filesystem, so a direct mv from FSR_RUN can copy and truncate.
+fsr_restore_file() (
+  umask 077
+  [ -f "$1" ] && [ ! -L "$1" ] && [ ! -d "$2" ] || exit 1
+  fsr_ensure_run_dir || exit 1
+  _tmp="$(mktemp "$FSR_RUN/restore.XXXXXX")" || exit 1
+  _stage=""
+  trap 'rm -f "$_tmp"; [ -z "$_stage" ] || rm -f "$_stage"' 0
+  trap 'exit 1' HUP INT TERM
+  cp -p "$1" "$_tmp" || exit 1
+  if [ -n "${3:-}" ]; then chmod "$3" "$_tmp" || exit 1; fi
+  _stage="$(mktemp "$2.fsr.XXXXXX")" || exit 1
+  mv -f "$_tmp" "$_stage" && mv -f "$_stage" "$2"
+)
 
 fsr_sanitize_conf_val() {
   # Strict allowlist of safe config characters (no spaces, quotes, shell metachars)
@@ -346,6 +379,13 @@ fsr_auto_checkpoint() {
     return 0
   fi
   return 1
+}
+
+fsr_smartdns_port() {
+  case "${SMARTDNS_PORT:-}" in
+    ''|*[!0-9]*|5353) echo 5354 ;;
+    *) printf '%s\n' "$SMARTDNS_PORT" ;;
+  esac
 }
 
 # PID files can survive a crash and the kernel may reuse a process number.

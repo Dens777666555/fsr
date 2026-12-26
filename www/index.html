@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=4"></script>
+  <script src="/i18n.js?v=5"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -949,7 +949,12 @@
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
       border-radius: 9999px; padding: 10px 20px;
       font-size: 12.5px; font-weight: 600;
-      opacity: 0; pointer-events: none; transition: opacity 0.25s ease; z-index: 80;
+      width: max-content; max-width: min(92vw, 560px); text-align: center;
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease; z-index: 100;
+    }
+    .sc-overlay.open ~ .toast {
+      bottom: max(10px, env(safe-area-inset-bottom)); border-radius: 18px;
+      background: #242731; color: #fff;
     }
     .toast.show { opacity: 1; }
     .fade-in { animation: fadeUp 0.24s ease; }
@@ -1145,7 +1150,7 @@
       .fam-crystal-img { width: 62px; height: 62px; }
       .fam-crystal-glyph svg { width: 18px; height: 18px; }
       .lg-track-step { font-size: 9.5px; padding: 4px 1px; }
-      .toast { bottom: 82px; max-width: 92vw; text-align: center; }
+      .toast { bottom: 82px; }
       .tbl-wrap { -webkit-overflow-scrolling: touch; box-shadow: inset -12px 0 12px -12px rgba(0,0,0,0.22); }
       .sc-card { max-height: 86dvh; padding: 14px 15px; }
       .sc-foot { justify-content: stretch; }
@@ -1189,7 +1194,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.2</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.3</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -2179,7 +2184,7 @@
     </div>
   </div>
 
-  <div id="toast" class="toast glass"></div>
+  <div id="toast" class="toast glass" role="status"></div>
 
   <script src="/assets.js?v=4"></script>
   <script>
@@ -2520,7 +2525,7 @@
           : (d2k.mode === "monitor" ? t("monitoring") : (!d2k.mode || d2k.mode === "off" ? t("off") : d2k.mode));
         const pre = data.presets || {};
 
-        $("fsrVersion").textContent = "v" + (data.version || "0.1").split(".").slice(0, 2).join(".");
+        $("fsrVersion").textContent = "v" + (data.version || "0.3").split(".").slice(0, 2).join(".");
         if (!refresh) $("pollBadge").textContent = new Date().toTimeString().slice(0, 8);
 
         // Modules (3 cards: Telegram, WARP, SmartDNS — D2K controlled in main block)
@@ -3803,7 +3808,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.2.5") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.3.2") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
