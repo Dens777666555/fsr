@@ -104,11 +104,35 @@ confirm_change
 [ ! -e "$FSR_RUN/opera-proxy.pid" ]
 if grep -q ':46A0 .* 0A ' /proc/net/tcp; then exit 1; fi
 
+# Same priority, table and even interface do not establish FSR ownership.
+ip rule add from 192.0.2.0/24 to 203.0.113.44 lookup 199 priority 1500
+ip rule add from 192.0.2.9 lookup main priority 1490
+echo 192.0.2.9 >> "$FSR_PRESETS/exclude_clients.list"
+ip route add default dev usque0 metric 202 table 199
+echo 'ROUTE_TABLE="198"' >> "$FSR_CONF"
 ip link set usque0 down
 if "$routes" up; then echo 'expected fail-open' >&2; exit 1; fi
 "$routes" down
 if nft list table inet fsr_masque >/dev/null 2>&1; then exit 1; fi
-if ip -4 rule show | grep -q 'lookup 199'; then exit 1; fi
+ip rule show > "$box/remaining"
+grep -q 'to 203.0.113.44 lookup 199' "$box/remaining"
+grep -q 'from 192.0.2.9 lookup main' "$box/remaining"
+if grep -Eq 'to 198.51.100.0/24 lookup 199|from 192.0.2.4 lookup main' "$box/remaining"; then exit 1; fi
+ip rule del from 192.0.2.0/24 to 203.0.113.44 lookup 199 priority 1500
+ip rule del from 192.0.2.9 lookup main priority 1490
+# A link-down event may remove the kernel route. Test explicit coexistence
+# on a live link as well.
+ip link set usque0 up
+ip route del default dev usque0 metric 202 table 199 2>/dev/null || true
+echo 'ROUTE_TABLE="199"' >> "$FSR_CONF"
+"$routes" up
+ip route add default dev usque0 metric 202 table 199
+"$routes" down
+ip route show table 199 > "$box/remaining"
+grep -q 'metric 202' "$box/remaining"
+if grep -q 'metric 19900' "$box/remaining"; then exit 1; fi
+ip route del default dev usque0 metric 202 table 199
+ip link set usque0 down
 [ "$peer" = "$(nft list table inet fsr_test_peer)" ]
 [ ! -e "$FSR_RUN/usque-loc" ]
 echo 'PASS: isolated nftables, policy routes, CGI/CSRF and Opera lifecycle'

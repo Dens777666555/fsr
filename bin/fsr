@@ -5,6 +5,10 @@ export PATH
 
 FSR_LIB="$(dirname "$0")/../share/fsr/scripts/lib.sh"
 . "$FSR_LIB"
+case "${1:-status}" in
+  start|stop|restart|sync|backup|rollback)
+    fsr_begin_operation || { echo "FSR: another operation is in progress" >&2; exit 1; } ;;
+esac
 fsr_load_conf
 
 case "${1:-status}" in
@@ -12,11 +16,8 @@ case "${1:-status}" in
     echo "FSR — $FSR_PLATFORM, $(fsr_detect_model) ($(fsr_detect_arch), $(fsr_detect_ram_mb) MB RAM, profile=$PROFILE)"
     echo "Web UI    : http://$(fsr_detect_lan_ip "$LAN_IFACE"):$FSR_PORT"
     echo -n "Panel     : "; "$FSR_INIT" status
-    if [ "$FSR_PLATFORM" = openwrt ]; then
-      ip link show "$USQUE_IFACE" 2>/dev/null || echo "$USQUE_IFACE: down"
-    elif [ -x /opt/etc/init.d/S97usque ]; then
-      echo "usque0    : $(/opt/etc/init.d/S97usque status | tr '\n' ' ')"
-    fi
+    ip link show "$USQUE_IFACE" 2>/dev/null || echo "$USQUE_IFACE: down"
+    if ! fsr_usque_managed; then echo "WARP is not managed by FSR"; fi
     printf 'Opera     : '
     "$FSR_SCRIPTS/opera-proxy.sh" status
     if [ "$FSR_PLATFORM" = openwrt ]; then
@@ -37,7 +38,7 @@ case "${1:-status}" in
     "$FSR_SCRIPTS/selfcheck.sh"
     ;;
   backup)
-    fsr_backup_create
+    fsr_checkpoint || { echo "FSR: backup failed" >&2; exit 1; }
     ;;
   rollback)
     "$FSR_SCRIPTS/rollback.sh" "${2:-}"

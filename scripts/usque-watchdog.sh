@@ -11,8 +11,8 @@ if [ "${1:-}" = loop ]; then
   done
 fi
 . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
+fsr_begin_operation || exit 0
 fsr_load_conf
-fsr_ensure_run_dir
 
 [ "${WARP_WATCHDOG:-1}" = "1" ] || exit 0
 fsr_usque_managed || exit 0
@@ -44,7 +44,7 @@ echo "$fails" > "$FAIL_FILE"
 
 if [ "$fails" -ge 2 ]; then
   # Immediate Fail-Open: drop tunnel routes so user traffic never hangs on a stalled tunnel!
-  "$SCRIPT_DIR/routes-sync.sh" down >/dev/null 2>&1 || true
+  "$SCRIPT_DIR/routes-sync.sh" down >/dev/null 2>&1 || exit 1
 
   if [ "${USQUE_TRANSPORT:-auto}" = "auto" ]; then
     cur_mode="$(cat "$MODE_FILE" 2>/dev/null || echo h3)"
@@ -58,6 +58,6 @@ if [ "$fails" -ge 2 ]; then
   else
     fsr_log "watchdog: $IFACE не отвечает ($fails подряд) — Fail-Open + мягкий перезапуск usque"
   fi
-  fsr_restart_usque >/dev/null 2>&1 || true
+  fsr_restart_usque >/dev/null 2>&1 || exit 1
   rm -f "$FAIL_FILE"
 fi

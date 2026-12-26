@@ -8,3 +8,4 @@ backup/
 config.json
 fsr.conf
 local/
+/dist/

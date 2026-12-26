@@ -99,10 +99,7 @@ inventory_openwrt() {
   fi
   echo "[2/5] LAN=$LAN_IFACE $LAN_IP ($LAN_SUB) | DNS=${EXT_DNS:-system} | procd + uhttpd + nftables"
   echo "      --adopt=$ADOPT | Пакеты:${MISSING_PKGS:- нет недостающих}"
-  if [ "$DRY_RUN" = 0 ]; then
-    install_deps
-    ip rule show >/dev/null 2>&1 || die "Нужен ip с поддержкой ip rule."
-  fi
+  # Package installation follows the read-only checks and backup.
 }
 
 inventory_entware() {
@@ -125,10 +122,13 @@ inventory_entware() {
 
   USQ_STATE="не установлен"
   USQ_ACTION="скачать $ARCH (с проверкой SHA-256) + WARP + S97usque"
-  if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    USQ_LATEST="$(curl -q -s --proto '=https' --proto-redir '=https' -m 4 -H 'User-Agent: FSR-Installer' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null || echo '')"
+  if [ "$ADOPT" = 0 ] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    USQ_LATEST="$(curl -q -s --proto '=https' --proto-redir '=https' -m 4 -H 'User-Agent: FSR-Installer' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null || true)"
   fi
-  if [ -x /opt/sbin/usque ]; then
+  if [ "$ADOPT" = 1 ]; then
+    USQ_STATE="внешнее управление"
+    USQ_ACTION="сохранить бинарник, профиль и службу"
+  elif [ -x /opt/sbin/usque ] && fsr_usque_owned; then
     USQ_CUR="$(/opt/sbin/usque version 2>/dev/null | awk 'NR==1 {print $NF; exit}' | tr -d '\r\n')"
     USQ_STATE="${USQ_CUR:-установлен}"
     if [ -n "$USQ_LATEST" ] && [ -n "$USQ_CUR" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; then
@@ -136,7 +136,7 @@ inventory_entware() {
     elif [ -x /opt/etc/init.d/S97usque ]; then
       USQ_ACTION="пропустить (актуален)"
     else
-      USQ_ACTION="создать S97usque и маршруты table 199"
+      USQ_ACTION="создать S97usque и маршруты FSR"
     fi
   fi
 
@@ -152,9 +152,6 @@ inventory_entware() {
     DNS_ACTION="оставить в режиме standby"
   fi
 
-  if [ "$ADOPT" = "0" ] && [ -x /opt/etc/init.d/S97usque ] && [ -x /opt/etc/init.d/S99d2k ]; then
-    ADOPT=1
-  fi
 
   echo ""
   echo "[2/5] Сводка опроса роутера:"
@@ -165,6 +162,36 @@ inventory_entware() {
   echo "  • Режим       : $([ "$ADOPT" = "1" ] && echo "бережный --adopt" || echo "полная установка")"
   echo ""
 }
+
+# Inventory is read-only, including on a real install. In particular, no
+# package index, lock, directory or file is created before these checks.
+NEW_CONF=0
+[ -f "$FSR_CONF" ] || NEW_CONF=1
+if [ "$NEW_CONF" = 1 ]; then
+  CHOSEN_RT="$(fsr_choose_route_table)" || die "Нет свободной таблицы 190–199 или недоступен ip rule."
+  echo "[FSR] Таблица маршрутизации: $CHOSEN_RT"
+fi
+if [ "$PANEL_UPDATE" = 0 ]; then
+  (
+    fsr_load_conf
+    fsr_panel_port_available "$FSR_PORT" || die "Порт панели $FSR_PORT занят или недоступен для проверки."
+    if [ "$NEW_CONF" = 0 ]; then
+      case "$ROUTE_TABLE" in 19[0-9]) ;; *) die "Недопустимая таблица FSR." ;; esac
+      rules="$(ip rule show 2>/dev/null)" &&
+        fsr_table_free "$ROUTE_TABLE" "$rules" "$FSR_RUN/routes.applied" ||
+        die "Таблица $ROUTE_TABLE уже занята или недоступна для проверки."
+    fi
+  ) || exit 1
+  if ! fsr_usque_owned; then
+    for _existing in "$FSR_USQUE_BIN" "$FSR_USQUE_DIR/config.json" "$FSR_USQUE_DIR/routes.sh" \
+        "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh"; do
+      if [ -e "$_existing" ] || [ -L "$_existing" ]; then ADOPT=1; fi
+    done
+    if [ "$FSR_PLATFORM" = keenetic_entware ] &&
+       { [ -e /opt/etc/init.d/S97usque ] || [ -L /opt/etc/init.d/S97usque ]; }; then ADOPT=1; fi
+    if ip link show usque0 2>/dev/null | grep -q 'UP'; then ADOPT=1; fi
+  fi
+fi
 
 if [ "$FSR_PLATFORM" = openwrt ]; then
   inventory_openwrt
@@ -177,15 +204,37 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
-# Pre-flight route table conflict check BEFORE creating any config or files!
-NEW_CONF=0
-if [ ! -f "$FSR_CONF" ]; then
-  NEW_CONF=1
-  CHOSEN_RT="$(fsr_choose_route_table)" || die "Не удалось найти свободную таблицу маршрутов в диапазоне 190–199."
-  echo "[FSR] Таблица маршрутизации: $CHOSEN_RT"
+# The very first snapshot contains the chosen defaults, not an empty folder.
+# A later install always snapshots the existing on-disk configuration.
+seed_initial() (
+  _seed="$(mktemp -d "$FSR_RUN/seed.XXXXXX")" || exit 1
+  trap 'rm -rf "$_seed"' 0
+  FSR_CONF="$_seed/fsr.conf"
+  cp "$SRC_DIR/etc/fsr.conf.example" "$FSR_CONF" || exit 1
+  fsr_set_conf PROFILE "$PROFILE" && fsr_set_conf GOMEMLIMIT_MB "$GOMEM" &&
+    fsr_set_conf LAN_IFACE "$LAN_IFACE" && fsr_set_conf LAN_SUBNET "$LAN_SUB" &&
+    fsr_set_conf SMARTDNS_PORT 5354 && fsr_set_conf ROUTE_TABLE "$CHOSEN_RT" || exit 1
+  if [ "$FSR_PLATFORM" = openwrt ]; then
+    fsr_set_conf MOD_D2K 0 && fsr_set_conf USQUE_TRANSPORT auto || exit 1
+  elif [ "$PROFILE" = lite ] || [ "$PROFILE" = standard ]; then
+    fsr_set_conf TG_BACKEND usque && fsr_set_conf MOD_D2K 1 || exit 1
+  fi
+  [ -d "$FSR_PRESETS" ] || FSR_PRESETS="$SRC_DIR/etc/presets"
+  fsr_backup_create initial "Исходная конфигурация FSR"
+)
+
+if [ "$PANEL_UPDATE" = 0 ]; then
+  fsr_begin_operation || die "Другая операция FSR ещё выполняется."
+  if [ "$NEW_CONF" = 1 ]; then
+    seed_initial >/dev/null || die "Не удалось создать начальную резервную копию FSR."
+  elif [ ! -d "$FSR_BACKUP/initial" ]; then
+    fsr_backup_create initial "Перед установкой FSR" >/dev/null || die "Не удалось сохранить исходную конфигурацию FSR."
+  else
+    fsr_auto_checkpoint "Перед обновлением FSR" >/dev/null || die "Не удалось создать точку отката FSR."
+  fi
+  install_deps
 fi
 
-# 3. Create initial backup BEFORE touching any system state!
 mkdir -p "$FSR_PRESETS" "$FSR_BACKUP" "$FSR_SCRIPTS" "$FSR_WWW/cgi-bin" "$FSR_BIN"
 if [ "$FSR_PLATFORM" = openwrt ]; then
   chmod 700 "$FSR_ETC"
@@ -193,24 +242,13 @@ if [ "$FSR_PLATFORM" = openwrt ]; then
 else
   mkdir -p /opt/var/run
 fi
-if [ "$PANEL_UPDATE" = 0 ]; then
-  if [ ! -d "$FSR_BACKUP/initial" ]; then
-    fsr_backup_create initial "Исходное состояние до установки FSR" >/dev/null || true
-  else
-    fsr_auto_checkpoint "Перед обновлением FSR" >/dev/null || true
-  fi
-fi
 
-if [ "$FSR_PLATFORM" != openwrt ]; then
-  install_deps
-  if netstat -tuln 2>/dev/null | grep -q ":${FSR_PORT:-8095} "; then
-    echo "[FSR] ВНИМАНИЕ: порт ${FSR_PORT:-8095} занят, проверьте FSR_PORT в $FSR_CONF"
-  fi
-fi
 
 # 4. Deploy FSR files
 echo "[4/5] Устанавливаю файлы FSR..."
-cp -f "$SRC_DIR/scripts/"*.sh "$FSR_SCRIPTS/"
+for script in "$SRC_DIR/scripts/"*.sh; do
+  [ "${script##*/}" = build-release.sh ] || cp -f "$script" "$FSR_SCRIPTS/"
+done
 chmod 755 "$FSR_SCRIPTS/"*.sh
 [ -x "$FSR_SCRIPTS/updater.sh" ] || die "Скрипт updater.sh не установлен."
 cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/i18n.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" "$FSR_WWW/"
@@ -236,26 +274,10 @@ for f in telegram.list youtube.list iptv.list exclude_clients.list custom.list; 
   fi
 done
 
-if [ ! -f "$FSR_CONF" ]; then
-  cp "$SRC_DIR/etc/fsr.conf.example" "$FSR_CONF"
-  chmod 600 "$FSR_CONF"
-  fsr_set_conf PROFILE "$PROFILE"
-  fsr_set_conf GOMEMLIMIT_MB "$GOMEM"
-  fsr_set_conf LAN_IFACE "$LAN_IFACE"
-  fsr_set_conf LAN_SUBNET "$LAN_SUB"
-  fsr_set_conf SMARTDNS_PORT "5354"
-  fsr_set_conf ROUTE_TABLE "$CHOSEN_RT"
-  if [ "$FSR_PLATFORM" = openwrt ]; then
-    fsr_set_conf MOD_D2K 0
-    fsr_set_conf USQUE_TRANSPORT auto
-  elif [ "$PROFILE" = lite ] || [ "$PROFILE" = standard ]; then
-    fsr_set_conf TG_BACKEND usque
-    fsr_set_conf MOD_D2K 1
-  fi
+if [ "$NEW_CONF" = 1 ]; then
+  fsr_restore_file "$FSR_BACKUP/initial/fsr.conf" "$FSR_CONF" 600 || die "Не удалось записать настройки FSR."
   fsr_load_conf
-  if [ "$ROUTE_TABLE" != "$CHOSEN_RT" ]; then
-    die "Не удалось сохранить номер таблицы $CHOSEN_RT в $FSR_CONF."
-  fi
+  [ "$ROUTE_TABLE" = "$CHOSEN_RT" ] || die "Не удалось сохранить номер таблицы $CHOSEN_RT."
 fi
 
 echo "[5/5] Применяю конфигурацию компонентов..."
@@ -265,6 +287,11 @@ if [ "$PANEL_UPDATE" = 0 ] && [ -n "$EXT_DNS" ] && { [ "$FSR_PLATFORM" != openwr
 fi
 
 install_usque() {
+  if ! fsr_usque_owned; then
+    [ ! -e "$FSR_USQUE_BIN" ] && [ ! -L "$FSR_USQUE_BIN" ] &&
+      [ ! -L "$FSR_USQUE_DIR" ] && [ ! -e "$FSR_USQUE_DIR/config.json" ] ||
+      die "Внешний usque оставлен без изменений."
+  fi
   NEED_USQ=0
   [ ! -x "$FSR_USQUE_BIN" ] && NEED_USQ=1
   if [ -n "$USQ_LATEST" ] && [ -n "${USQ_CUR:-}" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; then
@@ -320,17 +347,15 @@ install_usque() {
           chmod 755 "$FSR_USQUE_BIN.new"
           mv -f "$FSR_USQUE_BIN.new" "$FSR_USQUE_BIN"
           # Reusing a pre-existing executable never transfers ownership.
-          if [ "$FSR_PLATFORM" = keenetic_entware ]; then
-            _owner="$(mktemp "$FSR_ETC/usque.owned.XXXXXX")"
-            printf 'Managed by FSR\n' > "$_owner"
-            mv -f "$_owner" "$FSR_ETC/usque.owned"
-          fi
+          _owner="$(mktemp "$FSR_ETC/usque.owned.XXXXXX")"
+          printf 'Managed by FSR\n' > "$_owner"
+          mv -f "$_owner" "$FSR_ETC/usque.owned"
         fi
       fi
       rm -rf "$TMP_U"
     fi
   fi
-  [ -x "$FSR_USQUE_BIN" ] || die "Нет проверенного usque для $ARCH. Для внешнего туннеля используйте --adopt."
+  fsr_usque_owned && [ -x "$FSR_USQUE_BIN" ] || die "Нет проверенного usque для $ARCH. Для внешнего туннеля используйте --adopt."
   fsr_ensure_run_dir
   mkdir -p "$FSR_USQUE_DIR"
   chmod 700 "$FSR_USQUE_DIR" 2>/dev/null || true
@@ -362,6 +387,17 @@ install_usque() {
   fi
 }
 
+install_tunnel_hooks() {
+  fsr_usque_owned && [ -d "$FSR_USQUE_DIR" ] || return 1
+  for _hook in connect disconnect; do
+    _path="$FSR_USQUE_DIR/on-$_hook.sh"
+    [ ! -L "$_path" ] && [ ! -d "$_path" ] || return 1
+    _tmp="$(mktemp "$_path.XXXXXX")" || return 1
+    printf '#!/bin/sh\n# Managed by FSR\nexec "%s/routes-sync.sh" %s\n' "$FSR_SCRIPTS" "$_hook" > "$_tmp" &&
+      chmod 700 "$_tmp" && mv -f "$_tmp" "$_path" || return 1
+  done
+}
+
 if [ "$PANEL_UPDATE" = 1 ]; then
   echo "      Сохраняю настройки сети и управление внешними службами."
 elif [ "$FSR_PLATFORM" = openwrt ]; then
@@ -370,17 +406,11 @@ elif [ "$FSR_PLATFORM" = openwrt ]; then
   else
     mkdir -p "$FSR_SHARE/bin"
     install_usque
-    for _hook in connect disconnect; do
-      _action=up
-      [ "$_hook" != disconnect ] || _action=down
-      printf '#!/bin/sh\nexec "%s/routes-sync.sh" %s\n' "$FSR_SCRIPTS" "$_action" > "$FSR_USQUE_DIR/on-$_hook.sh"
-      chmod 700 "$FSR_USQUE_DIR/on-$_hook.sh"
-    done
+    install_tunnel_hooks
   fi
   "$FSR_INIT" enable
 elif [ "$ADOPT" = "1" ]; then
-  # Explicitly adopting a tunnel relinquishes any earlier claim. A panel-only
-  # upgrade and automatic detection of D2K must preserve existing ownership.
+  # Only an explicit adoption relinquishes an earlier ownership claim.
   if [ "$EXPLICIT_ADOPT" = 1 ]; then rm -f "$FSR_ETC/usque.owned"; fi
   if [ "$PROFILE" = "full" ] && pidof d2ktg >/dev/null 2>&1; then
     fsr_set_conf TG_BACKEND "d2ktg"
@@ -400,71 +430,26 @@ else
   fi
 
   install_usque
+fi
 
-  if [ ! -x /opt/etc/init.d/S97usque ]; then
-    cat > /opt/etc/usque/on-connect.sh <<'EOF'
-#!/bin/sh
-/opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
-EOF
-    cat > /opt/etc/usque/on-disconnect.sh <<'EOF'
-#!/bin/sh
-/opt/share/fsr/scripts/routes-sync.sh down >/dev/null 2>&1 || true
-EOF
-    chmod +x /opt/etc/usque/on-connect.sh /opt/etc/usque/on-disconnect.sh
-    cat > /opt/etc/init.d/S97usque <<EOF
-#!/bin/sh
-PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
-export PATH
-export GOMEMLIMIT=${GOMEM}MiB
-PIDFILE=/opt/var/run/usque.pid
-BIN=/opt/sbin/usque
-CFG=/opt/etc/usque/config.json
-LOG=/tmp/usque.log
-case "\$1" in
-  start)
-    [ -f "\$PIDFILE" ] && kill -0 "\$(cat "\$PIDFILE")" 2>/dev/null && exit 0
-    FSR_LIB=/opt/share/fsr/scripts/lib.sh
-    _tr=auto
-    if [ -r "\$FSR_LIB" ]; then
-      . "\$FSR_LIB"
-      fsr_load_conf
-      _tr="\$USQUE_TRANSPORT"
-    fi
-    _extra=""
-    if [ "\$_tr" = "h2" ] || { [ "\$_tr" = "auto" ] && [ "\$(cat /tmp/fsr-run/usque-mode 2>/dev/null || echo h3)" = "h2" ]; }; then
-      _extra="--http2"
-    fi
-    nohup "\$BIN" -c "\$CFG" nativetun -n usque0 -S --always-reconnect \$_extra \\
-      --on-connect /opt/etc/usque/on-connect.sh \\
-      --on-disconnect /opt/etc/usque/on-disconnect.sh >"\$LOG" 2>&1 &
-    echo \$! > "\$PIDFILE"
-    ;;
-  stop)
-    /opt/share/fsr/scripts/routes-sync.sh down >/dev/null 2>&1 || true
-    [ -f "\$PIDFILE" ] && kill "\$(cat "\$PIDFILE")" 2>/dev/null || true
-    rm -f "\$PIDFILE"
-    ;;
-  restart) "\$0" stop; sleep 1; "\$0" start ;;
-  status)
-    if [ -f "\$PIDFILE" ] && kill -0 "\$(cat "\$PIDFILE")" 2>/dev/null; then
-      echo "running pid=\$(cat "\$PIDFILE")"
-    else
-      echo "stopped"
-    fi
-    ;;
-  *) echo "Usage: \$0 {start|stop|restart|status}"; exit 1 ;;
-esac
-EOF
-    chmod +x /opt/etc/init.d/S97usque
-    [ -f /opt/etc/usque/config.json ] && /opt/etc/init.d/S97usque start || true
+# Upgrade the previous FSR wrapper as well. Never patch an adopted service.
+if [ "$FSR_PLATFORM" = keenetic_entware ] && fsr_usque_owned; then
+  _start=0
+  [ -x /opt/etc/init.d/S97usque ] || _start=1
+  install_tunnel_hooks
+  fsr_restore_file "$SRC_DIR/etc/init.d/S97usque" /opt/etc/init.d/S97usque 755
+  if [ "$_start" = 1 ] && [ "$PANEL_UPDATE" = 0 ] && [ -s "$FSR_USQUE_DIR/config.json" ]; then
+    /opt/etc/init.d/S97usque start
   fi
+elif [ "$PANEL_UPDATE" = 1 ] && [ "$FSR_PLATFORM" = openwrt ] && fsr_usque_owned; then
+  install_tunnel_hooks
 fi
 
 fsr_load_conf
 "$FSR_INIT" restart
 if [ "$FSR_PLATFORM" = openwrt ]; then
   sleep 1
-  [ -s "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null || die "Не удалось запустить панель. Проверьте logread и порт $FSR_PORT."
+  fsr_pid_running "$FSR_PID" panel || die "Не удалось запустить панель. Проверьте logread и порт $FSR_PORT."
 fi
 
 echo ""

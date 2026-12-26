@@ -14,7 +14,7 @@ fail() { FAIL=$((FAIL + 1)); printf '[FAIL] %s\n' "$1" >&2; }
 # 1. Syntax check across all shell scripts
 SYN_OK=1
 for f in "$ROOT_DIR"/install.sh "$ROOT_DIR"/uninstall.sh "$ROOT_DIR"/bin/fsr \
-         "$ROOT_DIR"/etc/init.d/S96fsr "$ROOT_DIR"/etc/init.d/fsr.openwrt "$ROOT_DIR"/scripts/*.sh \
+         "$ROOT_DIR"/etc/init.d/S96fsr "$ROOT_DIR"/etc/init.d/S97usque "$ROOT_DIR"/etc/ndm/*.sh "$ROOT_DIR"/etc/init.d/fsr.openwrt "$ROOT_DIR"/scripts/*.sh \
          "$ROOT_DIR"/www/cgi-bin/api.cgi; do
   if ! sh -n "$f" 2>/dev/null; then
     fail "sh -n failed: $f"
@@ -183,14 +183,26 @@ if (
       *) return 1 ;;
     esac
   }
-  full=0
-  FSR_PLATFORM=openwrt
-  [ "$(fsr_choose_route_table)" = 196 ] || exit 1
-  full=1
+  for FSR_PLATFORM in openwrt keenetic_entware; do
+    full=0
+    [ "$(fsr_choose_route_table)" = 196 ] || exit 1
+    full=1
+    if fsr_choose_route_table; then exit 1; fi
+  done
+  ledger="$TMP_TEST/routes.applied"
+  printf '%s\n' 'default usque0 19900 199' '1500 192.0.2.0/24 198.51.100.8/32 199' > "$ledger"
+  rule='1500: from 192.0.2.0/24 to 198.51.100.8 lookup 199'
+  ip() { echo "default dev usque0 scope link metric $metric"; }
+  metric=19900
+  fsr_table_free 199 "$rule" "$ledger" || exit 1
+  if fsr_table_free 199 "$rule" || fsr_table_free 199 "$rule
+1200: from all lookup 199" "$ledger"; then exit 1; fi
+  metric=202
+  if fsr_table_free 199 "$rule" "$ledger"; then exit 1; fi
+  ip() { return 1; }
   if fsr_choose_route_table; then exit 1; fi
-  FSR_PLATFORM=keenetic_entware
-  [ "$(fsr_choose_route_table)" = 197 ]
-); then ok "Free policy table, exhausted range and Entware adoption"; else fail "Route table selection"; fi
+  exit 0
+); then ok "Both platforms skip routes and dangling policy rules and reject failed inventory"; else fail "Route table selection"; fi
 
 # 16. fsr_auto_checkpoint fails cleanly when backup dir is unwritable
 _OLD_BK="$FSR_BACKUP"
@@ -588,6 +600,93 @@ if (
   sleep 2
   [ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/fired" ]
 ); then ok "Rollback timer preserves the pending token during an update"; else fail "Timer during update"; fi
+
+# 33. Never publish an incomplete or empty checkpoint, even with globbing off.
+if (
+  FSR_BACKUP="$TMP_TEST/manual"
+  FSR_PRESETS="$TMP_TEST/manual-lists"
+  mkdir "$FSR_PRESETS" || exit 1
+  printf '192.0.2.1\n' > "$FSR_PRESETS/custom.list"
+  set -f
+  path="$(fsr_backup_create good)" && [ -f "$path/presets/custom.list" ] || exit 1
+  fsr_snapshot_valid "$path" || exit 1
+  rm "$path/presets/custom.list" || exit 1
+  if fsr_snapshot_valid "$path"; then exit 1; fi
+  cp() {
+    case "$*" in *custom.list*) return 1 ;; esac
+    command cp "$@"
+  }
+  if fsr_backup_create broken >/dev/null 2>&1; then exit 1; fi
+  [ ! -e "$FSR_BACKUP/broken" ] && [ "$(cat "$FSR_BACKUP/latest.path")" = "$path" ] || exit 1
+  FSR_BACKUP="$FSR_CONF/blocked"
+  if fsr_backup_create no_space >/dev/null 2>&1; then exit 1; fi
+  exit 0
+); then ok "Manual backup rejects failed copies and inaccessible storage, checks inventory"; else fail "Manual backup"; fi
+
+# 34. Exercise the actual CLI, watchdog and NDM entry points against a held lock.
+if (
+  testroot="$TMP_TEST/entry"
+  export FSR_RUN="$testroot/run" FSR_SHARE="$testroot/share/fsr"
+  export FSR_SCRIPTS="$FSR_SHARE/scripts" FSR_LIB="$FSR_SHARE/scripts/lib.sh"
+  mkdir -p "$testroot/bin" "$FSR_SCRIPTS" "$FSR_RUN/update.lock" || exit 1
+  cp "$ROOT_DIR/scripts/lib.sh" "$ROOT_DIR/scripts/platform.sh" "$ROOT_DIR/scripts/usque-watchdog.sh" "$FSR_SCRIPTS/" || exit 1
+  cp "$ROOT_DIR/bin/fsr" "$testroot/bin/fsr"
+  sed "s|/opt/share/fsr|$FSR_SHARE|g" "$ROOT_DIR/etc/ndm/114-fsr-fw.sh" > "$testroot/hook"
+  printf '#!/bin/sh\necho called >> "$FSR_RUN/unexpected"\n' > "$FSR_SCRIPTS/routes-sync.sh"
+  chmod 755 "$FSR_SCRIPTS/routes-sync.sh"
+  cat >> "$FSR_LIB" <<'ENTRY'
+FSR_INIT="$FSR_SCRIPTS/routes-sync.sh"
+fsr_usque_managed() { return 0; }
+fsr_backup_create() { echo called >> "$FSR_RUN/unexpected"; }
+ENTRY
+  for op in start stop restart backup rollback sync; do
+    if sh "$testroot/bin/fsr" "$op" > /dev/null 2>&1; then exit 1; fi
+  done
+  sh "$FSR_SCRIPTS/usque-watchdog.sh" || exit 1
+  table=nat sh "$testroot/hook" || exit 1
+  [ -d "$FSR_RUN/update.lock" ] && [ ! -e "$FSR_RUN/unexpected" ] &&
+    [ ! -e "$FSR_RUN/usque-fails" ] || exit 1
+  rmdir "$FSR_RUN/update.lock" || exit 1
+  if sh "$testroot/bin/fsr" backup >/dev/null 2>&1; then exit 1; fi
+  [ -s "$FSR_RUN/unexpected" ] && [ ! -d "$FSR_RUN/update.lock" ] || exit 1
+  rm -f "$FSR_RUN/unexpected"
+  sh "$testroot/bin/fsr" sync && [ -s "$FSR_RUN/unexpected" ] && [ ! -d "$FSR_RUN/update.lock" ]
+); then ok "CLI, watchdog and firewall hook respect an existing lock"; else fail "Entry-point lock"; fi
+
+# 35. Read NUL-separated fixture arguments and intercept every signal locally.
+if (
+  FSR_RUN="$TMP_TEST/pid-check"
+  proc="$FSR_RUN/proc"
+  mkdir -p "$proc/43210" || exit 1
+  FSR_LIB="$ROOT_DIR/scripts/lib.sh"
+  sed "s|/proc/|$proc/|g" "$FSR_LIB" > "$FSR_RUN/lib.sh"
+  . "$FSR_RUN/lib.sh"
+  FSR_HTTPD=lighttpd
+  args="$proc/43210/cmdline"
+  kill() { echo "$*" >> "$FSR_RUN/signals"; rm -f "$args"; }
+  printf '%s\0' /opt/sbin/lighttpd -f /opt/etc/lighttpd/lighttpd.conf > "$args"
+  for role in panel watchdog usque smartdns; do
+    echo 43210 > "$FSR_RUN/test.pid"
+    fsr_stop_pid "$FSR_RUN/test.pid" "$role" || exit 1
+  done
+  [ ! -e "$FSR_RUN/signals" ] || exit 1
+  printf '%s\0' /bin/sh "$FSR_SCRIPTS/usque-watchdog.sh" loop > "$args"
+  fsr_owns_pid 43210 watchdog || exit 1
+  printf '%s\0' "$FSR_USQUE_BIN" -c "$FSR_USQUE_DIR/config.json" nativetun --on-connect "$FSR_USQUE_DIR/on-connect.sh" > "$args"
+  fsr_owns_pid 43210 usque || exit 1
+  echo 43210 > "$FSR_RUN/test.pid"
+  printf '%s\0' /opt/sbin/lighttpd -f "$FSR_ETC/lighttpd.conf" > "$args"
+  fsr_stop_pid "$FSR_RUN/test.pid" panel && [ "$(cat "$FSR_RUN/signals")" = "-TERM 43210" ]
+); then ok "PID ownership requires the service and FSR arguments before signaling"; else fail "PID ownership"; fi
+
+# 36. Never overwrite a live configuration after a failed transform.
+if (
+  FSR_CONF="$TMP_TEST/save.conf"
+  echo 'MOD_TELEGRAM="1"' > "$FSR_CONF"
+  awk() { return 1; }
+  if fsr_set_conf MOD_TELEGRAM 0; then exit 1; fi
+  grep -qx 'MOD_TELEGRAM="1"' "$FSR_CONF"
+); then ok "Failed setting write preserves the previous configuration"; else fail "Settings failure"; fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

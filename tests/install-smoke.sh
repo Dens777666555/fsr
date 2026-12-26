@@ -23,7 +23,25 @@ printf 'owner\n' > "$root/etc/config/uhttpd"
 printf 'owner\n' > "$root/etc/config/firewall"
 : > "$root/lib/functions/procd.sh"
 
-# Record the procd arguments. PID 1 is this CI namespace's shell, only probed with kill -0.
+# Simulate procfs in the chroot. Use short-lived real children for kill -0
+# and TERM. No host daemon or host /proc is visible to these scripts.
+mkdir -p "$root/proc/net"
+: > "$root/proc/net/tcp"
+cat > "$root/bin/netstat" <<'NETSTAT'
+#!/bin/sh
+if [ -s /proc/net/tcp ]; then echo 'tcp 0 0 0.0.0.0:8095 0.0.0.0:* LISTEN'; fi
+NETSTAT
+cat > "$root/bin/fake-panel" <<'PANEL'
+#!/bin/sh
+file="$1"; shift
+mkdir -p "/proc/$$" || exit 1
+trap 'rm -f "/proc/$$/cmdline"; exit 0' TERM
+printf '%s\0' "$@" > "/proc/$$/cmdline"
+echo $$ > "$file"
+while :; do sleep 1; done
+PANEL
+chmod 755 "$root/bin/netstat" "$root/bin/fake-panel"
+# Record the procd arguments.
 cat > "$root/etc/rc.common" <<'RC'
 #!/bin/sh
 extra_command() { :; }
@@ -31,13 +49,16 @@ procd_open_instance() { echo "instance $*" >> /tmp/params; }
 procd_close_instance() { :; }
 procd_set_param() {
   echo "$*" >> /tmp/params
-  if [ "$1" = pidfile ]; then echo 1 > "$2"; fi
+  if [ "$1" = pidfile ]; then
+    fsr_stop_pid "$2" panel || exit 1
+    fake-panel "$2" /usr/sbin/uhttpd -h /usr/share/fsr/www </dev/null >/dev/null 2>&1 &
+  fi
 }
 . "$1"
 case "$2" in
   enable|disable) echo "$2" >> /tmp/params ;;
   restart) start_service ;;
-  stop) stop_service ;;
+  stop) stop_service && fsr_stop_pid "$FSR_PID" panel ;;
   *) exit 1 ;;
 esac
 RC
@@ -62,10 +83,33 @@ printf 'unrelated\n' > "$root/usr/bin/fsr"
 if run_image /bin/sh /src/install.sh --adopt --dry-run >/dev/null 2>&1; then exit 1; fi
 grep -qx unrelated "$root/usr/bin/fsr"
 rm "$root/usr/bin/fsr"
+# Table 199 already contains a route. Reserve the other nine using rules
+# alone, and verify that the read-only inventory refuses to install.
+for id in 198 197 196 195 194 193 192 191 190; do
+  ip rule add from 192.0.2.77 priority "$id" lookup "$id"
+done
+if run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/rejected" 2>&1; then exit 1; fi
+grep -q '190–199' "$root/tmp/rejected"
+for id in 198 197 196 195 194 193 192 191 190; do
+  ip rule del from 192.0.2.77 priority "$id" lookup "$id"
+done
+busy_port() {
+  printf '  0: 00000000:1F9F 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 1 1\n' > "$root/proc/net/tcp"
+  if run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/rejected" 2>&1; then exit 1; fi
+  grep -q 'Порт панели 8095' "$root/tmp/rejected"
+  : > "$root/proc/net/tcp"
+  [ ! -e "$root/tmp/fsr-run" ] || exit 1
+}
+busy_port
 run_image /bin/sh /src/install.sh --dry-run --adopt
 [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] || exit 1
 run_image /bin/sh -c 'ip route show table 199' | grep -F '203.0.113.0/24 dev br-lan'
+if run_image /bin/sh -c 'FSR_BACKUP=/dev/null/blocked sh /src/install.sh --adopt' > "$root/tmp/rejected" 2>&1; then exit 1; fi
+grep -q 'начальную резервную копию' "$root/tmp/rejected"
+[ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] && [ ! -e "$root/etc/init.d/fsr" ] || exit 1
+echo 'PASS: dry-run rejects occupied rules and port, first backup failure aborts installation'
 run_image /bin/sh /src/install.sh --adopt
+[ -s "$root/etc/fsr/backup/initial/fsr.conf" ]
 echo 'Checking procd parameters and installed settings'
 grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -p 127.0.0.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params" ||
   { echo 'bad panel command' >&2; exit 1; }
@@ -106,7 +150,7 @@ echo 'PASS: offline OpenWrt install, procd arguments, adoption, upgrade and unin
 rm -f "$root/usr/sbin/iptables" "$root/etc/openwrt_release" "$root/usr/sbin/curl" "$root/usr/sbin/jq"
 printf '#!/bin/sh\necho "$*" >> /tmp/iptables-calls\nexit 1\n' > "$root/usr/sbin/iptables"
 chmod 755 "$root/usr/sbin/iptables"
-mkdir -p "$root/opt/etc/init.d" "$root/opt/sbin" "$root/opt/bin"
+mkdir -p "$root/opt/etc/init.d" "$root/opt/sbin" "$root/opt/bin" "$root/opt/etc/ndm/netfilter.d"
 cat > "$root/opt/bin/opkg" <<'OPKG'
 #!/bin/sh
 case "$1" in
@@ -119,10 +163,11 @@ OPKG
 cat > "$root/opt/sbin/lighttpd" <<'LIGHTTPD'
 #!/bin/sh
 [ "$1" = -f ] && [ "$2" = /opt/etc/fsr/lighttpd.conf ] || exit 1
-sleep 60 </dev/null >/dev/null 2>&1 &
-echo $! > /opt/var/run/fsr-lighttpd.pid
+fake-panel /opt/var/run/fsr-lighttpd.pid "$0" "$@" </dev/null >/dev/null 2>&1 &
 LIGHTTPD
 chmod 755 "$root/opt/bin/opkg" "$root/opt/sbin/lighttpd"
+busy_port
+[ ! -e "$root/opt/etc/fsr" ] && [ ! -e "$root/opt/share/fsr" ] || exit 1
 run_image /bin/sh /src/install.sh --adopt
 [ -x "$root/opt/etc/init.d/S96fsr" ] && [ -x "$root/opt/bin/fsr" ] || exit 1
 grep -q '^LAN_IFACE="br0"' "$root/opt/etc/fsr/fsr.conf"
@@ -134,12 +179,41 @@ run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
 cmp "$root/tmp/before" "$root/opt/etc/fsr/fsr.conf"
 rmdir "$root/tmp/fsr-run/update.lock"
 [ ! -e "$root/opt/etc/fsr/usque.owned" ]
-# Feed the real install_usque path an offline ZIP and its SHA-256 manifest.
-# A pre-existing init stub keeps this test from starting a real tunnel.
+# An external tunnel is read-only, including on a regular reinstall and
+# when the user supplies --with-usque. Even a version query is observable.
 mkdir -p "$root/opt/etc/usque"
-echo '{}' > "$root/opt/etc/usque/config.json"
-printf '#!/bin/sh\nexit 0\n' > "$root/opt/etc/init.d/S97usque"
-chmod 755 "$root/opt/etc/init.d/S97usque"
+echo '{"owner":"external"}' > "$root/opt/etc/usque/config.json"
+printf '#!/bin/sh\necho "$0 $*" >> /tmp/unexpected\nexit 1\n' > "$root/tmp/foreign"
+chmod 755 "$root/tmp/foreign"
+cp "$root/tmp/foreign" "$root/opt/etc/init.d/S97usque"
+cp "$root/tmp/foreign" "$root/opt/sbin/usque"
+run_image /bin/sh /src/install.sh
+[ ! -e "$root/opt/etc/fsr/usque.owned" ]
+# A failed stop or cleanup must leave the manager and all hooks in place.
+failed_removal() {
+  control="$root/$1"
+  mv "$control" "$root/tmp/control"
+  printf '#!/bin/sh\n# Managed by FSR\necho attempted > /tmp/failed-stop\nexit 1\n' > "$control"
+  chmod 755 "$control"
+  if run_image /bin/sh /opt/share/fsr/uninstall.sh --with-usque >/dev/null 2>&1; then exit 1; fi
+  grep -qx attempted "$root/tmp/failed-stop"
+  rm "$root/tmp/failed-stop"
+  for path in etc/init.d/S96fsr etc/init.d/S97usque etc/ndm/netfilter.d/114-fsr-fw.sh \
+      sbin/usque bin/fsr share/fsr/scripts/routes-sync.sh share/fsr/uninstall.sh; do
+    [ -x "$root/opt/$path" ] || exit 1
+  done
+  mv "$root/tmp/control" "$control"
+}
+failed_removal opt/etc/init.d/S96fsr
+failed_removal opt/share/fsr/scripts/routes-sync.sh
+run_image /bin/sh /opt/share/fsr/uninstall.sh --with-usque
+cmp "$root/tmp/foreign" "$root/opt/etc/init.d/S97usque"
+cmp "$root/tmp/foreign" "$root/opt/sbin/usque"
+grep -qx '{"owner":"external"}' "$root/opt/etc/usque/config.json"
+[ ! -e "$root/tmp/unexpected" ]
+echo 'PASS: external usque preserved, failed service stop and route cleanup keep all controls'
+rm "$root/opt/etc/init.d/S97usque" "$root/opt/sbin/usque" "$root/opt/etc/usque/config.json"
+# Feed the real install_usque path an offline ZIP and its SHA-256 manifest.
 printf '#!/bin/sh\necho "usque version: v2.0.0"\n' > "$root/tmp/usque"
 (cd "$root/tmp" && zip -q usque_2.0.0_linux_mipsle.zip usque && sha256sum usque_2.0.0_linux_mipsle.zip > checksums.txt)
 cat > "$root/opt/bin/curl" <<'CURL'
@@ -167,6 +241,8 @@ chmod 755 "$root/opt/bin/curl" "$root/opt/bin/jq"
 run_image /bin/sh /src/install.sh
 grep -qx 'Managed by FSR' "$root/opt/etc/fsr/usque.owned"
 cmp "$root/tmp/usque" "$root/opt/sbin/usque"
+failed_removal opt/etc/init.d/S97usque
+[ -x "$root/opt/etc/usque/on-connect.sh" ] && [ -x "$root/opt/etc/usque/on-disconnect.sh" ] || exit 1
 # Self-updating from 0.3.1 passes --adopt and holds the old lock.
 mkdir -p "$root/tmp/fsr-run/updater.lock"
 run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
@@ -176,9 +252,19 @@ run_image /bin/sh /src/install.sh --adopt
 [ ! -e "$root/opt/etc/fsr/usque.owned" ]
 echo 'PASS: Entware HTTPS installer, usque ownership, legacy handover and explicit adoption'
 
-# Restore all four protected paths with a private no-op service.
+# Invalid snapshots must not change a single setting. A legacy snapshot
+# must not confer ownership of an external service.
 backup="$root/opt/etc/fsr/backup/restore-test"
 mkdir -p "$backup"
+cp "$root/opt/etc/fsr/fsr.conf" "$root/tmp/orig"
+if run_image /bin/sh /opt/share/fsr/scripts/rollback.sh restore-test >/dev/null 2>&1; then exit 1; fi
+mkdir "$backup/presets"
+echo 192.0.2.77 > "$backup/presets/custom.list"
+if run_image /bin/sh /opt/share/fsr/scripts/rollback.sh restore-test >/dev/null 2>&1; then exit 1; fi
+cmp "$root/tmp/orig" "$root/opt/etc/fsr/fsr.conf"
+cp "$root/opt/etc/init.d/S97usque" "$root/tmp/orig-init"
+echo 192.0.2.88 > "$root/opt/etc/fsr/presets/later.list"
+echo keep > "$root/opt/etc/fsr/presets/keep.txt"
 # Preserve the installer-selected table. Table 199 belongs to the peer route.
 cp "$root/opt/etc/fsr/fsr.conf" "$backup/fsr.conf"
 grep -qx 'ROUTE_TABLE="198"' "$backup/fsr.conf"
@@ -193,12 +279,13 @@ for file in fsr.conf lighttpd.conf smartdns.conf; do
   cmp "$backup/$source" "$root/opt/etc/fsr/$file"
   [ "$(stat -c %a "$root/opt/etc/fsr/$file")" = 600 ]
 done
-cmp "$backup/S97usque" "$root/opt/etc/init.d/S97usque"
-[ "$(stat -c %a "$root/opt/etc/init.d/S97usque")" = 755 ]
-grep -qx restart "$root/tmp/restored-init"
-echo 'PASS: rollback restored config, service, isolated DNS and HTTP modes'
-# Legacy backups can omit ROUTE_TABLE. Uninstall must remove the FSR default
-# while preserving the independent route in the fallback table.
+cmp "$root/tmp/orig-init" "$root/opt/etc/init.d/S97usque"
+[ ! -e "$root/tmp/restored-init" ]
+cmp "$backup/presets/custom.list" "$root/opt/etc/fsr/presets/custom.list"
+[ ! -e "$root/opt/etc/fsr/presets/later.list" ]
+grep -qx keep "$root/opt/etc/fsr/presets/keep.txt"
+echo 'PASS: rollback validates snapshots, restores only saved lists and leaves adopted services alone'
+# Without a recorded FSR route neither the default nor a peer route is ours.
 sed '/^ROUTE_TABLE=/d' "$root/opt/etc/fsr/fsr.conf" > "$backup/fsr.conf"
 run_image /bin/sh /opt/share/fsr/scripts/rollback.sh restore-test
 run_image /bin/sh -c 'ip link set usque0 up && ip route add default dev usque0 table 199'
@@ -208,9 +295,9 @@ run_image /bin/sh /opt/share/fsr/uninstall.sh
 [ -x "$root/opt/sbin/lighttpd" ]
 run_image /bin/sh -c 'ip route show table 199' > "$root/tmp/routes-after"
 grep -Fq '203.0.113.0/24 dev br-lan' "$root/tmp/routes-after"
-if grep -q 'default dev usque0' "$root/tmp/routes-after"; then exit 1; fi
-run_image /bin/sh -c 'ip link set usque0 down'
-echo 'PASS: restoring a legacy backup retained the peer route and removed only the FSR default'
+grep -q 'default dev usque0' "$root/tmp/routes-after"
+run_image /bin/sh -c 'ip route del default dev usque0 table 199 && ip link set usque0 down'
+echo 'PASS: legacy restore preserved both unowned routes'
 grep -q 'fsr-masque' "$root/tmp/iptables-calls"
 if [ -e "$root/tmp/unexpected" ]; then cat "$root/tmp/unexpected"; exit 1; fi
 echo 'PASS: offline Entware panel install, paths and uninstall'

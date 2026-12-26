@@ -58,15 +58,8 @@ fsr_update_release() {
 }
 
 fsr_update_usque_owned() {
-  case "$FSR_PLATFORM" in
-    keenetic_entware)
-      [ -f "$FSR_ETC/usque.owned" ] && [ ! -L "$FSR_ETC/usque.owned" ] &&
-        grep -qx 'Managed by FSR' "$FSR_ETC/usque.owned" || return 1 ;;
-    openwrt) ;;
-    *) return 1 ;;
-  esac
-  fsr_usque_managed && [ -f "$FSR_USQUE_BIN" ] && [ -x "$FSR_USQUE_BIN" ] &&
-    [ ! -L "$FSR_USQUE_BIN" ]
+  fsr_usque_owned && fsr_usque_managed && [ -f "$FSR_USQUE_BIN" ] &&
+    [ -x "$FSR_USQUE_BIN" ] && [ ! -L "$FSR_USQUE_BIN" ]
 }
 
 fsr_update_usque_version() {
@@ -229,20 +222,49 @@ fsr_update_tar_safe() {
   # Reject any warning as well as unsafe names, links, devices and special modes.
   LC_ALL=C tar -tvzf "$1" > "$UPD_WORK/members" 2> "$UPD_WORK/warnings" || return 1
   [ ! -s "$UPD_WORK/warnings" ] || return 1
-  LC_ALL=C awk '
+  UPD_ROOT="$(LC_ALL=C awk '
     NF!=6 || $1 !~ /^[-d]/ || $1 ~ /[sS]/ || $3 !~ /^[0-9]+$/ {exit 1}
     {
       path=$NF
-      if (index(path,"\\") || path ~ /^\// || path ~ /(^|\/)\.\.(\/|$)/) exit 1
-      if (path !~ /^[a-zA-Z0-9_.\/+-]+$/) exit 1
+      if (index(path,"\\") || path !~ /^[a-zA-Z0-9_.\/+-]+$/ || path ~ /^\// || path ~ /\/\// ||
+          path ~ /(^|\/)\.\.(\/|$)/) exit 1
+      dir=(substr($1,1,1)=="d")
+      if (!dir && path ~ /\/$/) exit 1
       sub(/^\.\//,"",path); sub(/\/$/,"",path)
-      if (path ~ /(^|\/)\.(\/|$)/ || path ~ /\/\// || seen[path]++) exit 1
-      if (path=="install.sh" && substr($1,1,1)=="-") installer=1
+      if (path ~ /(^|\/)\.(\/|$)/ || (path in seen)) exit 1
+      seen[path]=dir
+      if (path=="" && dir) next
+      if (path ~ /(^|\/)install\.sh$/) {
+        if (dir || installer++) exit 1
+        if (path=="install.sh") root="."
+        else if (path ~ /^fsr-[A-Za-z0-9][A-Za-z0-9_.+-]*\/install\.sh$/)
+          root=substr(path,1,index(path,"/")-1)
+        else exit 1
+      }
       total+=$3
       if (total>67108864 || NR>2048) exit 1
     }
-    END {if (!installer) exit 1}
-  ' "$UPD_WORK/members"
+    END {
+      if (installer!=1) exit 1
+      if (root!=".") {
+        if ((root in seen) && !seen[root]) exit 1
+        for (p in seen) if (p!="" && p!=root && index(p,root "/")!=1) exit 1
+      }
+      print root
+    }
+  ' "$UPD_WORK/members")" || return 1
+  [ -n "$UPD_ROOT" ]
+}
+
+# Use the exact same preflight, extraction and syntax check in the release build.
+fsr_update_stage_panel() {
+  fsr_update_tar_safe "$1" || return 7
+  mkdir "$UPD_WORK/panel" || return 9
+  tar -xozf "$1" -C "$UPD_WORK/panel" 2> "$UPD_WORK/warnings" || return 7
+  UPD_PANEL="$UPD_WORK/panel/$UPD_ROOT"
+  [ ! -s "$UPD_WORK/warnings" ] && [ -d "$UPD_PANEL" ] && [ ! -L "$UPD_PANEL" ] &&
+    [ -f "$UPD_PANEL/install.sh" ] && [ ! -L "$UPD_PANEL/install.sh" ] &&
+    [ -s "$UPD_PANEL/install.sh" ] && sh -n "$UPD_PANEL/install.sh" 2>/dev/null || return 7
 }
 
 fsr_update_zip_safe() {
@@ -286,9 +308,14 @@ fsr_update_panel_status() {
 # The template and optional firewall hook are deployed outside FSR_SHARE.
 fsr_update_keenetic_files() {
   [ "$FSR_PLATFORM" = keenetic_entware ] || return 0
-  for _asset in "$FSR_ETC/lighttpd.conf.template" /opt/etc/ndm/netfilter.d/114-fsr-fw.sh; do
+  _op="$1"
+  set -- "$FSR_ETC/lighttpd.conf.template" /opt/etc/ndm/netfilter.d/114-fsr-fw.sh
+  if fsr_usque_owned; then
+    set -- "$@" /opt/etc/init.d/S97usque "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh"
+  fi
+  for _asset do
     _saved="$UPD_PREV/${_asset##*/}"
-    if [ "$1" = save ]; then
+    if [ "$_op" = save ]; then
       [ ! -L "$_asset" ] || return 1
       if [ -e "$_asset" ]; then
         [ -f "$_asset" ] && cp -p "$_asset" "$_saved" || return 1
@@ -381,11 +408,7 @@ fsr_update_panel() {
   fsr_update_newer "$UPD_TAG" "$FSR_VERSION" || return 10
   _archive="fsr-$UPD_TAG.tar.gz"
   fsr_update_fetch "$_archive" SHA256SUMS || return $?
-  fsr_update_tar_safe "$UPD_WORK/$_archive" || return 7
-  mkdir "$UPD_WORK/panel" || return 9
-  tar -xozf "$UPD_WORK/$_archive" -C "$UPD_WORK/panel" 2> "$UPD_WORK/warnings" || return 7
-  [ ! -s "$UPD_WORK/warnings" ] && [ -s "$UPD_WORK/panel/install.sh" ] &&
-    sh -n "$UPD_WORK/panel/install.sh" 2>/dev/null || return 7
+  fsr_update_stage_panel "$UPD_WORK/$_archive" || return $?
   fsr_update_checkpoint "Перед обновлением FSR" || return 8
   : > "$FSR_RUN/updater.log" || return 9
   if ! fsr_update_save_panel >> "$FSR_RUN/updater.log" 2>&1; then
@@ -402,7 +425,7 @@ fsr_update_panel() {
     UPD_DISCARD_PREV=0
     trap 'fsr_update_recover_panel interrupted' INT TERM
     sleep 1
-    if ! (cd "$UPD_WORK/panel" && umask 022 && FSR_SELF_UPDATE=1 sh install.sh --adopt); then
+    if ! (cd "$UPD_PANEL" && umask 022 && FSR_SELF_UPDATE=1 sh install.sh --adopt); then
       fsr_update_recover_panel install_failed
     fi
     fsr_update_panel_ready "${UPD_TAG#v}" || fsr_update_recover_panel http_failed

@@ -1,0 +1,43 @@
+#!/bin/sh
+# Managed by FSR
+# Keenetic service. Only the FSR tunnel with these exact arguments is ours.
+FSR_LIB=/opt/share/fsr/scripts/lib.sh
+. "$FSR_LIB" || exit 1
+fsr_load_conf
+fsr_usque_owned || exit 1
+pidfile=/opt/var/run/usque.pid
+start_tunnel() {
+  fsr_usque_managed && fsr_valid_ifname "$USQUE_IFACE" || return 1
+  fsr_pid_running "$pidfile" usque && return 0
+  [ ! -L "$pidfile" ] && [ ! -d "$pidfile" ] || return 1
+  export GOMEMLIMIT="${GOMEMLIMIT_MB}MiB"
+  set -- -c "$FSR_USQUE_DIR/config.json" nativetun -n "$USQUE_IFACE" -S --always-reconnect \
+    --on-connect "$FSR_USQUE_DIR/on-connect.sh" --on-disconnect "$FSR_USQUE_DIR/on-disconnect.sh"
+  if [ "$USQUE_TRANSPORT" = h2 ] ||
+     { [ "$USQUE_TRANSPORT" = auto ] && [ "$(cat "$FSR_RUN/usque-mode" 2>/dev/null)" = h2 ]; }; then
+    set -- "$@" --http2
+  fi
+  nohup "$FSR_USQUE_BIN" "$@" > /tmp/usque.log 2>&1 </dev/null &
+  child=$!
+  printf '%s\n' "$child" > "$pidfile" || return 1
+  sleep 1
+  fsr_pid_running "$pidfile" usque
+}
+
+stop_tunnel() {
+  fsr_stop_pid "$pidfile" usque || return 1
+  "$FSR_SCRIPTS/routes-sync.sh" down
+}
+
+case "${1:-status}" in
+  start) start_tunnel ;;
+  stop) stop_tunnel ;;
+  restart) stop_tunnel && start_tunnel ;;
+  status)
+    if fsr_pid_running "$pidfile" usque; then
+      echo "running pid=$(cat "$pidfile")"
+    else
+      echo "stopped"
+    fi ;;
+  *) echo "Usage: $0 {start|stop|restart|status}" >&2; exit 1 ;;
+esac

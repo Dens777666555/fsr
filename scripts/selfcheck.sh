@@ -28,10 +28,7 @@ add_check() {
 
 # 1. panel — Веб-панель FSR
 panel_pid=""
-if [ -f "$FSR_PID" ]; then
-  _p="$(cat "$FSR_PID" 2>/dev/null || echo '')"
-  [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null && panel_pid="$_p"
-fi
+if fsr_pid_running "$FSR_PID" panel; then panel_pid="$_fsr_pid"; fi
 if [ -n "$panel_pid" ]; then
   add_check "panel" "ok" "Веб-панель FSR" "$FSR_HTTPD pid $panel_pid, порт $FSR_PORT" "Процесс $FSR_HTTPD панели FSR запущен и слушает LAN"
 else
@@ -144,7 +141,7 @@ if [ "${SMARTDNS_MODE:-external}" = "local" ]; then
   _sd_pid="$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null | tr -cd '0-9')"
   _sd_sock=0
   (netstat -tuln 2>/dev/null || ss -tuln 2>/dev/null || true) | grep -q "127\.0\.0\.1:${_sd_p} " && _sd_sock=1
-  if [ -n "$_sd_pid" ] && kill -0 "$_sd_pid" 2>/dev/null && [ "$_sd_sock" = "1" ]; then
+  if [ -n "$_sd_pid" ] && fsr_owns_smartdns "$_sd_pid" && [ "$_sd_sock" = "1" ]; then
     add_check "dns" "ok" "Локальный SmartDNS" "127.0.0.1:${_sd_p} слушает (pid $_sd_pid)" "Локальный резолвер SmartDNS FSR запущен и принимает запросы на 127.0.0.1:${_sd_p}"
   else
     add_check "dns" "fail" "Локальный SmartDNS" "не отвечает на 127.0.0.1:${_sd_p}" "Локальный резолвер SmartDNS FSR запущен и принимает запросы на 127.0.0.1:${_sd_p}"

@@ -114,6 +114,7 @@ rm "$releases/restart-failure"
 exit 1
 INIT
 printf '{}\n' > "$FSR_USQUE_DIR/config.json"
+echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
 printf '#!/bin/sh\necho "usque version: v1.0.0"\n' > "$FSR_USQUE_BIN"
 chmod 755 "$FSR_USQUE_BIN" "$FSR_RUN/init"
 echo '{"tag_name":"v2.0.0","assets":[{"name":"usque_2.0.0_linux_arm64.zip"},{"name":"checksums.txt"}]}' > "$releases/usque.json"
@@ -201,7 +202,14 @@ expect_failure 500
 rm "$FSR_RUN/prev-fsr/old"
 rmdir "$FSR_RUN/prev-fsr"
 
+# The successful retry is a GitHub-style archive. Failures above and below
+# exercise real extraction and installation of flat releases.
+mkdir "$releases/fsr-9.0.0"
+cp "$releases/install.sh" "$releases/fsr-9.0.0/"
 for mode in install_failed http_failed empty_200 stale_version recovery_failed recovery_unhealthy retry; do
+  if [ "$mode" = retry ]; then
+    (cd "$releases" && tar -czf "$archive" fsr-9.0.0 && sha256sum "$archive" > SHA256SUMS)
+  fi
   echo "$mode" > "$releases/mode"
   rm -f "$FSR_RUN/installed" "$FSR_RUN/probes" "$FSR_RUN/restarted"
   cgi POST fsr_update_install
@@ -215,7 +223,10 @@ for mode in install_failed http_failed empty_200 stale_version recovery_failed r
   jq -e '.fsr_update | .version=="v9.0.0" and (.ts|type)=="number" and .ts>0' "$box/json" >/dev/null
   [ -z "$(find "$FSR_RUN" -name 'health.*')" ]
   if [ "$mode" = recovery_failed ] || [ "$mode" = recovery_unhealthy ]; then
-    if [ "$mode" = recovery_unhealthy ]; then grep -qx old "$FSR_RUN/probes"; fi
+    if [ "$mode" = recovery_unhealthy ] && ! grep -qx old "$FSR_RUN/probes"; then
+      tail -n 8 "$FSR_RUN/updater.log" >&2
+      exit 1
+    fi
     jq -e '.fsr_update | .state=="recovery_failed" and .error=="install_failed"' "$box/json" >/dev/null
     grep -q 'snapshot retained' "$FSR_RUN/updater.log"
     [ -f "$FSR_RUN/prev-fsr/share/old-file" ] && [ -x "$FSR_RUN/prev-fsr/init" ] || exit 1
@@ -292,8 +303,9 @@ for f in "$FSR_LIB" "$FSR_SCRIPTS/platform.sh" "$FSR_WWW/cgi-bin/api.cgi"; do
 done
 TEST_PLATFORM=keenetic_entware
 token=fixture-token
+rm "$FSR_ETC/usque.owned"
 printf '#!/bin/sh\necho "$1" >> "$FSR_RUN/usque.calls"\necho "usque version: v1.0.0"\n' > "$box/opt/sbin/usque"
-printf '#!/bin/sh\necho "$1" >> "$FSR_RUN/keenetic-restarts"\n' > "$box/opt/etc/init.d/S97usque"
+printf '#!/bin/sh\n# Managed by FSR\necho "$1" >> "$FSR_RUN/keenetic-restarts"\n' > "$box/opt/etc/init.d/S97usque"
 chmod 755 "$box/opt/sbin/usque" "$box/opt/etc/init.d/S97usque"
 cgi POST usque_update_install
 expect_failure 409
@@ -301,6 +313,8 @@ jq -e '.code=="unsupported"' "$box/json" >/dev/null
 cgi POST check_all_updates
 jq -e '.items[2].available==false' "$box/json" >/dev/null
 [ ! -e "$FSR_RUN/usque.calls" ] && [ ! -e "$FSR_RUN/keenetic-restarts" ] || exit 1
+mkdir -p "$box/opt/etc/usque"
+printf '{}\n' > "$box/opt/etc/usque/config.json"
 echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
 cgi POST usque_update_install
 confirm_update usque
@@ -549,6 +563,50 @@ cgi GET status
 jq -e '.d2k.present and .d2k.update==null' "$box/json" >/dev/null
 [ "$(cat "$FSR_RUN/d2k.calls")" = check ]
 echo 'PASS: D2K update status independent of live traffic, busy guard and explicit checks only'
+
+# Inject errors in a private installation. No live router, DNS or HTTP calls.
+mv "$FSR_BACKUP" "$box/saved-backups"
+touch "$FSR_BACKUP"
+cgi POST backup
+expect_failure 500
+jq -e '.code=="backup_failed" and (has("path")|not)' "$box/json" >/dev/null
+rm "$FSR_BACKUP"
+mv "$box/saved-backups" "$FSR_BACKUP"
+cgi POST backup
+backup="$(jq -er 'select(.ok) | .path' "$box/json")"
+[ -s "$backup/fsr.conf" ] && [ -s "$backup/manifest" ] || exit 1
+cp "$FSR_CONF" "$box/before"
+cat >> "$FSR_LIB" <<'ERRORS'
+if [ -e "$FSR_RUN/write-error" ]; then fsr_set_conf() { return 1; }; fi
+if [ -e "$FSR_RUN/probe-test" ]; then
+  nslookup() { printf 'Name: example.com\nAddress: 192.0.2.11\n'; }
+  ip() { [ "$*" = "link show usque0" ]; }
+  curl() {
+    case "$*" in
+      *"--proto =http,https --proto-redir =http,https "*"https://example.com")
+        echo guarded >> "$FSR_RUN/site-probes"; printf '200 0.1 1024' ;;
+      *) return 1 ;;
+    esac
+  }
+fi
+ERRORS
+touch "$FSR_RUN/write-error"
+for request in 'toggle {"module":"telegram","enable":0}' 'toggle {"module":"d2k","enable":0}' \
+    'set_profile {"profile":"lite"}' 'log_verbose {"enable":1}' 'd2k_start {}'; do
+  cgi POST "${request%% *}" "${request#* }"
+  jq -e '.ok==false and .error=="Cannot save FSR settings"' "$box/json" >/dev/null
+  if [ -e "$FSR_RUN/arm.state" ]; then close_failed_change; fi
+  cmp "$FSR_CONF" "$box/before"
+done
+rm "$FSR_RUN/write-error"
+touch "$FSR_RUN/probe-test"
+cgi POST probe_site '{"domain":"http://example.com"}'
+[ "$(wc -l < "$FSR_RUN/site-probes")" -eq 2 ]
+cgi POST probe_site '{"domain":"file:///etc/passwd"}'
+jq -e '.ok==false' "$box/json" >/dev/null
+[ "$(wc -l < "$FSR_RUN/site-probes")" -eq 2 ]
+rm "$FSR_RUN/probe-test"
+echo 'PASS: manual CGI backup, write failures and HTTP(S)-only site probes'
 
 # Exercise the complete selfcheck JSON path with private cache and no network.
 TEST_PLATFORM=openwrt

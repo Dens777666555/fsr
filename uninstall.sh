@@ -2,7 +2,7 @@
 # FSR clean uninstaller — removes FSR completely without harming D2K or AdGuard Home
 # Usage:
 #   sh uninstall.sh               (removes FSR panel, routes, configs; keeps D2K & usque if installed separately)
-#   sh uninstall.sh --with-usque  (also stops and removes S97usque & /opt/sbin/usque)
+#   sh uninstall.sh --with-usque  (also remove the FSR-owned Keenetic binary)
 set -e
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -18,49 +18,76 @@ for arg in "$@"; do
   esac
 done
 
+die() { echo "[FSR] $*" >&2; exit 1; }
+
 if [ -f /etc/openwrt_release ]; then
-  PATH=/usr/sbin:/usr/bin:/sbin:/bin
   if [ -L /usr/share/fsr ] || [ -L /etc/fsr ] || [ -L /etc/init.d/fsr ] ||
      ! grep -qx 'FSR OpenWrt' /usr/share/fsr/.installed 2>/dev/null; then
-    echo "[FSR] Не найдена установка FSR для OpenWrt. Ничего не удалено." >&2
-    exit 1
+    die "Не найдена установка FSR для OpenWrt."
   fi
   FSR_LIB=/usr/share/fsr/scripts/lib.sh
-  . "$FSR_LIB"
-  if [ -x "$FSR_INIT" ]; then
-    "$FSR_INIT" disable
-    "$FSR_INIT" stop
+else
+  [ ! -L /opt/share/fsr ] && [ ! -L /opt/etc/fsr ] && [ ! -L /opt/etc/init.d/S96fsr ] ||
+    die "Пути установки FSR заняты символическими ссылками."
+  FSR_LIB=/opt/share/fsr/scripts/lib.sh
+fi
+[ -f "$FSR_LIB" ] || die "Не найдена установка FSR."
+. "$FSR_LIB"
+fsr_begin_operation || die "Другая операция FSR ещё выполняется."
+fsr_load_conf
+
+# Do not remove any control files until all required stops and route cleanup
+# have succeeded. Keep even the init script on failure so removal can be retried.
+owned=0
+if fsr_usque_owned; then owned=1; fi
+if [ "$FSR_PLATFORM" = keenetic_entware ] && [ "$owned" = 1 ]; then
+  if [ -x /opt/etc/init.d/S97usque ] && grep -qx '# Managed by FSR' /opt/etc/init.d/S97usque; then
+    /opt/etc/init.d/S97usque stop || die "Не удалось остановить usque."
+  else
+    fsr_stop_pid /opt/var/run/usque.pid usque || die "Не удалось остановить usque."
   fi
-  # procd stop is best effort. Verify cleanup before removing the manager.
-  "$FSR_SCRIPTS/opera-proxy.sh" stop
-  "$FSR_SCRIPTS/routes-sync.sh" down
+  if fsr_pid_running /opt/var/run/usque.pid usque; then die "usque ещё работает."; fi
+fi
+[ -x "$FSR_INIT" ] && "$FSR_INIT" stop || die "Не удалось остановить службу FSR."
+"$FSR_SCRIPTS/opera-proxy.sh" stop || die "Не удалось остановить Opera Proxy."
+"$FSR_SCRIPTS/smartdns-sync.sh" stop || die "Не удалось остановить SmartDNS FSR."
+"$FSR_SCRIPTS/routes-sync.sh" down || die "Не удалось очистить маршруты FSR."
+for _pass in 1 2 3 4; do
+  if fsr_pid_running "$FSR_PID" panel || fsr_pid_running "$FSR_RUN/watchdog.pid" watchdog ||
+     { [ "$owned" = 1 ] && fsr_pid_running "$FSR_RUN/usque.pid" usque; }; then
+    [ "$_pass" != 4 ] || die "Процессы FSR ещё работают."
+    sleep 1
+  else
+    break
+  fi
+done
+
+if [ "$FSR_PLATFORM" = openwrt ]; then
+  "$FSR_INIT" disable || die "Не удалось отключить автозапуск FSR."
   rm -f /etc/init.d/fsr /usr/bin/fsr
-  rm -rf /usr/share/fsr /etc/fsr /tmp/fsr-run
-  rm -f /tmp/fsr.log /tmp/fsr-last-selfcheck.json
-  echo "[FSR] FSR удалён. Внешний туннель, opera-proxy и системные службы сохранены."
-  exit 0
+  if [ "$owned" = 0 ] && { [ -e /usr/share/fsr/bin/usque ] || [ -e /etc/fsr/usque ]; }; then
+    # Legacy or manually populated private paths without ownership proof.
+    for _entry in /usr/share/fsr/* /etc/fsr/*; do
+      case "$_entry" in /usr/share/fsr/bin|/etc/fsr/usque) continue ;; esac
+      rm -rf "$_entry"
+    done
+    rm -f /usr/share/fsr/.installed
+  else
+    rm -rf /usr/share/fsr /etc/fsr
+  fi
+else
+  if [ "$owned" = 1 ]; then
+    rm -f /opt/etc/init.d/S97usque
+    for _hook in /opt/etc/usque/on-connect.sh /opt/etc/usque/on-disconnect.sh; do
+      if grep -qx '# Managed by FSR' "$_hook" 2>/dev/null; then rm -f "$_hook"; fi
+    done
+    if [ "$WITH_USQUE" = 1 ]; then rm -f /opt/sbin/usque; fi
+  fi
+  rm -f /opt/etc/init.d/S96fsr /opt/etc/ndm/netfilter.d/114-fsr-fw.sh /opt/bin/fsr
+  rm -rf /opt/share/fsr /opt/etc/fsr
+  rm -f /tmp/fsr-lighttpd.log
 fi
-
-[ -d /opt/share/fsr ] || { echo "[FSR] Не найдена установка FSR." >&2; exit 1; }
-echo "[FSR] Останавливаю веб-панель FSR, сторожок и локальный SmartDNS FSR..."
-if [ -x /opt/share/fsr/scripts/opera-proxy.sh ]; then
-  /opt/share/fsr/scripts/opera-proxy.sh stop
-fi
-[ -x /opt/etc/init.d/S96fsr ] && /opt/etc/init.d/S96fsr stop >/dev/null 2>&1 || true
-[ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh stop >/dev/null 2>&1 || true
-
-echo "[FSR] Снимаю маршруты и правила фаервола FSR (Fail-Open)..."
-[ -x /opt/share/fsr/scripts/routes-sync.sh ] && /opt/share/fsr/scripts/routes-sync.sh down >/dev/null 2>&1 || true
-
-if [ "$WITH_USQUE" = "1" ]; then
-  echo "[FSR] Останавливаю и удаляю S97usque..."
-  [ -x /opt/etc/init.d/S97usque ] && /opt/etc/init.d/S97usque stop >/dev/null 2>&1 || true
-  rm -f /opt/etc/init.d/S97usque /opt/sbin/usque
-fi
-
-
-echo "[FSR] Удаляю файлы FSR..."
-rm -f /opt/etc/init.d/S96fsr /opt/etc/ndm/netfilter.d/114-fsr-fw.sh /opt/bin/fsr
-rm -rf /opt/share/fsr /opt/etc/fsr /tmp/fsr-run /tmp/fsr-src /tmp/fsr.log /tmp/fsr-lighttpd.log /tmp/fsr-last-selfcheck.json
-
-echo "[FSR] Готово! FSR полностью удалён. Сторонние службы (D2K, AdGuard) не затронуты."
+rm -f /tmp/fsr.log /tmp/fsr-last-selfcheck.json
+trap - 0 HUP INT TERM
+rm -rf /tmp/fsr-run
+echo "[FSR] FSR удалён. Внешние службы сохранены."
