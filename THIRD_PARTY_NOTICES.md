@@ -25,7 +25,10 @@ FSR **не включает** и **не форкает** исходный код
    - `lighttpd`, `lighttpd-mod-cgi`, `jq`, `curl`, `ca-bundle` — устанавливаются штатно из репозитория Entware (`opkg`).
 
 5. **[Opera Proxy](https://github.com/Alexey71/opera-proxy)** (MIT)
-   - Опциональный локальный HTTP-прокси. Устанавливается отдельно по запросу пользователя из GitHub Releases или вручную. Код и бинарник Opera Proxy в FSR не входят.
+   - Опциональный локальный HTTP- или SOCKS5-прокси. Устанавливается отдельно по запросу пользователя из GitHub Releases или вручную. Код и бинарник Opera Proxy в FSR не входят.
 
-6. **Системные пакеты OpenWrt**
+6. **[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)** (MIT)
+   - Опциональный пакет `opkg` для интерфейса `opera0`. Исходники и бинарник не входят в FSR.
+
+7. **Системные пакеты OpenWrt**
    - Панель использует `procd` и отдельный экземпляр `uhttpd`. Для маршрутизации нужны `ip` и `nftables`. Недостающие зависимости устанавливаются через `opkg`.

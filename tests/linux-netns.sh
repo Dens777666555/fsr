@@ -140,6 +140,211 @@ rm "$FSR_RUN/usque-failopen"
 echo 'OPERA_AUTO_FALLBACK="0"' >> "$FSR_CONF"
 echo 'PASS: Fail-Open route guards, real Opera fallback and manual listener preservation'
 
+# Exercise the real manager and both firewall backends in this private
+# namespace. The mock HEV owns its PID, the test supplies its kernel link.
+"$routes" down
+(
+  box="$box/transparent"
+  setup_cgi
+  routes="$FSR_SCRIPTS/routes-sync.sh"
+  manager="$FSR_SCRIPTS/opera-proxy.sh"
+  watchdog="$FSR_SCRIPTS/usque-watchdog.sh"
+  printf 'LAN_IFACE="br-lan"\nLAN_SUBNET="192.0.2.0/24"\nMOD_D2K="0"\n' > "$FSR_CONF"
+  echo 198.51.100.0/24 > "$FSR_PRESETS/custom.list"
+  echo 198.51.101.0/24 > "$FSR_PRESETS/youtube.list"
+  echo 198.51.102.0/24 > "$FSR_PRESETS/iptv.list"
+  echo 198.51.103.0/24 > "$FSR_PRESETS/telegram.list"
+  echo 192.0.2.4 > "$FSR_PRESETS/exclude_clients.list"
+  cat >> "$FSR_LIB" <<'OBSERVE'
+fsr_warp_trace() {
+  [ -f "$FSR_RUN/working" ] || return 1
+  printf 'warp=on\nloc=NL\ncolo=AMS\n'
+}
+curl() { return 1; }
+fsr_restart_usque() { touch "$FSR_RUN/foreign-restart"; return 1; }
+nft() {
+  if [ "$1" = -f ] && [ -e "$FSR_RUN/reject-once" ]; then
+    rm "$FSR_RUN/reject-once"
+    return 1
+  fi
+  command nft "$@"
+}
+OBSERVE
+  hev="$FSR_BIN/hev-socks5-tunnel"
+  proxy="$FSR_BIN/opera-proxy"
+  cc -Wall -Wextra -Werror -DWITH_SOCKS "$ROOT/tests/opera-listener.c" -o "$hev"
+  cc -Wall -Wextra -Werror "$ROOT/tests/opera-listener.c" -o "$proxy"
+  "$routes" up usque0
+  if "$routes" up eth0; then exit 1; fi
+  mkdir "$FSR_RUN/update.lock"
+  if "$manager" start EU || "$routes" down || "$routes" up opera0; then exit 1; fi
+  "$manager" status | jq -e '.running==false' >/dev/null
+  grep -qx usque0 "$FSR_RUN/active-tunnel"
+  rmdir "$FSR_RUN/update.lock"
+  echo 'PASS: shared lock excludes direct Opera and route mutations'
+  "$manager" start AM
+  "$manager" status | jq -e '.tun_installed and .running and (.tun_up|not) and .mode=="local_proxy"' >/dev/null
+  "$manager" stop
+  cp "$hev" "$proxy"
+  ip link add opera0 type dummy
+  ip link set opera0 up
+  if "$routes" up opera0; then exit 1; fi
+  "$manager" start AS
+  "$manager" status | jq -e '.running and .mode=="local_proxy"' >/dev/null
+  "$manager" stop
+  ip link show opera0 >/dev/null
+  ip link del opera0
+  ip addr add 172.16.0.3/32 dev br-lan
+  "$manager" start EU
+  "$manager" status | jq -e '.running and .mode=="local_proxy"' >/dev/null
+  ip addr show dev br-lan | grep -Fq 'inet 172.16.0.3/32'
+  "$manager" stop
+  ip addr del 172.16.0.3/32 dev br-lan
+  # No link from HEV. Its SOCKS listener must be replaced with real HTTP.
+  "$manager" start EU
+  "$manager" status | jq -e '.running and .mode=="local_proxy" and (.tun_up|not)' >/dev/null
+  [ ! -e "$FSR_RUN/opera-tun.pid" ]
+  if tr '\000' '\n' < "/proc/$(cat "$FSR_RUN/opera-proxy.pid")/cmdline" | grep -q socks-mode; then exit 1; fi
+  "$manager" stop
+
+  # Same executable and valid start time but a different profile. Never kill it.
+  "$hev" peer.yml &
+  unrelated=$!
+  sleep 1
+  echo "$unrelated" > "$FSR_RUN/opera-tun.pid"
+  printf '%s %s\n' "$(awk '{print $22}' "/proc/$unrelated/stat")" "$hev" > "$FSR_RUN/opera-tun.owner"
+  "$manager" stop
+  kill -0 "$unrelated"
+  kill "$unrelated"
+  wait "$unrelated" 2>/dev/null || true
+  echo 'PASS: no SOCKS, foreign interface, unavailable TUN and reused HEV PID'
+
+  mock_tun() {
+    (
+      n=0
+      until [ -s "$FSR_RUN/opera-tun.pid" ]; do
+        n=$((n + 1)); [ "$n" -lt 150 ] || exit 1
+        sleep 0.1
+      done
+      ip link add opera0 type dummy
+      ip addr add 172.16.0.3/32 dev opera0
+      ip link set opera0 mtu 1280 up
+    ) &
+    mock_id=$!
+  }
+  check_route() {
+    grep -qx "$1" "$FSR_RUN/active-tunnel"
+    ip route show table 199 | grep -q "^default dev $1 .*metric 19900"
+    ip rule show > "$box/policies"
+    [ "$(grep -c '^1500:.*lookup 199$' "$box/policies")" = 3 ]
+    grep -q '^1510:.*198.51.103.0/24 lookup 199$' "$box/policies"
+    grep -q '^1490:.*192.0.2.4 lookup main$' "$box/policies"
+  }
+  check_tun() {
+    wait "$mock_id"
+    tun_pid="$(cat "$FSR_RUN/opera-tun.pid")"
+    op_pid="$(cat "$FSR_RUN/opera-proxy.pid")"
+    kill -0 "$tun_pid" && kill -0 "$op_pid" || exit 1
+    tr '\000' '\n' < "/proc/$op_pid/cmdline" | grep -qx -- -socks-mode
+    tr '\000' '\n' < "/proc/$tun_pid/cmdline" | grep -Fxq "$FSR_RUN/opera-tun.yml"
+    printf 'tunnel:\n  name: opera0\n  mtu: 1280\n  ipv4: 172.16.0.3\nsocks5:\n  address: 127.0.0.1\n  port: 18080\n' |
+      cmp - "$FSR_RUN/opera-tun.yml"
+    check_route opera0
+  }
+  check_stopped() {
+    [ ! -e "$FSR_RUN/opera-tun.pid" ] && [ ! -e "$FSR_RUN/opera-proxy.pid" ] &&
+      [ ! -e "$FSR_RUN/opera-tun.yml" ] || exit 1
+    for pid in "$tun_pid" "$op_pid"; do
+      if [ -e "/proc/$pid/exe" ]; then exit 1; fi
+    done
+    ip link del opera0
+    check_route usque0
+  }
+
+  # A failed firewall transaction must leave a previously working WARP
+  # path selected and both newly started proxy children stopped.
+  mock_tun
+  touch "$FSR_RUN/reject-once"
+  if "$manager" start EU; then exit 1; fi
+  wait "$mock_id"
+  [ ! -e "$FSR_RUN/reject-once" ] && [ ! -e "$FSR_RUN/opera-tun.pid" ] &&
+    [ ! -e "$FSR_RUN/opera-proxy.pid" ] || exit 1
+  ip link del opera0
+  check_route usque0
+  nft list table inet fsr_masque | grep -q 'oifname "usque0".*masquerade'
+  echo 'PASS: conflicting HEV address and manual switch failure preserve WARP'
+
+  # Manual mode must win over a recovered WARP and its delayed callbacks.
+  mock_tun
+  cgi POST opera_enable '{"enable":1,"region":"EU"}'
+  jq -e '.ok and .opera.tun_up and .opera.mode=="transparent" and .opera.tun_iface=="opera0"' "$box/json" >/dev/null
+  confirm_change
+  check_tun
+  cgi GET status
+  jq -e '.active_tunnel=="opera0" and .opera.rules_count==4 and .usque.rules_count==0 and .usque.health!="ok"' "$box/json" >/dev/null
+  ip route del default dev opera0 metric 19900 table 199
+  cgi GET status
+  jq -e '.active_tunnel=="none" and .opera.tun_up and .usque.rules_count==0' "$box/json" >/dev/null
+  for action in up fw connect disconnect reconcile; do "$routes" "$action"; done
+  "$routes" down usque0
+  touch "$FSR_RUN/usque-failopen" "$FSR_RUN/working"
+  "$watchdog"
+  [ ! -e "$FSR_RUN/usque-failopen" ]
+  [ "$tun_pid" = "$(cat "$FSR_RUN/opera-tun.pid")" ]
+  check_route opera0
+  nft list table inet fsr_masque > "$box/fw"
+  grep -q 'oifname "opera0".*masquerade' "$box/fw"
+  grep -q 'oifname "opera0".*maxseg size set 1240' "$box/fw"
+  grep -q 'oifname "opera0".*fsr-masque-forward' "$box/fw"
+  if grep -q usque0 "$box/fw"; then exit 1; fi
+  cgi POST opera_enable '{"enable":0}'
+  confirm_change
+  check_stopped
+  nft list table inet fsr_masque | grep -q 'oifname "usque0".*masquerade'
+  echo 'PASS: manual Opera TUN, API, nftables and WARP callbacks'
+
+  # Automatic failover while the external WARP process stays untouched.
+  cgi POST opera_auto_fallback '{"enable":1,"region":"AS"}'
+  confirm_change
+  rm "$FSR_RUN/working"
+  "$watchdog"
+  check_route usque0
+  mock_tun
+  "$watchdog"
+  check_tun
+  "$watchdog"
+  [ "$tun_pid" = "$(cat "$FSR_RUN/opera-tun.pid")" ]
+  cgi GET status
+  jq -e '.active_tunnel=="opera0" and .opera.fallback_active and .opera.active_region=="AS" and .usque.fail_open' "$box/json" >/dev/null
+  touch "$FSR_RUN/working"
+  "$watchdog"
+  check_stopped
+  cgi GET status
+  jq -e '.active_tunnel=="usque0" and (.opera.running|not) and (.usque.fail_open|not)' "$box/json" >/dev/null
+  [ ! -e "$FSR_RUN/foreign-restart" ] && [ ! -e "$FSR_ETC/usque.owned" ] || exit 1
+  "$routes" down
+  echo 'PASS: real route switching on automatic Opera fallback and external WARP recovery'
+
+  TEST_PLATFORM=keenetic_entware
+  iptables -I FORWARD -i br-lan -o usque0 -m comment --comment peer-rule -j ACCEPT
+  "$routes" up usque0
+  mock_tun
+  "$manager" start AM
+  check_tun
+  iptables -C FORWARD -i br-lan -o opera0 -m comment --comment fsr-masque -j ACCEPT
+  iptables -t nat -C POSTROUTING -o opera0 -m comment --comment fsr-masque -j MASQUERADE
+  iptables -t mangle -C FORWARD -o opera0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 -m comment --comment fsr-masque
+  if iptables-save | grep 'fsr-masque' | grep -q usque0; then exit 1; fi
+  "$manager" stop
+  check_stopped
+  iptables -t nat -C POSTROUTING -o usque0 -m comment --comment fsr-masque -j MASQUERADE
+  if iptables-save | grep 'fsr-masque' | grep -q opera0; then exit 1; fi
+  "$routes" down
+  iptables -D FORWARD -i br-lan -o usque0 -m comment --comment peer-rule -j ACCEPT
+  echo 'PASS: Keenetic iptables FORWARD, NAT, TCPMSS and peer rule preservation'
+)
+"$routes" up usque0
+
 # Same priority, table and even interface do not establish FSR ownership.
 ip rule add from 192.0.2.0/24 to 203.0.113.44 lookup 199 priority 1500
 ip rule add from 192.0.2.9 lookup main priority 1490

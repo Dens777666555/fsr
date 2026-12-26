@@ -20,7 +20,7 @@ USQUE_PORT=""             # optional -P override, defaults to 443
 USQUE_SNI=""              # optional -s override, defaults to usque's SNI
 WARP_DONOR_SOCKS=""       # optional IPv4:port for a one-shot UDP SOCKS5 test, no credentials
 GOMEMLIMIT_MB="16"
-# Локальный HTTP-прокси. Ручной запуск и авторезерв по умолчанию выключены.
+# Opera через opera0 (TCP) или локальный HTTP. Оба режима выключены по умолчанию.
 OPERA_ENABLED="0"
 OPERA_REGION="EU"         # EU | AM | AS
-OPERA_AUTO_FALLBACK="0"   # opt in to the loopback HTTP proxy only during WARP Fail-Open
+OPERA_AUTO_FALLBACK="0"   # start fallback during WARP Fail-Open

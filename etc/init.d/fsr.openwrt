@@ -42,13 +42,15 @@ start_service() {
     procd_set_param pidfile "$FSR_RUN/usque.pid"
     procd_set_param stderr 1
     procd_close_instance
+  elif fsr_warp_link_up "$USQUE_IFACE"; then
+    "$FSR_SCRIPTS/routes-sync.sh" up || fsr_log "FSR: routes unavailable"
+  fi
+  if [ "$WARP_WATCHDOG" = 1 ]; then
     procd_open_instance watchdog
     procd_set_param command "$FSR_SCRIPTS/usque-watchdog.sh" loop
     procd_set_param pidfile "$FSR_RUN/watchdog.pid"
     procd_set_param respawn 3600 5 5
     procd_close_instance
-  elif ip link show "$USQUE_IFACE" 2>/dev/null | grep -q 'UP'; then
-    "$FSR_SCRIPTS/routes-sync.sh" up || fsr_log "FSR: routes unavailable"
   fi
   "$FSR_SCRIPTS/smartdns-sync.sh" apply || fsr_log "FSR: local DNS unavailable"
   "$FSR_SCRIPTS/opera-proxy.sh" apply || fsr_log "FSR: Opera Proxy unavailable"

@@ -564,6 +564,36 @@ fsr_opera_checksum() {
   fi
 }
 
+# Optional, only on explicit Opera installation. Entware ships an enabled
+# sample service. Disable only the stock script created by this install,
+# never an existing S99 or a user's separate HEV instance.
+fsr_install_hev() (
+  fsr_hev_binary && exit 0
+  command -v opkg >/dev/null 2>&1 || exit 1
+  init="${FSR_INIT%/*}/S99hev-socks5-tunnel"
+  fresh=0
+  if [ "$FSR_PLATFORM" = keenetic_entware ]; then
+    [ ! -e "$init" ] && [ ! -L "$init" ] || exit 1
+    installed="$(opkg list-installed hev-socks5-tunnel 2>/dev/null)" || exit 1
+    [ -z "$installed" ] || exit 1
+    fresh=1
+  fi
+  opkg install hev-socks5-tunnel </dev/null >/dev/null 2>&1 || exit 1
+  if [ "$fresh" = 1 ] && [ -f "$init" ] && [ ! -L "$init" ] &&
+     grep -qx 'PROCS=hev-socks5-tunnel' "$init" &&
+     grep -Fqx 'ARGS="/opt/etc/$PROCS/main.yml"' "$init" &&
+     grep -qx 'ENABLED=yes' "$init"; then
+    tmp="$(mktemp "$init.XXXXXX")" || exit 1
+    trap 'rm -f "$tmp"' 0
+    sed 's/^ENABLED=yes$/ENABLED=no/' "$init" > "$tmp" &&
+      chmod 755 "$tmp" && mv -f "$tmp" "$init" || {
+        fsr_log "Opera: check Entware S99hev-socks5-tunnel autostart"
+        exit 1
+      }
+  fi
+  fsr_hev_binary
+)
+
 fsr_update_opera() {
   case "$FSR_PLATFORM" in openwrt|keenetic_entware) ;; *) return 5 ;; esac
   _target="$FSR_SBIN/opera-proxy"
@@ -592,6 +622,7 @@ fsr_update_opera() {
   chmod 755 "$_file" || return 9
   [ ! -e "$_target" ] && [ ! -L "$_target" ] || return 19
   ln "$_file" "$_target" && [ -f "$_target" ] || return 9
+  fsr_install_hev || fsr_log "Opera: optional hev-socks5-tunnel unavailable, using local proxy"
   fsr_log "Opera Proxy $UPD_TAG installed ($_arch, SHA-256 verified=$OPERA_VERIFIED)"
 }
 

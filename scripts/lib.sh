@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.4.0
+FSR_VERSION=0.4.1
 
 fsr_ensure_run_dir() {
   [ ! -L "$FSR_RUN" ] || return 1
@@ -15,13 +15,35 @@ fsr_ensure_run_dir() {
 
 # Serialize CGI writes, network rollback and component installation.
 # A running 0.3.1 updater may still hold its old lock during handover.
+# Pass a per-operation receipt to synchronous route helpers. An old
+# environment inherited by a daemon cannot bypass the next reservation.
+fsr_lock_receipt() {
+  FSR_LOCK_RECEIPT="$(mktemp "$1/owner.XXXXXX")" || return 1
+  export FSR_LOCK_RECEIPT
+}
+
 fsr_update_lock() {
   [ ! -d "$FSR_RUN/updater.lock" ] &&
-    (umask 077; mkdir "$FSR_RUN/update.lock" 2>/dev/null)
+    (umask 077; mkdir "$FSR_RUN/update.lock" 2>/dev/null) || return 1
+  fsr_lock_receipt "$FSR_RUN/update.lock" || {
+    rmdir "$FSR_RUN/update.lock" 2>/dev/null || true
+    return 1
+  }
+}
+
+fsr_in_operation() {
+  case "${FSR_LOCK_RECEIPT:-}" in
+    "$FSR_RUN/update.lock"/owner.??????|"$FSR_RUN/updater.lock"/owner.??????)
+      [ -f "$FSR_LOCK_RECEIPT" ] && [ ! -L "$FSR_LOCK_RECEIPT" ] ;;
+    *) return 1 ;;
+  esac
 }
 
 fsr_update_unlock() {
-  rmdir "$FSR_RUN/update.lock" 2>/dev/null || true
+  if fsr_in_operation; then
+    rm -f "$FSR_LOCK_RECEIPT" && rmdir "$FSR_RUN/update.lock" 2>/dev/null || true
+  fi
+  unset FSR_LOCK_RECEIPT
 }
 
 # An external D2K update can outlive the process that requested it.
@@ -29,8 +51,8 @@ fsr_d2k_busy() {
   [ "$FSR_PLATFORM" = keenetic_entware ] && [ -r /opt/d2k/state/update.json ] &&
     jq -e '.busy=="installing"' /opt/d2k/state/update.json >/dev/null 2>&1
 }
-# Call once at an entry point, before any side effect. Internal service and
-# route helpers run under this same reservation without acquiring it again.
+# Always acquire a fresh reservation at an entry point. Only synchronous
+# helpers may join the caller's already active reservation.
 fsr_begin_operation() {
   fsr_ensure_run_dir && fsr_update_lock || return 1
   trap 'fsr_update_unlock' 0
@@ -386,7 +408,8 @@ fsr_snapshot_manifest() (
   set +f
   LC_ALL=C; export LC_ALL
   for _file in fsr.conf presets/*.list fsr-smartdns.conf lighttpd.conf S97usque \
-      usque/config.json usque/routes.sh usque/on-connect.sh usque/on-disconnect.sh; do
+      usque/config.json usque/routes.sh usque/on-connect.sh usque/on-disconnect.sh \
+      takeover/on-connect.sh takeover/on-disconnect.sh takeover/adopt takeover/usque.owned; do
     [ ! -L "$_file" ] || exit 1
     [ -e "$_file" ] || continue
     [ -f "$_file" ] && sha256sum "$_file" || exit 1
@@ -395,7 +418,7 @@ fsr_snapshot_manifest() (
 
 fsr_snapshot_valid() (
   [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/fsr.conf" ] && [ -s "$1/fsr.conf" ] || exit 1
-  for _part in fsr.conf presets usque meta.txt manifest; do
+  for _part in fsr.conf presets usque takeover meta.txt manifest; do
     [ ! -L "$1/$_part" ] || exit 1
   done
   FSR_CONF="$1/fsr.conf"
@@ -405,7 +428,7 @@ fsr_snapshot_valid() (
   case "$FSR_PORT" in ''|*[!0-9]*) exit 1 ;; esac
   [ "$FSR_PORT" -gt 0 ] && [ "$FSR_PORT" -le 65535 ] &&
     fsr_valid_ifname "$LAN_IFACE" && fsr_valid_ifname "$USQUE_IFACE" || exit 1
-  for _part in presets usque; do
+  for _part in presets usque takeover; do
     [ ! -e "$1/$_part" ] || [ -d "$1/$_part" ] || exit 1
   done
   # Validate even legacy files before replacing any live settings.
@@ -445,7 +468,20 @@ fsr_backup_create() (
       fsr_backup_file "$_pf" "$stage/presets/${_pf##*/}" 600 || exit 1
     done
   fi
-  if fsr_usque_owned; then
+  if [ "${3:-}" = takeover ]; then
+    # Keep external hooks separate. A routine network rollback must never
+    # put an old, unowned executable into the new managed tunnel.
+    [ "$FSR_PLATFORM" = keenetic_entware ] && mkdir "$stage/takeover" || exit 1
+    for _src in /opt/etc/init.d/S97usque "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh" \
+        "$FSR_ETC/adopt" "$FSR_ETC/usque.owned"; do
+      [ ! -L "$_src" ] || exit 1
+      [ -e "$_src" ] || continue
+      _saved="$stage/takeover/${_src##*/}"
+      if [ "$_src" = /opt/etc/init.d/S97usque ]; then _saved="$stage/S97usque"; fi
+      [ -f "$_src" ] && cp -p "$_src" "$_saved" || exit 1
+    done
+    [ -s "$stage/S97usque" ] || exit 1
+  elif fsr_usque_owned; then
     mkdir "$stage/usque" || exit 1
     for _name in config.json routes.sh on-connect.sh on-disconnect.sh; do
       fsr_backup_file "$FSR_USQUE_DIR/$_name" "$stage/usque/$_name" 600 || exit 1
@@ -578,12 +614,48 @@ fsr_stop_pid() (
 # Runtime flags and probe candidates are private, atomic and never sourced.
 fsr_warp_state() (
   umask 077
-  case "$1" in usque-fails|usque-failopen|usque-mode|usque-candidate|usque-probe-time|opera-auto) ;; *) exit 1 ;; esac
+  case "$1" in usque-fails|usque-failopen|usque-mode|usque-candidate|usque-probe-time|opera-auto|active-tunnel) ;; *) exit 1 ;; esac
   [ ! -d "$FSR_RUN/$1" ] || exit 1
   tmp="$(mktemp "$FSR_RUN/$1.XXXXXX")" || exit 1
   trap 'rm -f "$tmp"' 0
   printf '%s\n' "$2" > "$tmp" && mv -f "$tmp" "$FSR_RUN/$1"
 )
+
+# Only these two fixed package locations are eligible for an FSR-owned child.
+fsr_hev_binary() {
+  for _hev_bin in "$FSR_BIN/hev-socks5-tunnel" "$FSR_SBIN/hev-socks5-tunnel"; do
+    [ -f "$_hev_bin" ] && [ -x "$_hev_bin" ] && return 0
+  done
+  return 1
+}
+
+# A preference is sufficient for reconciliation, never for claiming traffic.
+# A ledger from the preceding release may have no active-tunnel marker yet.
+fsr_route_iface() {
+  if [ -f "$FSR_RUN/active-tunnel" ] && [ ! -L "$FSR_RUN/active-tunnel" ] &&
+     read -r _selected < "$FSR_RUN/active-tunnel"; then
+    case "$_selected" in opera0|"$USQUE_IFACE") echo "$_selected"; return ;; esac
+  fi
+  if [ -f "$FSR_RUN/routes.applied" ] && [ ! -L "$FSR_RUN/routes.applied" ] &&
+     read -r _kind _dev _metric _table < "$FSR_RUN/routes.applied" &&
+     [ "$_kind $_dev $_metric" = "default opera0 $FSR_ROUTE_METRIC" ]; then
+    echo opera0
+  else
+    echo "$USQUE_IFACE"
+  fi
+}
+
+fsr_route_active() {
+  [ -f "$FSR_RUN/routes.applied" ] && [ ! -L "$FSR_RUN/routes.applied" ] &&
+    read -r _kind _dev _metric _table < "$FSR_RUN/routes.applied" &&
+    [ "$_kind $_dev $_metric $_table" = "default $1 $FSR_ROUTE_METRIC $ROUTE_TABLE" ] &&
+    fsr_warp_link_up "$1" || return 1
+  fsr_table_routes "$ROUTE_TABLE" | awk -v dev="$1" -v metric="$FSR_ROUTE_METRIC" '
+    $1=="default" {
+      if ($2!="dev" || $3!=dev) exit 1
+      for (i=4; i<NF; i++) if ($i=="metric" && $(i+1)==metric) found=1
+    } END {if (!found) exit 1}'
+}
 
 fsr_warp_effective() {
   WARP_MODE="$USQUE_TRANSPORT"

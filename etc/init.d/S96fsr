@@ -26,7 +26,8 @@ render_conf() {
 }
 
 start_watchdog() {
-  [ "${WARP_WATCHDOG:-1}" = 1 ] && fsr_usque_managed || return 0
+  # In --adopt the loop is idle until the user enables fallback.
+  [ "${WARP_WATCHDOG:-1}" = 1 ] || return 0
   fsr_pid_running "$WD_PID" watchdog && return 0
   [ ! -L "$WD_PID" ] && [ ! -d "$WD_PID" ] || return 1
   "$FSR_SCRIPTS/usque-watchdog.sh" loop </dev/null >/dev/null 2>&1 &

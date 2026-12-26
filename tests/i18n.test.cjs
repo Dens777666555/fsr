@@ -463,6 +463,55 @@ test("WARP pills ignore stale up/colo and Opera distinguishes standby, fallback 
   }
 });
 
+test("transparent manual and automatic Opera use the routed channel in all five languages", () => {
+  assert.doesNotMatch(html, /takeover[_-]usque/i);
+  for (const lang of languages) {
+    const { $, t, u, op, env, renderOpera, renderWarpHealth, renderWarpControls } = controls(lang);
+    const state = env.lastStatus;
+    const draw = offline => renderWarpHealth(u, { mod_youtube_iptv: 1 }, { custom: 2 }, offline);
+    Object.assign(u, { managed: false, health: "degraded", fail_open: true });
+    Object.assign(op, { installed: true, running: true, tun_installed: false, mode: "local_proxy",
+      tun_up: false, active_region: "EU", fallback_active: true });
+    state.active_tunnel = "none";
+    renderOpera();
+    renderWarpControls();
+    assert.equal($("operaAuto").disabled, false);
+    assert.equal($("warpProbe").disabled, true);
+    assert.equal($("operaMode").textContent, t("operaLocal"));
+    assert.match($("operaMode").textContent, /127\.0\.0\.1:18080/);
+    assert.equal(draw().viaOpera, false);
+    assert.doesNotMatch($("topTunnelTxt").textContent, /Opera/);
+
+    Object.assign(op, { auto_fallback: 1, mode: "transparent", tun_installed: true, tun_up: true,
+      tun_iface: "opera0", rules_count: 7 });
+    renderOpera();
+    assert.equal($("operaMode").textContent, t("operaUnrouted"));
+    assert.match($("operaHint").textContent, /TCP/);
+    assert.equal(draw().viaOpera, false); // A live TUN alone does not prove a route.
+    state.active_tunnel = "opera0";
+    renderOpera();
+    assert.equal($("operaMode").textContent, t("operaTransparent"));
+    assert.equal(draw().viaOpera, true);
+    assert.equal($("topTunnelTxt").textContent, t("operaBackupChannel", "EU"));
+    assert.equal($("mp-youtube_iptv").textContent, t("operaChannel", "EU"));
+    assert.equal($("flRules").textContent, "● " + t("rules", 7));
+    assert.equal($("flColoBadge").textContent, "EU");
+    assert.equal($("sideFailOpen").hidden, true);
+    Object.assign(op, { fallback_active: false, enabled: 1, active_region: "AS" });
+    Object.assign(u, { health: "ok", fail_open: false });
+    assert.equal(draw().viaOpera, true);
+    assert.equal($("topTunnelTxt").textContent, t("operaChannel", "AS"));
+    assert.equal($("tg-youtube_iptv")["aria-label"], t("operaChannel", "AS"));
+    assert.equal(draw(true).live, false);
+    assert.doesNotMatch($("topTunnelTxt").textContent, /Opera/);
+    state.active_tunnel = "usque0";
+    draw();
+    assert.match($("topTunnelTxt").textContent, /HEL · FI/);
+    assert.equal($("tunnelHeading").textContent, t("warpTunnel"));
+    assert.equal($("flowHeading").textContent, t("masqueTunnel"));
+  }
+});
+
 test("transport buttons are delegated, apply the measured result and clear the temporary donor", async () => {
   for (const action of ["warp_probe", "warp_apply", "warp_migrate_test", "opera_install", "opera_auto_fallback"]) {
     const button = html.match(new RegExp('<button [^>]*data-act="' + action + '"[^>]*>'));

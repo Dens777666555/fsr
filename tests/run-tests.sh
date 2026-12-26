@@ -311,7 +311,10 @@ if (
   kill() { touch "$TMP_TEST/signal"; return 1; }
   printf '%s\n' "$$" > "$FSR_RUN/opera-proxy.pid"
   printf 'stale EU /unrelated\n' > "$FSR_RUN/opera-proxy.owner"
+  printf '%s\n' "$$" > "$FSR_RUN/opera-tun.pid"
+  printf 'stale /unrelated\n' > "$FSR_RUN/opera-tun.owner"
   (fsr_opera_main stop) || exit 1
+  [ ! -f "$FSR_RUN/opera-tun.pid" ] || exit 1
   [ ! -f "$FSR_RUN/opera-proxy.pid" ] && [ ! -f "$TMP_TEST/signal" ]
 ); then ok "Opera disabled by default, validated settings, lock, missing binary and stale PID"; else fail "Opera manager"; fi
 
@@ -474,11 +477,18 @@ if (
 if (
   FSR_RUN="$TMP_TEST/shared-lock"
   mkdir "$FSR_RUN" && fsr_update_lock || exit 1
-  for component in fsr usque smartdns; do
+  fsr_in_operation || exit 1
+  previous_receipt="$FSR_LOCK_RECEIPT"
+  for component in fsr usque smartdns opera; do
     rc=0; (fsr_update_run "$component") || rc=$?
     [ "$rc" = 3 ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
   done
   fsr_update_unlock
+  mkdir "$FSR_RUN/update.lock" || exit 1
+  FSR_LOCK_RECEIPT="$previous_receipt"
+  if fsr_in_operation; then exit 1; fi
+  fsr_update_unlock
+  rmdir "$FSR_RUN/update.lock" || exit 1
   : > "$FSR_RUN/arm.state"
   rc=0; (fsr_update_run fsr) || rc=$?
   [ "$rc" = 3 ] && [ ! -e "$FSR_RUN/update.lock" ]
@@ -783,6 +793,59 @@ if (
   printf '\177ELF' > "$elf"
   if fsr_opera_elf "$elf" arm64; then exit 1; fi
 ); then ok "Opera Proxy ELF checks for four architectures"; else fail "Opera ELF"; fi
+
+# Optional opkg helper, including the Entware autostart guard.
+if (
+  FSR_PLATFORM=keenetic_entware
+  FSR_BIN="$TMP_TEST/hev-bin"; FSR_SBIN="$FSR_BIN"; FSR_INIT="$FSR_BIN/S96fsr"
+  mkdir "$FSR_BIN" || exit 1
+  boot="$FSR_BIN/S99hev-socks5-tunnel"
+  opkg() {
+    case "$*" in
+      'list-installed hev-socks5-tunnel') return 0 ;;
+      'install hev-socks5-tunnel')
+        echo install >> "$FSR_BIN/events"
+        printf '#!/bin/sh\nexit 1\n' > "$FSR_BIN/hev-socks5-tunnel"
+        chmod 755 "$FSR_BIN/hev-socks5-tunnel"
+        printf '%s\n' 'ENABLED=yes' 'PROCS=hev-socks5-tunnel' 'ARGS="/opt/etc/$PROCS/main.yml"' > "$boot" ;;
+      *) return 1 ;;
+    esac
+  }
+  echo external > "$boot"
+  if fsr_install_hev; then exit 1; fi
+  grep -qx external "$boot" && [ ! -e "$FSR_BIN/events" ] || exit 1
+  rm "$boot"
+  fsr_install_hev && fsr_hev_binary && grep -qx 'ENABLED=no' "$boot" || exit 1
+  echo 'ENABLED=yes' > "$boot"
+  fsr_install_hev && grep -qx 'ENABLED=yes' "$boot" && [ "$(wc -l < "$FSR_BIN/events")" -eq 1 ]
+); then ok "Optional HEV install preserves existing Entware service"; else fail "HEV package isolation"; fi
+
+# The selection file is a hint. A matching live route and ledger are required.
+if (
+  FSR_RUN="$TMP_TEST/route-state"; mkdir "$FSR_RUN" || exit 1
+  ROUTE_TABLE=199; USQUE_IFACE=usque0
+  [ "$(fsr_route_iface)" = usque0 ] || exit 1
+  echo 'eth0' > "$FSR_RUN/active-tunnel"
+  [ "$(fsr_route_iface)" = usque0 ] || exit 1
+  fsr_warp_state active-tunnel opera0 || exit 1
+  [ "$(fsr_route_iface)" = opera0 ] || exit 1
+  ip() {
+    case "$*" in
+      'link show opera0') echo '1: opera0: <POINTOPOINT,UP> state UNKNOWN' ;;
+      'route show table 199') echo "default dev opera0 scope link metric $metric" ;;
+      *) return 1 ;;
+    esac
+  }
+  metric=19900
+  if fsr_route_active opera0; then exit 1; fi
+  echo 'default opera0 19900 199' > "$FSR_RUN/routes.applied"
+  fsr_route_active opera0 || exit 1
+  if fsr_route_active usque0; then exit 1; fi
+  metric=202
+  if fsr_route_active opera0; then exit 1; fi
+  rm "$FSR_RUN/active-tunnel"
+  [ "$(fsr_route_iface)" = opera0 ]
+); then ok "Active tunnel needs matching link, ledger and exact default metric"; else fail "Active tunnel"; fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

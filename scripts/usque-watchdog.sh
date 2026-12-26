@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR WARP watchdog. Verify the managed tunnel before restoring its routes.
+# WARP watchdog. External WARP is observed only for FSR route failover.
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
@@ -15,16 +15,37 @@ fsr_begin_operation || exit 0
 fsr_load_conf
 
 [ "${WARP_WATCHDOG:-1}" = "1" ] || exit 0
-fsr_usque_managed || exit 0
+MANAGED=false
+if fsr_usque_managed; then MANAGED=true; fi
 
 umask 077
 IFACE="$USQUE_IFACE"
 FAIL_FILE="$FSR_RUN/usque-fails"
 OPEN="$FSR_RUN/usque-failopen"
 NOW="$(date +%s)" || exit 1
+CHANNEL="$(fsr_route_iface)"
+if [ "$MANAGED" = false ] && [ "$OPERA_AUTO_FALLBACK" != 1 ] &&
+   [ ! -f "$OPEN" ] && [ "$CHANNEL" != opera0 ]; then exit 0; fi
+
+opera_ready() {
+  "$SCRIPT_DIR/opera-proxy.sh" status | jq -e '.tun_up==true and .running==true' >/dev/null 2>&1
+}
+
+# Preserve a manually selected tunnel across WARP restarts and recovery.
+MANUAL=0
+if [ "$CHANNEL" = opera0 ] && [ ! -f "$FSR_RUN/opera-auto" ]; then
+  if opera_ready; then
+    MANUAL=1
+  elif [ "$OPERA_ENABLED" = 1 ]; then
+    if "$SCRIPT_DIR/opera-proxy.sh" apply && opera_ready; then MANUAL=1
+    else fsr_log "watchdog: manual Opera tunnel unavailable"; fi
+  fi
+  if [ "$MANAGED" = false ] && [ "$OPERA_AUTO_FALLBACK" != 1 ] && [ ! -f "$OPEN" ]; then exit 0; fi
+fi
 
 check_ok() {
-  fsr_warp_running true && fsr_warp_link_up "$IFACE" || return 1
+  fsr_warp_link_up "$IFACE" || return 1
+  if [ "$MANAGED" = true ]; then fsr_warp_running true || return 1; fi
   # Verify the actual egress through this interface, even in Fail-Open.
   _trace="$(fsr_warp_trace "$IFACE")" || _trace=""
   if [ -n "$_trace" ]; then
@@ -60,9 +81,14 @@ probe_again() {
 if check_ok; then
   if [ -f "$OPEN" ]; then
     # Keep the marker (and the fallback proxy) until routes really work.
-    FSR_WARP_RECOVER=1 "$SCRIPT_DIR/routes-sync.sh" up >/dev/null 2>&1 || exit 1
+    if [ "$MANUAL" = 0 ]; then
+      if ! FSR_WARP_RECOVER=1 "$SCRIPT_DIR/routes-sync.sh" up "$IFACE" >/dev/null 2>&1; then
+        if opera_ready; then "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: route recovery failed"; fi
+        exit 1
+      fi
+    fi
     rm -f "$OPEN" || exit 1
-    fsr_log "watchdog: WARP recovered, routes restored"
+    fsr_log "watchdog: WARP recovered, selected $(fsr_route_iface)"
   fi
   rm -f "$FAIL_FILE"
   if [ -f "$FSR_RUN/opera-auto" ]; then "$SCRIPT_DIR/opera-proxy.sh" recover || exit 1; fi
@@ -80,10 +106,22 @@ if [ ! -f "$OPEN" ]; then
   fsr_warp_state usque-failopen "$NOW" || exit 1
   fsr_log "watchdog: $IFACE Fail-Open"
 fi
-"$SCRIPT_DIR/routes-sync.sh" down >/dev/null 2>&1 || exit 1
-if [ "$OPERA_AUTO_FALLBACK" = 1 ] && [ "$OPERA_ENABLED" = 0 ]; then
-  "$SCRIPT_DIR/opera-proxy.sh" fallback || fsr_log "watchdog: Opera fallback unavailable"
+if [ "$MANUAL" = 0 ]; then
+  # Remove the failing WARP path first. Subsequent failures must not tear
+  # down an already working fallback or re-add every rule on each tick.
+  "$SCRIPT_DIR/routes-sync.sh" down "$IFACE" >/dev/null 2>&1 || exit 1
+  if [ "$OPERA_AUTO_FALLBACK" = 1 ] && [ "$OPERA_ENABLED" = 0 ]; then
+    if "$SCRIPT_DIR/opera-proxy.sh" fallback && opera_ready; then
+      if ! fsr_route_active opera0; then
+        "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: Opera routes unavailable"
+      fi
+    elif [ "$CHANNEL" = opera0 ]; then
+      "$SCRIPT_DIR/routes-sync.sh" down opera0 || exit 1
+    fi
+  fi
 fi
+# No endpoint picks, profile writes or service commands in --adopt.
+[ "$MANAGED" = true ] || exit 0
 # Allow another complete check after each restart. Never override a pending edit.
 [ $((fails % 2)) = 0 ] && [ ! -e "$FSR_RUN/arm.state" ] || exit 0
 fsr_warp_effective

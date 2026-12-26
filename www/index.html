@@ -1143,7 +1143,8 @@
       background:var(--tint); color:var(--signal); border-color:var(--edge);
     }
     .mod-card[data-health] { border-color:var(--edge); }
-    .mod-card[data-health] .mod-name { row-gap:3px; }
+    .mod-card[data-health] .mod-name { flex-wrap:wrap; row-gap:3px; }
+    #operaMode { font-weight:600; }
     #topTunnel, #mp-youtube_iptv { max-width:100%; overflow-wrap:anywhere; }
     #flRules[data-health], #hlYt[data-health]:not(.warn-txt) { color:var(--signal); }
     #tab-expert [hidden] { display:none; }
@@ -1247,7 +1248,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.0</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.1</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -1325,7 +1326,7 @@
                   <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a5 5 0 1 1 1.4-9.8A6 6 0 0 1 21 12.5a3.5 3.5 0 0 1-3.5 6.5Z" fill="rgba(255,255,255,0.22)"/><path d="M13 10.5 10.5 14h3L11.5 17" stroke="white" stroke-width="2"/></svg>
                 </div>
                 <div style="min-width:0">
-                  <div class="mod-name"><span data-i18n="warpTunnel">WARP туннель</span><span id="mp-youtube_iptv" class="mod-pill" data-i18n="loading">Загрузка...</span></div>
+                  <div class="mod-name"><span id="tunnelHeading" data-i18n="warpTunnel">WARP туннель</span><span id="mp-youtube_iptv" class="mod-pill" data-i18n="loading">Загрузка...</span></div>
                   <div id="md-youtube_iptv" class="mod-desc truncate">usque0 • MASQUE</div>
                 </div>
               </div>
@@ -1364,7 +1365,7 @@
               <div class="flow-head">
                 <div class="flow-title-wrap">
                   <div class="eq-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-                  <span class="flow-title truncate" data-i18n="masqueTunnel">Туннель MASQUE</span>
+                  <span id="flowHeading" class="flow-title truncate" data-i18n="masqueTunnel">Туннель MASQUE</span>
                 </div>
                 <span id="flColoBadge" class="pill-mini">—</span>
               </div>
@@ -1540,7 +1541,7 @@
             </div>
             <div class="group-list tabular">
               <div class="sub-pill group-row">
-                <div style="display:flex;align-items:center;gap:8px;"><span id="hlYtIco" class="group-ico group-ico-ok"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="8,5 19,12 8,19"/></svg></span><strong>YouTube MASQUE</strong></div>
+                <div style="display:flex;align-items:center;gap:8px;"><span id="hlYtIco" class="group-ico group-ico-ok"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="8,5 19,12 8,19"/></svg></span><strong id="healthVideoLabel">YouTube MASQUE</strong></div>
                 <span id="hlYt" class="health-txt" style="font-weight:700;">—</span>
               </div>
               <div class="sub-pill group-row">
@@ -1548,7 +1549,7 @@
                 <span id="hlWan" class="health-txt" style="font-weight:700;" data-i18n="failOpen">Fail-Open</span>
               </div>
               <div class="sub-pill group-row">
-                <div style="display:flex;align-items:center;gap:8px;"><span id="hlDnsIco" class="group-ico group-ico-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9.5 4.5-1 8-4.5 8-9.5V7l-8-4Z"/></svg></span><strong data-i18n="dnsWarp">DNS и WARP</strong></div>
+                <div style="display:flex;align-items:center;gap:8px;"><span id="hlDnsIco" class="group-ico group-ico-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9.5 4.5-1 8-4.5 8-9.5V7l-8-4Z"/></svg></span><strong id="healthDnsLabel" data-i18n="dnsWarp">DNS и WARP</strong></div>
                 <span id="hlDns" style="font-weight:700;">—</span>
               </div>
               <div class="sub-pill group-row">
@@ -1965,8 +1966,8 @@
                 <h3 id="operaHeading" data-i18n="operaTitle">Opera Proxy</h3>
                 <span class="pill-mini" id="operaStatus" role="status" data-i18n="loading">Загрузка...</span>
               </div>
-              <div class="muted" data-i18n="operaHint">Запасной HTTP-прокси для приложений на роутере. Маршруты WARP не меняются.</div>
-              <bdi dir="ltr">127.0.0.1:18080</bdi>
+              <div id="operaMode" hidden></div>
+              <div class="muted" id="operaHint" data-i18n="operaHint">Резерв для выбранных сайтов. Для прозрачного режима нужны SOCKS5 и hev-socks5-tunnel.</div>
               <div id="operaInstall" class="warn-txt" hidden></div>
             </div>
             <div class="opera-controls">
@@ -2584,25 +2585,38 @@
         return mode === "system" ? t("systemDns") : mode;
       }
       function renderWarpHealth(u, cfg, pre, offline = false) {
-        const health = u.health === "ok" || u.health === "degraded" ? u.health : "down";
+        const op = !offline && lastStatus && lastStatus.opera;
+        const viaOpera = !!(op && lastStatus.active_tunnel === "opera0" && op.running &&
+          op.tun_up === true && op.mode === "transparent");
+        const health = offline ? "down" : viaOpera ? "ok" :
+          u.health === "ok" || u.health === "degraded" ? u.health : "down";
         const live = health === "ok";
-        const label = offline ? t("disconnected") : live ? t("warpLive") :
-          health === "down" ? t("warpDown") : t(u.fail_open === false ? "warpDegraded" : "warpFailOpen");
-        const exitLabel = live ? [u.colo, u.loc].filter(Boolean).join(" · ") : "";
-        const iface = u.iface || "usque0";
-        const rules = t("rules", u.rules_count || 0);
+        const region = viaOpera ? (op.active_region || op.region) : "";
+        const label = offline ? t("disconnected") : viaOpera ? t("operaChannel", region) :
+          live ? t("warpLive") : health === "down" ? t("warpDown") :
+          t(u.fail_open === false ? "warpDegraded" : "warpFailOpen");
+        const exitLabel = viaOpera ? region : live ? [u.colo, u.loc].filter(Boolean).join(" · ") : "";
+        const iface = viaOpera ? "opera0" : u.iface || "usque0";
+        const rules = t("rules", (viaOpera ? op : u).rules_count || 0);
+        $("tunnelHeading").textContent = t(viaOpera ? "operaTunnel" : "warpTunnel");
+        $("tg-youtube_iptv").setAttribute("aria-label", viaOpera ? label : t("warpTunnel"));
+        $("flowHeading").textContent = t(viaOpera ? "operaTitle" : "masqueTunnel");
+        $("healthVideoLabel").textContent = viaOpera ? "YouTube" : "YouTube MASQUE";
+        $("healthDnsLabel").textContent = t(viaOpera ? "dnsOpera" : "dnsWarp");
+        $("sideTg-usque").textContent = viaOpera ? "Opera" : "WARP";
         for (const id of ["mc-youtube_iptv", "topTunnel", "flColoBadge", "flRules", "hlYt"]) {
           $(id).dataset.health = health;
         }
         setModCard("youtube_iptv", !!cfg.mod_youtube_iptv, label,
-          iface + " • " + t("subnets", (pre.youtube || 0) + (pre.iptv || 0) + (pre.custom || 0)));
+          (viaOpera ? t(op.fallback_active ? "operaReserveLive" : "running") : iface) + " • " + t("subnets", (pre.youtube || 0) + (pre.iptv || 0) + (pre.custom || 0)));
         $("topDot").className = "dot " + (live ? "dot-ok" : health === "degraded" ? "dot-warn" : "dot-off");
-        $("topTunnelTxt").textContent = [iface, live ? exitLabel : "", live ? rules : label].filter(Boolean).join(" · ");
+        $("topTunnelTxt").textContent = viaOpera ? t(op.fallback_active ? "operaBackupChannel" : "operaChannel", region) :
+          [iface, live ? exitLabel : "", live ? rules : label].filter(Boolean).join(" · ");
         $("flColoBadge").textContent = exitLabel || (live ? label : "—");
         $("flRules").textContent = "● " + (live ? rules : label);
-        $("sideFailOpen").hidden = !u.fail_open;
+        $("sideFailOpen").hidden = viaOpera || !u.fail_open;
         if (!live) $("hlYt").textContent = t("disconnected");
-        return { live, label, exitLabel };
+        return { live, label, exitLabel, viaOpera };
       }
 
       function renderWarpControls() {
@@ -2653,13 +2667,21 @@
         const auto = !!Number(op.auto_fallback);
         const missing = !op.installed;
         const pending = !!transportBusy || !!lastStatus.rollback_armed;
+        const transparent = op.tun_up === true && op.mode === "transparent";
+        const routed = transparent && lastStatus.active_tunnel === "opera0";
+        const local = !missing && !transparent && (op.running || op.tun_installed === false);
+        $("operaMode").hidden = !transparent && !local;
+        $("operaMode").textContent = transparent ? t(routed ? "operaTransparent" : "operaUnrouted") :
+          local ? t("operaLocal") : "";
+        $("operaHint").textContent = t(transparent ? "operaTcpOnly" : local ? "operaLocalHint" : "operaHint");
         const state = transportBusy === "opera_install" ? "d2kInstalling" :
-          op.running ? (op.fallback_active ? "operaReserveLive" : "running") :
+          op.running ? (op.fallback_active && (!op.mode || routed) ? "operaReserveLive" : "running") :
           missing ? "operaMissing" : enabled || (auto && lastStatus.usque && lastStatus.usque.fail_open) ? "operaFailed" :
           auto ? "operaStandby" : "off";
         const badge = $("operaStatus");
         badge.textContent = t(state) + (op.running && op.active_region ? " · " + op.active_region : "");
-        badge.className = "pill-mini " + (op.running ? "ok-txt" : missing || state === "operaFailed" ? "warn-txt" : "muted");
+        badge.className = "pill-mini " + (transparent && !routed ? "warn-txt" : op.running ? "ok-txt" :
+          missing || state === "operaFailed" ? "warn-txt" : "muted");
         $("operaInstall").hidden = !missing && operaVerified !== false;
         $("operaInstall").textContent = missing ? t("operaInstall", isOpenWrt ? "/usr/bin/opera-proxy" : "/opt/sbin/opera-proxy") : t("operaNoHash");
         $("operaInstallButton").hidden = !missing;
@@ -2673,9 +2695,7 @@
         button.textContent = t(enabled ? "operaDisable" : auto ? "operaManual" : "operaEnable");
         button.className = enabled ? "btn btn-red" : "btn btn-blue";
         const fallback = $("operaAuto");
-        const external = !lastStatus.usque || !lastStatus.usque.managed;
-        fallback.disabled = pending || (!auto && (missing || external));
-        fallback.title = external ? t("apiFsrManaged") : "";
+        fallback.disabled = pending || (!auto && missing);
         fallback.classList.toggle("on", auto);
         fallback.classList.toggle("off", !auto);
         fallback.setAttribute("aria-checked", String(auto));
@@ -2760,7 +2780,7 @@
         isOpenWrt = sys.platform === "openwrt";
         const platformLabel = isOpenWrt ? t("platformOpenWrt") :
           sys.platform === "keenetic_entware" ? t("platformKeenetic") : t("unknown");
-        const { live, exitLabel } = renderWarpHealth(u, cfg, data.presets || {});
+        const { live, exitLabel, viaOpera, label: channelLabel } = renderWarpHealth(u, cfg, data.presets || {});
         $("panelService").textContent = t(isOpenWrt ? "webPanelOpenWrt" : "webPanel");
         $("warpReconnect").disabled = u.managed === false;
         $("warpReconnect").title = u.managed === false ? t("apiFsrManaged") : "";
@@ -2791,10 +2811,11 @@
           cfg.external_dns_ip ? t("externalShort") + " " + cfg.external_dns_ip : t("localFallback"));
 
         // Sidebar Flow Summary
-        $("flDl").textContent = "↓ " + Number(u.dl_mbps || 0).toFixed(1);
-        $("flUl").textContent = "↑ " + Number(u.ul_mbps || 0).toFixed(1);
-        $("flTotal").textContent = fmtBytes((u.rx_bytes || 0) + (u.tx_bytes || 0));
-        $("flProto").textContent = u.transport === "h2" ? "HTTP/2 TLS 1.3" : u.transport === "h3" ? "HTTP/3 QUIC" : "—";
+        const flow = viaOpera ? data.opera : u;
+        $("flDl").textContent = "↓ " + Number(flow.dl_mbps || 0).toFixed(1);
+        $("flUl").textContent = "↑ " + Number(flow.ul_mbps || 0).toFixed(1);
+        $("flTotal").textContent = fmtBytes((flow.rx_bytes || 0) + (flow.tx_bytes || 0));
+        $("flProto").textContent = viaOpera ? "SOCKS5 · TCP" : flow.transport === "h2" ? "HTTP/2 TLS 1.3" : flow.transport === "h3" ? "HTTP/3 QUIC" : "—";
 
         $("flTargets").textContent = d2k.targets_count || 0;
         $("flFamCount").textContent = t("familiesN", d2k.families_count || 0);
@@ -2853,12 +2874,12 @@
           if (icoEl) icoEl.className = "group-ico " + (state === "fail" ? "group-ico-fail" : (state === "warn" ? "group-ico-warn" : "group-ico-ok"));
         };
         const ytState = (scMap.youtube && scMap.youtube.status === "fail") ? "fail" : (!live ? (u.fail_open ? "warn" : "fail") : "ok");
-        $("hlYt").textContent = !live ? t("disconnected") : scMap.youtube ? message(scMap.youtube.detail) : t("masqueActive");
+        $("hlYt").textContent = !live ? t("disconnected") : viaOpera ? channelLabel : scMap.youtube ? message(scMap.youtube.detail) : t("masqueActive");
         setHealthRow("hlYt", "hlYtIco", ytState);
-        const wanState = (scMap.wan_direct && scMap.wan_direct.status === "fail") ? "fail" : (u.fail_open ? "warn" : "ok");
-        $("hlWan").textContent = u.fail_open ? t("failOpenActive") : scMap.wan_direct ? message(scMap.wan_direct.detail) : "—";
+        const wanState = (scMap.wan_direct && scMap.wan_direct.status === "fail") ? "fail" : (u.fail_open && !viaOpera ? "warn" : "ok");
+        $("hlWan").textContent = u.fail_open && !viaOpera ? t("failOpenActive") : scMap.wan_direct ? message(scMap.wan_direct.detail) : "—";
         setHealthRow("hlWan", "hlWanIco", wanState);
-        const dnsState = ((scMap.dns && scMap.dns.status === "fail") || (scMap.warp && scMap.warp.status === "fail")) ? "fail" : ((!live || u.fail_open) ? "warn" : "ok");
+        const dnsState = ((scMap.dns && scMap.dns.status === "fail") || (scMap.warp && scMap.warp.status === "fail")) ? "fail" : ((!live || (u.fail_open && !viaOpera)) ? "warn" : "ok");
         $("hlDns").textContent = (cfg.external_dns_ip ? cfg.external_dns_ip : (dnsName(cfg.smartdns_mode) || "NDM")) + " · " + (exitLabel || "—");
         setHealthRow("hlDns", "hlDnsIco", dnsState);
         const age = typeof d2k.live_age_sec === "number" ? d2k.live_age_sec : -1;
@@ -3106,7 +3127,7 @@
           }
         });
         $("expertInfoGrid").innerHTML = `
-          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: <bdi dir="ltr">${esc(exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.endpoint ? u.endpoint + (u.port ? ":" + u.port : "") : t("automatic"))}</bdi></div></div>
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: <bdi dir="ltr">${esc(viaOpera ? "—" : exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.endpoint ? u.endpoint + (u.port ? ":" + u.port : "") : t("automatic"))}</bdi></div></div>
           <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("policies")}</strong><div class="muted" style="margin-top:6px;">${t("platform")}: <bdi>${esc(platformLabel)}</bdi><br>${t("profile")}: ${esc(sys.profile)}<br>GOMEMLIMIT: ${esc(t("mib", cfg.gomemlimit_mb))}<br>${t("tgBackend")}: ${esc(cfg.tg_backend)}<br>${t("dnsMode")}: <bdi>${esc(dnsName(cfg.smartdns_mode))} ${esc(cfg.external_dns_ip || "")}</bdi><br>${t("panelAccess")}: <bdi>http://${esc(sys.lan_ip)}:${esc(sys.port)}</bdi> (${t("lanOnly")})</div></div>
         `;
       }
@@ -3798,7 +3819,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.4.0");
+        $("fsrVersion").textContent = "v" + (data.version || "0.4.1");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -4108,7 +4129,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.4.0") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.4.1") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;

@@ -33,6 +33,13 @@ chmod 755 "$FSR_USQUE_BIN" "$FSR_RUN/init"
 cat >> "$FSR_LIB" <<'STUBS'
 FSR_INIT="$FSR_RUN/init"
 fsr_detect_arch() { cat "$FSR_RUN/arch"; }
+opkg() {
+  [ -d "$FSR_RUN/update.lock" ] && [ "$*" = 'install hev-socks5-tunnel' ] || return 1
+  echo "$*" >> "$FSR_RUN/opkg-log"
+  [ -f "$FSR_RUN/hev-available" ] || return 1
+  printf '#!/bin/sh\nexit 1\n' > "$FSR_BIN/hev-socks5-tunnel"
+  chmod 755 "$FSR_BIN/hev-socks5-tunnel"
+}
 fsr_warp_running() { [ "$1" = true ] && [ -f "$FSR_RUN/process" ]; }
 fsr_warp_trace() {
   [ -f "$FSR_RUN/healthy" ] || return 1
@@ -43,6 +50,8 @@ nft() { return 1; }
 ip() {
   case "$*" in
     'link show wpfixture') [ -e "$FSR_RUN/link" ] && echo '7: wpfixture: <POINTOPOINT,UP,LOWER_UP> state UNKNOWN' ;;
+    'link show opera0') [ -e "$FSR_RUN/has-tun" ] && echo '8: opera0: <POINTOPOINT,UP> state UNKNOWN' ;;
+    'route show table 199') cat "$FSR_RUN/current-route" ;;
     'rule show') cat "$FSR_RUN/rules" ;;
     *) return 1 ;;
   esac
@@ -100,12 +109,18 @@ echo 'PASS: method, CSRF, shared lock and external tunnel guards'
 
 touch "$FSR_RUN/process" "$FSR_RUN/link" "$FSR_RUN/healthy"
 printf '1500: from 192.0.2.0/24 to 198.51.100.0/24 lookup 199\n' > "$FSR_RUN/rules"
+echo 'default dev wpfixture scope link metric 19900' > "$FSR_RUN/current-route"
+printf 'default wpfixture 19900 199\n1500 192.0.2.0/24 198.51.100.0/24 199\n' > "$FSR_RUN/routes.applied"
 health() {
   cgi GET status
   jq -e --arg h "$1" '.ok and .usque.health==$h' "$box/json" >/dev/null
 }
 health ok
-jq -e '.usque.rules_count==1 and .usque.rx_bytes==0 and .usque.loc=="NL"' "$box/json" >/dev/null
+jq -e '.active_tunnel=="usque0" and .usque.rules_count==1 and .usque.rx_bytes==0 and .usque.loc=="NL"' "$box/json" >/dev/null
+echo 'default dev wpfixture metric 202' > "$FSR_RUN/current-route"
+health degraded
+jq -e '.active_tunnel=="none"' "$box/json" >/dev/null
+echo 'default dev wpfixture scope link metric 19900' > "$FSR_RUN/current-route"
 echo "1 $(date +%s)" > "$FSR_RUN/usque-fails"
 health degraded
 echo "1 1" > "$FSR_RUN/usque-fails"
@@ -270,33 +285,52 @@ install_ok() {
   [ ! -e "$FSR_RUN/update.lock" ] && [ ! -e "$FSR_RUN/arm.state" ] || exit 1
   cmp "$box/valid-elf" "$opera"
 }
+[ ! -e "$FSR_RUN/opkg-log" ]
 install_ok true
+grep -qx 'install hev-socks5-tunnel' "$FSR_RUN/opkg-log"
+jq -e '.opera | .mode=="local_proxy" and .tun_installed==false and .tun_up==false and .tun_iface=="opera0"' "$box/json" >/dev/null
+touch "$FSR_RUN/hev-available"
 rm "$opera"
 jq 'del(.assets[0].digest)' "$box/valid" > "$FSR_RUN/release"
 install_ok false
+jq -e '.opera.tun_installed and (.opera.tun_up|not)' "$box/json" >/dev/null
 rm "$opera"
 cp "$box/valid" "$FSR_RUN/release"
 install_ok true
+[ "$(wc -l < "$FSR_RUN/opkg-log")" -eq 2 ]
 cgi POST opera_install '{}'
 expect_failure 409
 cmp "$box/valid-elf" "$opera"
 case "$(uname -s)" in MSYS*|MINGW*) printf '#!/bin/sh\nexit 1\n' > "$opera" ;; esac
+rm "$FSR_ETC/usque.owned"
 cgi POST opera_auto_fallback '{"enable":1,"region":"JP"}'
 expect_failure 400
 cgi POST opera_auto_fallback '{"enable":1,"region":"AS"}'
 jq -e '.ok and .opera.auto_fallback==1 and .opera.region=="AS" and .opera.enabled==0 and (.opera.running|not)' "$box/json" >/dev/null
 confirm_change
 grep -qx 'OPERA_AUTO_FALLBACK="1"' "$FSR_CONF"
+[ ! -e "$FSR_ETC/usque.owned" ]
+echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
 echo 'PASS: Opera install, architecture, release origin, size, digests, atomic no-clobber and guarded opt-in'
 
 # Check watchdog sequencing without touching real processes or routes.
 cat > "$FSR_SCRIPTS/routes-sync.sh" <<'ROUTES'
 #!/bin/sh
 [ -d "$FSR_RUN/update.lock" ] && [ -f "$FSR_RUN/usque-failopen" ] || exit 1
-echo "$1" >> "$FSR_RUN/route-events"
-case "$1" in
-  up) [ "$FSR_WARP_RECOVER" = 1 ] && [ ! -e "$FSR_RUN/bad-routes" ] ;;
-  down) exit 0 ;;
+echo "$*" >> "$FSR_RUN/route-events"
+case "$*" in
+  'up wpfixture') [ "${FSR_WARP_RECOVER:-}" = 1 ] && [ ! -e "$FSR_RUN/bad-routes" ] || exit 1
+    echo wpfixture > "$FSR_RUN/active-tunnel"
+    echo 'default wpfixture 19900 199' > "$FSR_RUN/routes.applied"
+    echo 'default dev wpfixture scope link metric 19900' > "$FSR_RUN/current-route" ;;
+  'up opera0') [ -f "$FSR_RUN/has-tun" ] || exit 1
+    echo opera0 > "$FSR_RUN/active-tunnel"
+    echo 'default opera0 19900 199' > "$FSR_RUN/routes.applied"
+    echo 'default dev opera0 scope link metric 19900' > "$FSR_RUN/current-route" ;;
+  'down wpfixture')
+    if ! grep -qx opera0 "$FSR_RUN/active-tunnel" 2>/dev/null; then
+      rm -f "$FSR_RUN/active-tunnel" "$FSR_RUN/routes.applied" "$FSR_RUN/current-route"
+    fi ;;
   *) exit 1 ;;
 esac
 ROUTES
@@ -305,6 +339,9 @@ cat > "$FSR_SCRIPTS/opera-proxy.sh" <<'PROXY'
 [ -d "$FSR_RUN/update.lock" ] || exit 1
 case "$1" in
   fallback) [ -f "$FSR_RUN/usque-failopen" ] && touch "$FSR_RUN/opera-auto" ;;
+  status)
+    if [ -f "$FSR_RUN/has-tun" ]; then echo '{"running":true,"tun_up":true}'
+    else echo '{"running":true,"tun_up":false}'; fi ;;
   recover) [ ! -f "$FSR_RUN/usque-failopen" ] && rm -f "$FSR_RUN/opera-auto" ;;
   *) exit 1 ;;
 esac
@@ -321,7 +358,9 @@ rmdir "$FSR_RUN/update.lock"
 grep -q '^1 ' "$FSR_RUN/usque-fails"
 "$watchdog"
 [ -f "$FSR_RUN/usque-failopen" ] && [ -f "$FSR_RUN/opera-auto" ] || exit 1
-grep -qx down "$FSR_RUN/route-events"
+grep -qx 'down wpfixture' "$FSR_RUN/route-events"
+if grep -q 'up opera0' "$FSR_RUN/route-events"; then exit 1; fi
+touch "$FSR_RUN/has-tun"
 grep -qx h2 "$FSR_RUN/usque-mode"
 "$FSR_SCRIPTS/usque-openwrt.sh"
 grep -qx -- '--http2' "$FSR_RUN/tunnel.args"
@@ -331,6 +370,8 @@ grep -Fqx "$FSR_USQUE_DIR/config.json" "$FSR_RUN/tunnel.args"
 "$watchdog"
 "$watchdog"
 grep -qx h3 "$FSR_RUN/usque-mode"
+grep -qx opera0 "$FSR_RUN/active-tunnel"
+[ "$(grep -cx 'up opera0' "$FSR_RUN/route-events")" = 1 ]
 "$FSR_SCRIPTS/usque-openwrt.sh"
 grep -qx '8443' "$FSR_RUN/tunnel.args"
 if grep -qx -- '--http2' "$FSR_RUN/tunnel.args"; then exit 1; fi
@@ -348,11 +389,20 @@ if "$watchdog"; then exit 1; fi
 [ -f "$FSR_RUN/usque-failopen" ] && [ -f "$FSR_RUN/opera-auto" ] || exit 1
 rm "$FSR_RUN/bad-routes"
 "$watchdog"
-[ "$(tail -n 1 "$FSR_RUN/route-events")" = up ]
+[ "$(tail -n 1 "$FSR_RUN/route-events")" = 'up wpfixture' ]
 [ ! -e "$FSR_RUN/usque-failopen" ] && [ ! -e "$FSR_RUN/usque-fails" ] && [ ! -e "$FSR_RUN/opera-auto" ] || exit 1
-rm "$FSR_ETC/usque.owned" "$FSR_RUN/healthy"
+# An adopted tunnel remains strictly read-only. Its FSR fallback still works.
+rm "$FSR_ETC/usque.owned" "$FSR_RUN/healthy" "$FSR_RUN/link"
 "$watchdog"
-[ ! -e "$FSR_RUN/usque-fails" ] && [ ! -e "$FSR_RUN/update.lock" ] || exit 1
+"$watchdog"
+grep -qx opera0 "$FSR_RUN/active-tunnel"
+[ -e "$FSR_RUN/opera-auto" ]
+touch "$FSR_RUN/link" "$FSR_RUN/healthy"
+"$watchdog"
+grep -qx wpfixture "$FSR_RUN/active-tunnel"
+[ ! -e "$FSR_RUN/usque-fails" ] && [ ! -e "$FSR_RUN/update.lock" ] && [ ! -e "$FSR_RUN/opera-auto" ] || exit 1
+[ "$(wc -l < "$FSR_RUN/restarts")" -eq 4 ]
+echo 'PASS: adopted WARP fallback and recovery without service ownership'
 cmp "$box/saved.conf" "$FSR_CONF"
 cmp "$box/orig.json" "$FSR_USQUE_DIR/config.json"
 echo 'PASS: watchdog lock, two failures, Fail-Open, H2/H3, probe cooldown, retry and safe recovery'

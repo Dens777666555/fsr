@@ -17,7 +17,7 @@
 
 - **轻量离线：** `lighttpd`（OpenWrt 使用 `uhttpd`）+ POSIX `sh` + `jq`（约 1.5–2 MB 内存）。
 - **内置 5 种语言离线界面（支持 RTL）：** 俄语、英语、简体中文、阿拉伯语、波斯语。
-- **FSR `v0.4.0`：** 三态 WARP 连接状态指示、节点/端口自动探测、Opera Proxy 一键安装与自动备用、实验性 `warp-cli` 出口地区测试，已通过 44/44 项 POSIX + BusyBox 自动化测试。安装前请先运行 `sh install.sh --dry-run`。
+- **FSR `v0.4.1`：** 三态 WARP 连接状态指示、节点/端口自动探测、Opera Proxy 一键安装与自动备用、实验性 `warp-cli` 出口地区测试，已通过 46/46 项 POSIX + BusyBox 自动化测试。安装前请先运行 `sh install.sh --dry-run`。
 
 ---
 
@@ -26,7 +26,7 @@
 1. **Cloudflare WARP (`usque`) 选择性分流：** 可将 YouTube、IPTV、Telegram 或自定义网段走免费 WARP 隧道；Watchdog 实时检测隧道连通性，断线自动 *Fail-Open*、在 `auto` 模式下切换 HTTP/3 ↔ HTTP/2，并自动探测可用节点与端口。
 2. **D2K 直连分流（Keenetic）：** 常规站点直连不占隧道，面板实时展示检索进度、域名族和状态。
 3. **DNS 与隔离版 SmartDNS：** 自动识别并保护外部 DNS（如 AdGuard Home），或在 `127.0.0.1:5354` 运行独立 SmartDNS 实例，不覆盖外部配置。
-4. **Opera Proxy 备用通道（`EU / AM / AS`）：** 支持从官方发布页一键安装（含 ELF 与 SHA-256 校验），并可在 WARP 进入 Fail-Open 时自动启用本地代理（`http://127.0.0.1:18080`）。
+4. **Opera Proxy 备用通道（EU / AM / AS）** 按需安装 Opera Proxy 时，FSR 会尝试通过 `opkg` 安装 `hev-socks5-tunnel`。若支持 SOCKS5 且 TUN 可用，`opera0` 会为局域网中未排除的设备透明转发选定网站的 TCP 流量。不支持 UDP 或 QUIC。WARP 恢复后会自动切回，手动启用的 Opera 则继续运行。隧道不可用时，仅提供路由器本机的 HTTP 代理 `127.0.0.1:18080`。
 5. **实验性 WARP 出口地区测试（`tools/warp-cli`）：** 支持通过临时 UDP SOCKS5 中转测试 QUIC 迁移并检查 Cloudflare trace 返回的 `loc`、`colo` 与 `warp`。
 6. **安全防护：** `--dry-run` 预检、60 秒失联自动回滚（`arm_token`）、手动还原点、动态 CSRF 校验与隐私脱敏诊断报告。
 
@@ -37,21 +37,32 @@
 ### 方式 A：通过 GitHub 安装（SSH 端口 `222`）
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.4.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.4.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run   # 安全预检，不做修改
 sh /tmp/fsr-src/install.sh             # 正式安装
 ```
 
 ### 方式 B：下载发布包并校验 SHA-256
-前往 [v0.4.0 发布页](https://github.com/Dens777666555/fsr/releases/tag/v0.4.0) 下载 **`fsr-v0.4.0.tar.gz`** 与 **`SHA256SUMS`**，上传至 `/tmp/` 后执行：
+前往 [v0.4.1 发布页](https://github.com/Dens777666555/fsr/releases/tag/v0.4.1) 下载 **`fsr-v0.4.1.tar.gz`** 与 **`SHA256SUMS`**，上传至 `/tmp/` 后执行：
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.0.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.1.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 在受信任的局域网内访问面板（请勿将 `8095` 端口暴露至公网）：
 ```text
 http://192.168.1.1:8095
 ```
+
+### 通过 SSH 从旧版手动升级
+
+在使用 Entware 的 Keenetic / Netcraze 上将 v0.4.1 解压到 `/tmp/fsr-src`。如需让 FSR 接管现有的 `S97usque`，请用以下命令替代普通安装。第一条仅预览更改。
+
+```sh
+sh /tmp/fsr-src/install.sh --takeover-usque --dry-run
+sh /tmp/fsr-src/install.sh --takeover-usque
+```
+
+FSR 先备份 `S97usque`、钩子脚本和 `fsr.conf`，再接管服务。usque 二进制文件和配置、D2K 及外部 AdGuard Home 均保持不变。如需保留外部管理，请单独使用 `--adopt`。外部 WARP 也可使用两种 Opera 模式。
 
 ## OpenWrt 23.05 / 24.10（实验性）
 
