@@ -961,20 +961,25 @@
     .health-kpi-ok { background: var(--health-bg); border-color: var(--health-bd); color: var(--health-fg); }
     .health-txt { color: var(--health-fg); }
 
-    /* Selfcheck modal */
+    /* Selfcheck & all modals — mobile-safe scroll & background lock */
+    body:has(.sc-overlay.open) { overflow: hidden; }
     .sc-overlay {
       position: fixed; inset: 0; z-index: 90;
       background: rgba(15, 12, 8, 0.38);
       backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
       display: none; align-items: center; justify-content: center;
-      padding: 16px;
+      padding: 14px;
+      overscroll-behavior: contain;
     }
     .sc-overlay.open { display: flex; }
     .sc-card {
-      width: min(660px, 100%); max-height: 86vh;
+      width: min(660px, 100%); max-height: 86vh; max-height: 88dvh;
       border-radius: 26px; padding: 18px 20px;
       display: flex; flex-direction: column; gap: 12px;
+      overflow-y: auto; overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
     }
+    .sc-head, .sc-foot { flex-shrink: 0; }
     .sc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
     .sc-title { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.015em; }
     .sc-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
@@ -1990,7 +1995,7 @@
         <input id="probeDomainInp" class="inp" placeholder="например: x.com, instagram.com, discord.com" onkeydown="if(event.key==='Enter')runSiteProbe()" />
         <button id="btnRunProbe" class="btn btn-green" style="white-space:nowrap;" onclick="runSiteProbe()">Проверить</button>
       </div>
-      <div id="probeResultBox" style="display:flex;flex-direction:column;gap:8px;">
+      <div id="probeResultBox" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;">
         <div class="muted" style="font-size:12.5px;padding:6px 2px;">Введите адрес проблемного сайта и нажмите «Проверить» — роутер определит причину и предложит решение в 1 клик.</div>
       </div>
       <div class="sc-foot">
