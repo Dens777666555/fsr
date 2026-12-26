@@ -53,13 +53,23 @@ if [ -f "$src/fsr.conf" ]; then
 fi
 if [ -d "$src/presets" ]; then
   mkdir -p "$FSR_PRESETS"
-  cp -f "$src/presets"/*.list "$FSR_PRESETS/" 2>/dev/null || true
+  for _f in "$src/presets"/*.list; do
+    [ -f "$_f" ] || continue
+    fsr_restore_file "$_f" "$FSR_PRESETS/$(basename "$_f")" 644 || ERR=1
+  done
 fi
 if [ "$FSR_PLATFORM" != openwrt ] && [ -d "$src/usque" ]; then
   mkdir -p /opt/etc/usque
-  cp -f "$src/usque"/* /opt/etc/usque/ 2>/dev/null || true
-  [ -f /opt/etc/usque/config.json ] && chmod 600 /opt/etc/usque/config.json 2>/dev/null || true
-  chmod +x /opt/etc/usque/*.sh 2>/dev/null || true
+  for _f in "$src/usque"/*; do
+    [ -f "$_f" ] || continue
+    _name="$(basename "$_f")"
+    _mode=644
+    case "$_name" in
+      config.json) _mode=600 ;;
+      *.sh) _mode=755 ;;
+    esac
+    fsr_restore_file "$_f" "/opt/etc/usque/$_name" "$_mode" || ERR=1
+  done
 fi
 S97_RESTORED=0
 if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$src/S97usque" ]; then
