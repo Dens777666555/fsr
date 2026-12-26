@@ -45,6 +45,6 @@ fi
 
 echo "[FSR] Удаляю файлы FSR..."
 rm -f /opt/etc/init.d/S96fsr /opt/etc/ndm/netfilter.d/114-fsr-fw.sh /opt/bin/fsr
-rm -rf /opt/share/fsr /opt/etc/fsr /tmp/fsr-run /tmp/fsr.log /tmp/fsr-lighttpd.log /tmp/fsr-last-selfcheck.json
+rm -rf /opt/share/fsr /opt/etc/fsr /tmp/fsr-run /tmp/fsr-src /tmp/fsr.log /tmp/fsr-lighttpd.log /tmp/fsr-last-selfcheck.json
 
 echo "[FSR] Готово! FSR полностью удалён. Сторонние службы (D2K, AdGuard) не затронуты."
