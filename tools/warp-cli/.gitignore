@@ -1,0 +1,6 @@
+/dist/
+/warp-cli
+/warp-cli.exe
+/config*.json
+*.key
+*.pem
