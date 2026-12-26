@@ -54,12 +54,15 @@ else
 fi
 
 # 4. routes — Маршруты туннеля (table 199)
-rules_cnt="$(ip rule show 2>/dev/null | awk -v t="lookup $TABLE" 'index($0, t) > 0 { n++ } END { print n + 0 }')"
-case "${rules_cnt:-}" in ''|*[!0-9]*) rules_cnt=0 ;; esac
+ROUTE_IFACE="$(fsr_route_iface)"
+rules_cnt="$(ip rule show 2>/dev/null | awk -v t="$TABLE" '
+  $1=="1500:" || $1=="1510:" {
+    for(i=2;i<NF;i++) if (($i=="lookup" || $i=="table") && $(i+1)==t) {n++; break}
+  } END {print n+0}')"
 has_def=0
-ip route show table "$TABLE" 2>/dev/null | grep -q "default" && has_def=1
+fsr_route_active "$ROUTE_IFACE" && has_def=1
 if [ "$has_def" = "1" ] && [ "$rules_cnt" -gt 0 ] 2>/dev/null; then
-  add_check "routes" "ok" "Маршруты туннеля (table $TABLE)" "$rules_cnt правил, default dev $IFACE" "Подсети YouTube/IPTV/Telegram направляются в туннель, остальной трафик идёт напрямую"
+  add_check "routes" "ok" "Маршруты туннеля (table $TABLE)" "$rules_cnt правил, default dev $ROUTE_IFACE" "Подсети YouTube/IPTV/Telegram направляются в туннель, остальной трафик идёт напрямую"
 elif [ "$usque_up" = "1" ]; then
   add_check "routes" "warn" "Маршруты туннеля (table $TABLE)" "$rules_cnt правил, default=$has_def" "Подсети YouTube/IPTV/Telegram направляются в туннель, остальной трафик идёт напрямую"
 else
@@ -70,14 +73,14 @@ fi
 fwd_ok=0
 nat_ok=0
 if [ "$FSR_PLATFORM" = openwrt ]; then
-  _nft="$(nft list table inet fsr_masque 2>/dev/null || true)"
+  _nft="$(nft list table inet fsr_masque 2>/dev/null | grep -F "oifname \"$ROUTE_IFACE\"" || true)"
   printf '%s\n' "$_nft" | grep -Fq 'comment "fsr-masque-forward"' && fwd_ok=1
   printf '%s\n' "$_nft" | grep -Fq 'comment "fsr-masque-nat"' && nat_ok=1
 else
-  (iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "usque-masque" -j ACCEPT 2>/dev/null || \
-   iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null) && fwd_ok=1
-  (iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "usque-masque" -j MASQUERADE 2>/dev/null || \
-   iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "fsr-masque" -j MASQUERADE 2>/dev/null) && nat_ok=1
+  (iptables -C FORWARD -i "$LAN" -o "$ROUTE_IFACE" -m comment --comment "usque-masque" -j ACCEPT 2>/dev/null || \
+   iptables -C FORWARD -i "$LAN" -o "$ROUTE_IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null) && fwd_ok=1
+  (iptables -t nat -C POSTROUTING -o "$ROUTE_IFACE" -m comment --comment "usque-masque" -j MASQUERADE 2>/dev/null || \
+   iptables -t nat -C POSTROUTING -o "$ROUTE_IFACE" -m comment --comment "fsr-masque" -j MASQUERADE 2>/dev/null) && nat_ok=1
 fi
 _fw_detail="FORWARD $([ "$fwd_ok" = 1 ] && echo 'OK' || echo 'НЕТ'), NAT $([ "$nat_ok" = 1 ] && echo 'OK' || echo 'НЕТ')"
 if [ "$fwd_ok" = "1" ] && [ "$nat_ok" = "1" ]; then
@@ -105,21 +108,21 @@ else
 fi
 
 # 7. youtube — YouTube через туннель
-if [ "$usque_up" = "1" ] && command -v curl >/dev/null 2>&1; then
-  _res="$(curl --interface "$IFACE" -s -o /dev/null -w '%{http_code} %{time_total}' -m 5 https://www.youtube.com/generate_204 2>/dev/null || echo '000 0')"
+if fsr_warp_link_up "$ROUTE_IFACE" && command -v curl >/dev/null 2>&1; then
+  _res="$(curl -q --noproxy '*' --interface "$ROUTE_IFACE" -s -o /dev/null -w '%{http_code} %{time_total}' -m 5 https://www.youtube.com/generate_204 2>/dev/null || echo '000 0')"
   _yt_code="$(printf '%s' "$_res" | awk '{print $1}')"
   _yt_ms="$(printf '%s' "$_res" | awk '{printf "%d", ($2 + 0) * 1000}')"
   if [ "$_yt_code" = "204" ]; then
     if [ "$_yt_ms" -gt 1500 ] 2>/dev/null; then
-      add_check "youtube" "warn" "YouTube через туннель" "HTTP 204 за ${_yt_ms} мс (медленно)" "Сервер Google видео отвечает через MASQUE"
+      add_check "youtube" "warn" "YouTube через туннель" "HTTP 204 за ${_yt_ms} мс (медленно)" "Видеосервер Google отвечает через выбранный туннель"
     else
-      add_check "youtube" "ok" "YouTube через туннель" "HTTP 204 за ${_yt_ms} мс" "Сервер Google видео отвечает через MASQUE"
+      add_check "youtube" "ok" "YouTube через туннель" "HTTP 204 за ${_yt_ms} мс" "Видеосервер Google отвечает через выбранный туннель"
     fi
   else
-    add_check "youtube" "fail" "YouTube через туннель" "HTTP $_yt_code (${_yt_ms} мс)" "Сервер Google видео отвечает через MASQUE"
+    add_check "youtube" "fail" "YouTube через туннель" "HTTP $_yt_code (${_yt_ms} мс)" "Видеосервер Google отвечает через выбранный туннель"
   fi
 else
-  add_check "youtube" "skip" "YouTube через туннель" "туннель не поднят" "Сервер Google видео отвечает через MASQUE"
+  add_check "youtube" "skip" "YouTube через туннель" "туннель не поднят" "Видеосервер Google отвечает через выбранный туннель"
 fi
 
 # 8. wan_direct — Прямой интернет (Fail-Open)

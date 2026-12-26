@@ -78,6 +78,7 @@ for binary in curl jq uhttpd iptables; do
 done
 chmod 755 "$root/usr/sbin/"* "$root/usr/bin/opkg" "$root/etc/rc.common"
 
+if run_image /bin/sh /src/install.sh --takeover-usque --dry-run >/dev/null 2>&1; then exit 1; fi
 # Refuse to adopt a same-named file or a non-FSR installation.
 printf 'unrelated\n' > "$root/usr/bin/fsr"
 if run_image /bin/sh /src/install.sh --adopt --dry-run >/dev/null 2>&1; then exit 1; fi
@@ -265,6 +266,92 @@ grep -qx 'Managed by FSR' "$root/opt/etc/fsr/usque.owned"
 run_image /bin/sh /src/install.sh --adopt
 [ ! -e "$root/opt/etc/fsr/usque.owned" ]
 echo 'PASS: Entware HTTPS installer, usque ownership, legacy handover and explicit adoption'
+
+# Entware-only explicit transfer. Preserve the external profile and replace
+# neither the binary nor the previous init script before a valid snapshot.
+s97="$root/opt/etc/init.d/S97usque"
+cfg="$root/opt/etc/fsr/fsr.conf"
+usq="$root/opt/etc/usque"
+usqpid="$root/opt/var/run/usque.pid"
+cp "$root/tmp/foreign" "$s97"
+cp "$root/tmp/foreign" "$usq/on-connect.sh"
+echo '{"owner":"original"}' > "$usq/config.json"
+cp "$cfg" "$root/tmp/before-takeover"
+cat > "$root/opt/sbin/usque" <<'FAKE'
+#!/bin/sh
+[ "$1" = -c ] && [ "$3" = nativetun ] || { touch /tmp/unexpected; exit 1; }
+[ ! -f /tmp/fail-usque ] || exit 1
+mkdir "/proc/$$" || exit 1
+trap 'rm -f "/proc/$$/"*; rmdir "/proc/$$"; exit 0' TERM
+printf '%s\0' "$0" "$@" > "/proc/$$/cmdline"
+ln -s "$0" "/proc/$$/exe"
+echo usque > "/proc/$$/comm"
+awk -v p="$$" 'BEGIN {printf "%s (usque) S",p; for (i=4;i<=22;i++) printf " %d",i; print ""}' > "/proc/$$/stat"
+echo $$ > /opt/var/run/usque.pid
+while :; do sleep 1; done
+FAKE
+chmod 755 "$root/opt/sbin/usque"
+cp "$root/opt/sbin/usque" "$root/tmp/previous-binary"
+reject_takeover() {
+  if run_image /bin/sh "$@" > "$root/tmp/rejected" 2>&1; then echo 'unsafe takeover accepted' >&2; exit 1; fi
+  cmp "$root/tmp/foreign" "$s97"
+  cmp "$root/tmp/foreign" "$usq/on-connect.sh"
+  cmp "$root/tmp/before-takeover" "$cfg"
+  [ ! -e "$root/opt/etc/fsr/usque.owned" ]
+}
+before="$(cat "$root/opt/etc/fsr/backup/latest.path")"
+run_image /bin/sh /src/install.sh --dry-run --takeover-usque > "$root/tmp/takeover-plan"
+grep -q -- '--takeover-usque.*бэкап S97usque.*fsr.conf' "$root/tmp/takeover-plan"
+cmp "$root/tmp/foreign" "$s97"
+[ ! -e "$usqpid" ] && [ ! -e "$root/opt/etc/fsr/usque.owned" ] || exit 1
+reject_takeover /src/install.sh --adopt --takeover-usque
+reject_takeover -c 'REQUEST_METHOD=POST sh /src/install.sh --takeover-usque'
+reject_takeover -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --takeover-usque'
+mkdir "$root/tmp/fsr-run/update.lock"
+reject_takeover /src/install.sh --takeover-usque
+rmdir "$root/tmp/fsr-run/update.lock"
+reject_takeover -c 'FSR_BACKUP=/dev/null/blocked sh /src/install.sh --takeover-usque'
+cp "$root/opt/var/run/fsr-lighttpd.pid" "$usqpid"
+reject_takeover /src/install.sh --takeover-usque
+kill -0 "$(cat "$usqpid")"
+rm "$usqpid"
+mv "$usq/on-connect.sh" "$root/tmp/original-hook"
+ln -s "$root/tmp/original-hook" "$usq/on-connect.sh"
+reject_takeover /src/install.sh --takeover-usque
+rm "$usq/on-connect.sh"
+mv "$root/tmp/original-hook" "$usq/on-connect.sh"
+[ "$before" = "$(cat "$root/opt/etc/fsr/backup/latest.path")" ]
+touch "$root/tmp/fail-usque"
+reject_takeover /src/install.sh --takeover-usque
+rm "$root/tmp/fail-usque"
+[ ! -d "$root/tmp/fsr-run/update.lock" ]
+# A live existing usque is accepted only with its own file, exe and argv.
+run_image /opt/sbin/usque -c /opt/etc/usque/config.json nativetun -n usque0 </dev/null >/dev/null 2>&1 &
+external_child=$!
+sleep 1
+external_pid="$(cat "$usqpid")"
+rm "$usqpid"
+reject_takeover /src/install.sh --takeover-usque
+echo "$external_pid" > "$usqpid"
+run_image /bin/sh /src/install.sh --takeover-usque
+wait "$external_child" || exit 1
+saved="$root$(cat "$root/opt/etc/fsr/backup/latest.path")"
+cmp "$root/tmp/foreign" "$saved/S97usque"
+cmp "$root/tmp/foreign" "$saved/takeover/on-connect.sh"
+cmp "$root/tmp/before-takeover" "$saved/fsr.conf"
+cmp "$root/tmp/before-takeover" "$cfg"
+cmp "$root/tmp/previous-binary" "$root/opt/sbin/usque"
+grep -qx '{"owner":"original"}' "$usq/config.json"
+grep -qx 'Managed by FSR' "$root/opt/etc/fsr/usque.owned"
+grep -qx '# Managed by FSR' "$s97"
+grep -qx '# Managed by FSR' "$usq/on-connect.sh"
+[ "$(cat "$usqpid")" != "$external_pid" ]
+run_image /opt/etc/init.d/S97usque status | grep -q '^running'
+run_image /opt/etc/init.d/S97usque stop
+[ ! -e "$usqpid" ]
+run_image /bin/sh /src/install.sh --adopt
+[ ! -e "$root/opt/etc/fsr/usque.owned" ]
+echo 'PASS: CLI transfer, dry run, lock, identity checks, failed start recovery and protected backup'
 
 # Invalid snapshots must not change a single setting. A legacy snapshot
 # must not confer ownership of an external service.

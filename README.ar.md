@@ -19,7 +19,7 @@
 
 - **خفيفة جداً دون Python:** `lighttpd` (أو `uhttpd` على OpenWrt) + POSIX `sh` + `jq` (حوالي 1.5–2 ميجابايت RAM).
 - **واجهة محلية بـ 5 لغات (مع دعم RTL الكامل):** الروسية، الإنجليزية، الصينية، العربية، والفارسية.
-- **الإصدار `v0.4.0`:** مؤشر حالة WARP بثلاث حالات واضحة، فحص واختيار تلقائي لعقد/منافذ WARP، تثبيت Opera Proxy بنقرة واحدة مع تفعيل احتياطي تلقائي، اختبار تجريبي لدولة الخروج عبر `warp-cli`، و44/44 اختباراً آلياً. شغّل دائماً `sh install.sh --dry-run` قبل التثبيت.
+- **الإصدار `v0.4.1`:** مؤشر حالة WARP بثلاث حالات واضحة، فحص واختيار تلقائي لعقد/منافذ WARP، تثبيت Opera Proxy بنقرة واحدة مع تفعيل احتياطي تلقائي، اختبار تجريبي لدولة الخروج عبر `warp-cli`، و46/46 اختباراً آلياً. شغّل دائماً `sh install.sh --dry-run` قبل التثبيت.
 
 ---
 
@@ -28,7 +28,7 @@
 1. **توجيه انتقائي عبر Cloudflare WARP (`usque`):** توجيه YouTube وIPTV وTelegram أو قوائمك الخاصة عبر نفق WARP المجاني مع مراقبة حية (`watchdog`)، تفعيل *Fail-Open* عند التعطل، التبديل بين HTTP/3 وHTTP/2، والبحث عن عقد ومنافذ عاملة.
 2. **تجاوز DPI المباشر (`D2K` على Keenetic):** يبقي المواقع العادية خارج النفق مع عرض حي لعمليات البحث والعائلات.
 3. **DNS وSmartDNS معزول:** يحترم خادم DNS الخارجي (مثل AdGuard Home) دون تعديله، أو يشغّل نسخة معزولة من SmartDNS على `127.0.0.1:5354`.
-4. **وكيل Opera Proxy احتياطي (`EU / AM / AS`):** تثبيت بنقرة واحدة مع تحقق ELF وSHA-256، وإمكانية التشغيل التلقائي عند دخول WARP في حالة Fail-Open (`http://127.0.0.1:18080`).
+4. **مسار Opera Proxy الاحتياطي (EU / AM / AS)** عند تثبيت Opera Proxy يحاول FSR إضافة `hev-socks5-tunnel` عبر `opkg`. عند توفر SOCKS5 وTUN يمرّر `opera0` اتصالات TCP للمواقع المحددة من جميع أجهزة الشبكة عدا الأجهزة المستثناة. لا يدعم UDP أو QUIC. يعود المسار التلقائي إلى WARP عند تعافيه ويبقى الاختيار اليدوي فعّالاً. إذا تعذّر تشغيل النفق يتوفر فقط وكيل HTTP محلي على الموجّه عبر `127.0.0.1:18080`.
 5. **اختبار دولة الخروج لـ WARP (تجريبي — `tools/warp-cli`):** اختبار الهجرة عبر وسيط UDP SOCKS5 مؤقت والتحقق من `loc` و`colo` و`warp`.
 6. **أمان واسترجاع موثوق:** فحص مسبق `--dry-run`، تراجع تلقائي خلال 60 ثانية (`arm_token`)، نقاط استعادة يدوية، حماية CSRF ديناميكية، وتقارير تشخيص تخفي البيانات الحساسة تلقائياً.
 
@@ -42,7 +42,7 @@
 
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.4.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.4.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run
 sh /tmp/fsr-src/install.sh
 ```
@@ -50,12 +50,12 @@ sh /tmp/fsr-src/install.sh
 </div>
 
 ### الطريقة ب: من أرشيف الإصدار مع التحقق من SHA-256
-نزّل **`fsr-v0.4.0.tar.gz`** و**`SHA256SUMS`** من [صفحة الإصدار v0.4.0](https://github.com/Dens777666555/fsr/releases/tag/v0.4.0)، انسخهما إلى `/tmp/` ثم نفّذ:
+نزّل **`fsr-v0.4.1.tar.gz`** و**`SHA256SUMS`** من [صفحة الإصدار v0.4.1](https://github.com/Dens777666555/fsr/releases/tag/v0.4.1)، انسخهما إلى `/tmp/` ثم نفّذ:
 
 <div dir="ltr">
 
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.0.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.1.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 </div>
@@ -69,6 +69,21 @@ http://192.168.1.1:8095
 ```
 
 </div>
+
+### الترقية اليدوية عبر SSH من إصدار سابق
+
+على أجهزة Keenetic أو Netcraze المزودة بنظام Entware، ضع الإصدار v0.4.1 في `/tmp/fsr-src`. لنقل إدارة `S97usque` الحالي إلى FSR استخدم الأمرين التاليين بدلاً من التثبيت المعتاد. يعرض الأول خطة التنفيذ فقط.
+
+<div dir="ltr">
+
+```sh
+sh /tmp/fsr-src/install.sh --takeover-usque --dry-run
+sh /tmp/fsr-src/install.sh --takeover-usque
+```
+
+</div>
+
+يحفظ FSR نسخة من `S97usque` وبرامج الربط وملف `fsr.conf` قبل نقل الإدارة. تبقى ملفات usque التنفيذية وملف الإعدادات وD2K وخدمة AdGuard Home الخارجية دون تغيير. للإبقاء على الإدارة الخارجية استخدم `--adopt` بشكل منفصل. يعمل وضعا Opera أيضاً مع نفق WARP خارجي.
 
 ## OpenWrt 23.05 / 24.10 (تجريبي)
 

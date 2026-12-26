@@ -353,27 +353,14 @@ check_d2k_update() {
   fi
 }
 
-emit_status() {
-  IFACE="${USQUE_IFACE:-usque0}"
-  TABLE="${ROUTE_TABLE:-199}"
-  NOW_UP="$(awk '{print $1}' /proc/uptime 2>/dev/null || echo 0)"
-  NOW_TS="$(date +%s 2>/dev/null || echo 0)"
-  PREV_FILE="$FSR_RUN/prev.stat"
-
+# Keep rate baselines separate so a channel switch cannot mix byte counts.
+read_tunnel_rates() {
+  PREV_FILE="$2"
   RX_NOW=0; TX_NOW=0
-  USQUE_UP=false
-  if fsr_warp_link_up "$IFACE"; then
-    USQUE_UP=true
-    [ -r "/sys/class/net/$IFACE/statistics/rx_bytes" ] && RX_NOW="$(cat "/sys/class/net/$IFACE/statistics/rx_bytes" 2>/dev/null || echo 0)"
-    [ -r "/sys/class/net/$IFACE/statistics/tx_bytes" ] && TX_NOW="$(cat "/sys/class/net/$IFACE/statistics/tx_bytes" 2>/dev/null || echo 0)"
+  if [ "$3" = true ]; then
+    [ -r "/sys/class/net/$1/statistics/rx_bytes" ] && RX_NOW="$(cat "/sys/class/net/$1/statistics/rx_bytes" 2>/dev/null || echo 0)"
+    [ -r "/sys/class/net/$1/statistics/tx_bytes" ] && TX_NOW="$(cat "/sys/class/net/$1/statistics/tx_bytes" 2>/dev/null || echo 0)"
   fi
-
-  CPU_CUR="$(awk '/^cpu[0-9]* / {
-    total = $2+$3+$4+$5+$6+$7+$8+$9;
-    idle = $5+$6;
-    print $1, total, idle
-  }' /proc/stat 2>/dev/null)"
-
   PREV_UP=""
   PREV_RX=0; PREV_TX=0
   if [ -r "$PREV_FILE" ]; then
@@ -399,6 +386,23 @@ emit_status() {
         else printf "0.00";
       }')"
   fi
+}
+
+emit_status() {
+  IFACE="${USQUE_IFACE:-usque0}"
+  TABLE="${ROUTE_TABLE:-199}"
+  NOW_UP="$(awk '{print $1}' /proc/uptime 2>/dev/null || echo 0)"
+  NOW_TS="$(date +%s 2>/dev/null || echo 0)"
+  USQUE_UP=false
+  if fsr_warp_link_up "$IFACE"; then USQUE_UP=true; fi
+  read_tunnel_rates "$IFACE" "$FSR_RUN/prev.stat" "$USQUE_UP"
+
+  CPU_CUR="$(awk '/^cpu[0-9]* / {
+    total = $2+$3+$4+$5+$6+$7+$8+$9;
+    idle = $5+$6;
+    print $1, total, idle
+  }' /proc/stat 2>/dev/null)"
+
 
   CPU_JSON='{"total":0,"cores":[]}'
   CPU_PREV="$FSR_RUN/cpu.prev"
@@ -598,6 +602,27 @@ EOF
   [ ! -f "$FSR_RUN/usque-failopen" ] || WARP_FAIL_OPEN=true
   if [ -x "$FSR_SBIN/warp-cli" ] && [ -f "$FSR_SBIN/warp-cli" ]; then WARP_CLI=true; fi
   [ -z "$WARP_DONOR_SOCKS" ] || WARP_DONOR=true
+  OPERA_JSON="$(fsr_opera_status)"
+  ACTIVE_TUNNEL=none
+  SELECTED="$(fsr_route_iface)"
+  # Require the live FSR default, a matching policy and the verified HEV
+  # pair. A stale marker, local HTTP proxy or foreign opera0 cannot qualify.
+  if [ "$RULES_CNT" -gt 0 ] && fsr_route_active "$SELECTED"; then
+    if [ "$SELECTED" = opera0 ]; then
+      if printf '%s' "$OPERA_JSON" | jq -e '.tun_up==true' >/dev/null 2>&1; then
+        ACTIVE_TUNNEL=opera0
+        OPERA_JSON="$(
+          read_tunnel_rates opera0 "$FSR_RUN/prev.opera.stat" true
+          printf '%s' "$OPERA_JSON" | jq -c --argjson rules "$RULES_CNT" \
+            --argjson rx "$RX_NOW" --argjson tx "$TX_NOW" --arg dl "$DL_MBPS" --arg ul "$UL_MBPS" \
+            '. + {rules_count:$rules, rx_bytes:$rx, tx_bytes:$tx, dl_mbps:($dl|tonumber), ul_mbps:($ul|tonumber)}'
+        )"
+      fi
+    elif [ "$WARP_FAIL_OPEN" = false ]; then
+      ACTIVE_TUNNEL=usque0
+    fi
+  fi
+  if [ "$ACTIVE_TUNNEL" != usque0 ]; then RULES_CNT=0; FWD_PKTS=0; fi
   WARP_HEALTH="$(fsr_warp_health "$USQUE_UP" "$USQUE_MANAGED" "$RULES_CNT" "$RX_NOW" "$USQUE_COLO$USQUE_LOC" "$NOW_TS")"
 
   CNT_TG="$(fsr_clean_list "$FSR_PRESETS/telegram.list" | wc -l | tr -d ' ')"
@@ -680,7 +705,7 @@ EOF
   [ -n "$MODEL_JSON" ] || MODEL_JSON='""'
   EP_JSON="$(printf '%s' "$USQUE_EP" | jq -Rs . 2>/dev/null || echo '""')"
   [ -n "$EP_JSON" ] || EP_JSON='""'
-  OPERA_JSON="$(fsr_opera_status)"
+
 
   EXT_DNS_JSON="$(printf '%s' "$EXTERNAL_DNS_IP" | jq -Rs . 2>/dev/null || echo '""')"
   [ -n "$EXT_DNS_JSON" ] || EXT_DNS_JSON='""'
@@ -701,6 +726,7 @@ EOF
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
+  "active_tunnel": "$ACTIVE_TUNNEL",
   "opera": $OPERA_JSON,
   "system": {
     "platform": "$FSR_PLATFORM",
@@ -813,7 +839,7 @@ restart_tunnel() {
 }
 
 apply_list_routes() {
-  if ip link show "$USQUE_IFACE" 2>/dev/null | grep -q 'UP'; then
+  if fsr_warp_link_up "$(fsr_route_iface)"; then
     "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1 || {
       printf '{"ok":false,"error":"Список сохранён, но не удалось применить маршруты"}\n'
       exit 0
@@ -917,7 +943,7 @@ EOF
 $_change
 EOF
     if [ "$ACTION" = opera_auto_fallback ] && [ "$_auto" = 1 ]; then
-      fsr_usque_managed || api_error "409 Conflict" unmanaged "WARP is not managed by FSR"
+      # Monitoring an adopted WARP link grants no control over its process.
       [ "$WARP_WATCHDOG" = 1 ] || api_error "409 Conflict" watchdog_disabled "Enable the WARP watchdog first"
     fi
     if { [ "$_want" = 1 ] || [ "$_auto" = 1 ]; } && ! fsr_opera_binary; then
@@ -981,7 +1007,7 @@ EOF
         require_checkpoint_and_arm "Перед переключением Telegram ($EN)"
         fsr_set_conf MOD_TELEGRAM "$EN" || config_error
         fsr_load_conf
-        if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+        if fsr_warp_link_up "$(fsr_route_iface)"; then
           if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
             printf '{"ok":false,"error":"Не удалось применить маршруты Telegram"}\n'
             exit 0
@@ -995,7 +1021,7 @@ EOF
         require_checkpoint_and_arm "Перед переключением WARP туннеля ($EN)"
         fsr_set_conf MOD_YOUTUBE_IPTV "$EN" || config_error
         fsr_load_conf
-        if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+        if fsr_warp_link_up "$(fsr_route_iface)"; then
           if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
             printf '{"ok":false,"error":"Не удалось применить маршруты WARP"}\n'
             exit 0
@@ -1113,7 +1139,7 @@ EOF
         require_checkpoint_and_arm "Перед сменой маршрута Telegram ($BK)"
         fsr_set_conf TG_BACKEND "$BK" || config_error
         fsr_load_conf
-        if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+        if fsr_warp_link_up "$(fsr_route_iface)"; then
           if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
             printf '{"ok":false,"error":"Не удалось перестроить маршруты Telegram"}\n'
             exit 0
@@ -1195,7 +1221,7 @@ EOF
     IFS="$OLD_IFS"
     set +f
     if [ "$ADDED_CNT" -gt 0 ]; then
-      if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+      if fsr_warp_link_up "$(fsr_route_iface)"; then
         if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
           printf '{"ok":false,"error":"Записи добавлены в %s.list, но не удалось применить маршруты"}\n' "$LIST"
           exit 0
@@ -1971,7 +1997,7 @@ EOF
       fi
       require_checkpoint_and_arm "Перед правкой $FILE.list"
       mv "$TMP" "$TARGET" || config_error
-      if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+      if fsr_warp_link_up "$(fsr_route_iface)"; then
         if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
           printf '{"ok":false,"error":"Список сохранён, но не удалось применить маршруты"}\n'
           exit 0

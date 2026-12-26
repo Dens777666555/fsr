@@ -17,7 +17,8 @@ trap 'exit 1' HUP INT TERM
 
 # Package only the installation payload and distribution notices. Never recurse
 # through a working tree containing credentials, experiments or local presets.
-set -- install.sh uninstall.sh bin/fsr LICENSE THIRD_PARTY_NOTICES.md README.md CHANGELOG.md SECURITY.md \
+set -- install.sh uninstall.sh bin/fsr LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md SECURITY.md \
+  README.md README.en.md README.zh.md README.ar.md README.fa.md \
   etc/fsr.conf.example etc/lighttpd.conf.template etc/init.d/S96fsr etc/init.d/S97usque \
   etc/init.d/fsr.openwrt etc/ndm/114-fsr-fw.sh etc/presets/telegram.list \
   etc/presets/youtube.list etc/presets/iptv.list etc/presets/custom.list etc/presets/exclude_clients.list \

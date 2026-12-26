@@ -44,7 +44,7 @@ fi
 
 # Neither old snapshots nor a separately installed tunnel confer ownership.
 # Never roll an old wrapper with unchecked PID handling back into service.
-if fsr_usque_owned && [ -f "$src/manifest" ]; then
+if fsr_usque_owned && [ -f "$src/manifest" ] && [ ! -d "$src/takeover" ]; then
   if [ -d "$src/usque" ]; then
     mkdir -p "$FSR_USQUE_DIR" || exit 1
     for _name in config.json routes.sh on-connect.sh on-disconnect.sh; do
@@ -72,10 +72,13 @@ fsr_load_conf
 if fsr_usque_managed; then
   rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/usque-mode" "$FSR_RUN/warp-probe.json" || ERR=1
   fsr_restart_usque >/dev/null 2>&1 || ERR=1
-elif ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
-  "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1 || ERR=1
-else
-  "$FSR_SCRIPTS/routes-sync.sh" down >/dev/null 2>&1 || ERR=1
+fi
+if [ "$(fsr_route_iface)" = opera0 ] || ! fsr_usque_managed; then
+  if fsr_warp_link_up "$(fsr_route_iface)"; then
+    "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1 || ERR=1
+  else
+    "$FSR_SCRIPTS/routes-sync.sh" down >/dev/null 2>&1 || ERR=1
+  fi
 fi
 if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
   "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1 || ERR=1

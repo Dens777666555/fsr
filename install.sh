@@ -3,6 +3,7 @@
 # Supports:
 #   sh install.sh            (smart inventory: skip up-to-date, update outdated, install missing)
 #   sh install.sh --adopt    (use an existing tunnel, leave its binary and service alone)
+#   sh install.sh --takeover-usque (Entware CLI, back up and replace S97usque)
 #   sh install.sh --dry-run  (read-only inventory & action plan simulation — changes NOTHING)
 set -e
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -10,17 +11,20 @@ export PATH
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 ADOPT=0
+TAKEOVER=0
 DRY_RUN=0
 ALLOW_UNVERIFIED=0
 for arg in "$@"; do
   case "$arg" in
     --adopt) ADOPT=1 ;;
+    --takeover-usque) TAKEOVER=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --allow-unverified) ALLOW_UNVERIFIED=1 ;;
     --help|-h)
-      echo "Usage: $0 [--adopt] [--dry-run] [--allow-unverified]"
+      echo "Usage: $0 [--adopt | --takeover-usque] [--dry-run] [--allow-unverified]"
       exit 0
       ;;
+    *) echo "[FSR] Неизвестный аргумент: $arg" >&2; exit 1 ;;
   esac
 done
 
@@ -31,6 +35,11 @@ die() { echo "[FSR] $*" >&2; exit 1; }
 # DNS settings. The updater holds its lock and already took the checkpoint.
 EXPLICIT_ADOPT="$ADOPT"
 PANEL_UPDATE=0
+if [ "$TAKEOVER" = 1 ]; then
+  [ "$FSR_PLATFORM" = keenetic_entware ] && [ "$ADOPT" = 0 ] &&
+    [ "${FSR_SELF_UPDATE:-0}" != 1 ] && [ -z "${REQUEST_METHOD:-}${GATEWAY_INTERFACE:-}" ] ||
+    die "--takeover-usque предназначен для ручного запуска на Entware без --adopt."
+fi
 if [ "${FSR_SELF_UPDATE:-0}" = 1 ]; then
   # 0.3.1 invokes this installer under the legacy lock during its own upgrade.
   [ "$ADOPT" = 1 ] && [ -s "$FSR_CONF" ] &&
@@ -122,10 +131,13 @@ inventory_entware() {
 
   USQ_STATE="не установлен"
   USQ_ACTION="скачать $ARCH (с проверкой SHA-256) + WARP + S97usque"
-  if [ "$ADOPT" = 0 ] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  if [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     USQ_LATEST="$(curl -q -s --proto '=https' --proto-redir '=https' -m 4 -H 'User-Agent: FSR-Installer' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null || true)"
   fi
-  if [ "$ADOPT" = 1 ]; then
+  if [ "$TAKEOVER" = 1 ]; then
+    USQ_STATE="существующий usque"
+    USQ_ACTION="--takeover-usque: бэкап S97usque и fsr.conf в $FSR_BACKUP, передача S97usque под управление FSR. Бинарник и профиль сохраняются."
+  elif [ "$ADOPT" = 1 ]; then
     USQ_STATE="внешнее управление"
     USQ_ACTION="сохранить бинарник, профиль и службу"
   elif [ -x /opt/sbin/usque ] && fsr_usque_owned; then
@@ -141,7 +153,10 @@ inventory_entware() {
   fi
 
   SDNS_VER="$(opkg status smartdns 2>/dev/null | awk -F': ' '/^Version:/ {print $2; exit}')"
-  if [ -n "$EXT_DNS" ]; then
+  if [ "$TAKEOVER" = 1 ]; then
+    DNS_STATE="текущие настройки"
+    DNS_ACTION="сохранить без изменений"
+  elif [ -n "$EXT_DNS" ]; then
     DNS_STATE="внешний DNS ($EXT_DNS)"
     DNS_ACTION="подхватить в режиме external (AdGuard не трогаем)"
   elif [ -n "$SDNS_VER" ]; then
@@ -163,6 +178,92 @@ inventory_entware() {
   echo ""
 }
 
+# A takeover is an explicit SSH/CLI operation. Never run a foreign init
+# script, even for "status". Check all files and identify any live process
+# again under the update lock before touching the service.
+S97=/opt/etc/init.d/S97usque
+USQ_PID=/opt/var/run/usque.pid
+takeover_check() (
+  fsr_load_conf
+  fsr_valid_ifname "$USQUE_IFACE" && [ "$USQUE_IFACE" != opera0 ] || exit 1
+  [ ! -e "$FSR_RUN/arm.state" ] && [ ! -L "$FSR_USQUE_DIR" ] && [ ! -L "$FSR_ETC" ] || exit 1
+  for file in "$S97" "$FSR_USQUE_BIN" "$FSR_USQUE_DIR/config.json" "$FSR_CONF" "$USQ_PID" \
+      "$FSR_ETC/adopt" "$FSR_ETC/usque.owned" "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh"; do
+    [ ! -L "$file" ] && { [ ! -e "$file" ] || [ -f "$file" ]; } || exit 1
+  done
+  [ -s "$S97" ] && [ -x "$FSR_USQUE_BIN" ] && [ -s "$FSR_USQUE_DIR/config.json" ] || exit 1
+  pid=""
+  if [ -f "$USQ_PID" ]; then
+    pid="$(cat "$USQ_PID")" || exit 1
+    case "$pid" in ''|1|0*|*[!0-9]*) exit 1 ;; esac
+    [ "${#pid}" -le 7 ] || exit 1
+    [ -d "/proc/$pid" ] || pid=""
+  fi
+  set +f
+  for dir in /proc/[1-9]*; do
+    [ -r "$dir/comm" ] || continue
+    read -r name < "$dir/comm" || continue
+    if [ "$name" = usque ] && [ "$dir" != "/proc/$pid" ]; then exit 1; fi
+  done
+  if [ -z "$pid" ]; then
+    if fsr_warp_link_up "$USQUE_IFACE"; then exit 1; fi
+    echo stopped
+    exit 0
+  fi
+  [ "$(readlink "/proc/$pid/exe")" = "$FSR_USQUE_BIN" ] && kill -0 "$pid" 2>/dev/null || exit 1
+  start="$(awk '{sub(/^.*\) /,""); if ($1!="Z") print $20}' "/proc/$pid/stat")" || exit 1
+  case "$start" in ''|*[!0-9]*) exit 1 ;; esac
+  tr '\000' '\n' < "/proc/$pid/cmdline" | awk -v exe="$FSR_USQUE_BIN" -v dev="$USQUE_IFACE" \
+      -v cfg="$FSR_USQUE_DIR/config.json" -v run="$FSR_RUN/usque-profile.json" '
+    NR==1 {bin=($0==exe)}
+    $0=="nativetun" {tun=1}
+    prev=="-c" || prev=="--config" {profile=($0==cfg || $0==run)}
+    prev=="-n" || prev=="--name" {iface=($0==dev)}
+    {prev=$0}
+    END {exit !(bin && tun && profile && iface)}' || exit 1
+  echo "$pid $start"
+)
+
+takeover_restore() {
+  # Never leave a running new process without its management files.
+  fsr_stop_pid "$USQ_PID" usque || return 1
+  fsr_snapshot_valid "$TAKEOVER_BACKUP" || return 1
+  for file in "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh" \
+      "$FSR_ETC/usque.owned" "$FSR_ETC/adopt" "$S97"; do
+    saved="$TAKEOVER_BACKUP/takeover/${file##*/}"
+    if [ "$file" = "$S97" ]; then saved="$TAKEOVER_BACKUP/S97usque"; fi
+    if [ -f "$saved" ]; then
+      fsr_restore_file "$saved" "$file" || return 1
+    else
+      rm -f "$file" || return 1
+    fi
+  done
+  echo "[FSR] Прежние файлы S97usque восстановлены. Проверьте запуск службы по SSH." >&2
+}
+
+takeover_start() {
+  [ "$(takeover_check)" = "$TAKEOVER_STATE" ] || die "Состояние usque изменилось. Операция остановлена."
+  if [ "$TAKEOVER_STATE" != stopped ]; then
+    pid="${TAKEOVER_STATE%% *}"
+    kill -TERM "$pid" || die "Не удалось остановить прежний usque."
+    for wait_step in 1 2 3 4 5; do
+      [ -d "/proc/$pid" ] || break
+      sleep 1
+    done
+    [ ! -d "/proc/$pid" ] || die "Прежний usque ещё работает."
+  fi
+  [ "$(takeover_check)" = stopped ] || die "Проверьте прежний процесс usque и интерфейс туннеля."
+  trap 'takeover_restore || echo "[FSR] Ошибка восстановления. Копия: $TAKEOVER_BACKUP" >&2; fsr_update_unlock' 0
+  rm -f "$FSR_ETC/adopt"
+  fsr_restore_file "$SRC_DIR/etc/init.d/S97usque" "$S97" 755
+  marker="$(mktemp "$FSR_ETC/.owned.XXXXXX")"
+  printf '%s\n' 'Managed by FSR' > "$marker"
+  mv -f "$marker" "$FSR_ETC/usque.owned"
+  fsr_usque_managed || die "Не удалось проверить владельца S97usque."
+  install_tunnel_hooks
+  "$S97" start && fsr_pid_running "$USQ_PID" usque || die "Не удалось запустить S97usque."
+}
+
 # Inventory is read-only, including on a real install. In particular, no
 # package index, lock, directory or file is created before these checks.
 NEW_CONF=0
@@ -182,7 +283,9 @@ if [ "$PANEL_UPDATE" = 0 ]; then
         die "Таблица $ROUTE_TABLE уже занята или недоступна для проверки."
     fi
   ) || exit 1
-  if ! fsr_usque_owned; then
+  if [ "$TAKEOVER" = 1 ]; then
+    TAKEOVER_STATE="$(takeover_check)" || die "Проверьте S97usque, профиль, активный PID и блокировку отката. При неоднозначном PID остановите внешний usque вручную."
+  elif ! fsr_usque_owned; then
     for _existing in "$FSR_USQUE_BIN" "$FSR_USQUE_DIR/config.json" "$FSR_USQUE_DIR/routes.sh" \
         "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh"; do
       if [ -e "$_existing" ] || [ -L "$_existing" ]; then ADOPT=1; fi
@@ -220,12 +323,22 @@ seed_initial() (
     fsr_set_conf TG_BACKEND usque && fsr_set_conf MOD_D2K 1 || exit 1
   fi
   [ -d "$FSR_PRESETS" ] || FSR_PRESETS="$SRC_DIR/etc/presets"
-  fsr_backup_create initial "Исходная конфигурация FSR"
+  fsr_backup_create initial "Исходная конфигурация FSR" "${1:-}"
 )
 
 if [ "$PANEL_UPDATE" = 0 ]; then
   fsr_begin_operation || die "Другая операция FSR ещё выполняется."
-  if [ "$NEW_CONF" = 1 ]; then
+  if [ "$TAKEOVER" = 1 ]; then
+    [ "$(takeover_check)" = "$TAKEOVER_STATE" ] || die "Состояние usque изменилось."
+    if [ "$NEW_CONF" = 1 ]; then
+      TAKEOVER_BACKUP="$(seed_initial takeover)" || die "Не удалось создать исходную копию S97usque и fsr.conf."
+    else
+      TAKEOVER_BACKUP="$(fsr_backup_create "takeover-$(date '+%Y%m%d-%H%M%S')-$$" "Перед передачей S97usque" takeover)" ||
+        die "Не удалось сохранить S97usque и fsr.conf."
+    fi
+    [ -s "$TAKEOVER_BACKUP/S97usque" ] && fsr_snapshot_valid "$TAKEOVER_BACKUP" || die "Не удалось проверить бэкап S97usque."
+    echo "[FSR] Резервная копия S97usque и fsr.conf сохранена в $TAKEOVER_BACKUP"
+  elif [ "$NEW_CONF" = 1 ]; then
     seed_initial >/dev/null || die "Не удалось создать начальную резервную копию FSR."
   elif [ ! -d "$FSR_BACKUP/initial" ]; then
     fsr_backup_create initial "Перед установкой FSR" >/dev/null || die "Не удалось сохранить исходную конфигурацию FSR."
@@ -282,7 +395,7 @@ if [ "$NEW_CONF" = 1 ]; then
 fi
 
 echo "[5/5] Применяю конфигурацию компонентов..."
-if [ "$PANEL_UPDATE" = 0 ] && [ -n "$EXT_DNS" ] && { [ "$FSR_PLATFORM" != openwrt ] || [ "$NEW_CONF" = 1 ]; }; then
+if [ "$TAKEOVER" = 0 ] && [ "$PANEL_UPDATE" = 0 ] && [ -n "$EXT_DNS" ] && { [ "$FSR_PLATFORM" != openwrt ] || [ "$NEW_CONF" = 1 ]; }; then
   fsr_set_conf SMARTDNS_MODE "external"
   fsr_set_conf EXTERNAL_DNS_IP "$EXT_DNS"
 fi
@@ -399,7 +512,9 @@ install_tunnel_hooks() {
   done
 }
 
-if [ "$PANEL_UPDATE" = 1 ]; then
+if [ "$TAKEOVER" = 1 ]; then
+  takeover_start
+elif [ "$PANEL_UPDATE" = 1 ]; then
   echo "      Сохраняю настройки сети и управление внешними службами."
 elif [ "$FSR_PLATFORM" = openwrt ]; then
   if [ "$ADOPT" = 1 ]; then
@@ -434,7 +549,7 @@ else
 fi
 
 # Upgrade the previous FSR wrapper as well. Never patch an adopted service.
-if [ "$FSR_PLATFORM" = keenetic_entware ] && fsr_usque_owned; then
+if [ "$TAKEOVER" = 0 ] && [ "$FSR_PLATFORM" = keenetic_entware ] && fsr_usque_owned; then
   _start=0
   [ -x /opt/etc/init.d/S97usque ] || _start=1
   install_tunnel_hooks
@@ -448,7 +563,11 @@ fi
 
 fsr_load_conf
 "$FSR_INIT" restart
-if [ "$FSR_PLATFORM" = openwrt ]; then
+if [ "$TAKEOVER" = 1 ]; then
+  fsr_pid_running "$FSR_PID" panel && fsr_pid_running "$USQ_PID" usque || die "Проверка панели или S97usque после перехода не прошла."
+  trap 'fsr_update_unlock' 0
+  echo "[FSR] S97usque под управлением FSR."
+elif [ "$FSR_PLATFORM" = openwrt ]; then
   sleep 1
   fsr_pid_running "$FSR_PID" panel || die "Не удалось запустить панель. Проверьте logread и порт $FSR_PORT."
 fi

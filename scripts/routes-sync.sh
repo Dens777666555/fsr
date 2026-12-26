@@ -7,7 +7,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
 # The usque callbacks can run inside a synchronous restart while the CLI
 # or CGI holds update.lock. Defer to the actual link state after it exits.
-case "${1:-up}" in
+EVENT="${1:-up}"
+case "$EVENT" in
   connect|disconnect)
     if fsr_begin_operation; then
       if [ "$1" = connect ]; then set -- up; else set -- down; fi
@@ -30,7 +31,17 @@ esac
 fsr_load_conf
 
 TABLE="${ROUTE_TABLE:-199}"
-IFACE="${USQUE_IFACE:-usque0}"
+WARP="${USQUE_IFACE:-usque0}"
+CURRENT="$(fsr_route_iface)"
+IFACE="${2:-$CURRENT}"
+# A WARP hook (also a delayed one) cannot revoke a live Opera selection.
+case "$EVENT" in
+  connect|disconnect|reconcile)
+    [ "$CURRENT" != opera0 ] || exit 0
+    IFACE="$WARP" ;;
+esac
+case "$IFACE" in "$WARP"|opera0) ;; *) exit 1 ;; esac
+[ "$WARP" != opera0 ] && [ "$#" -le 2 ] || exit 1
 LAN="${LAN_IFACE:-$FSR_LAN_DEFAULT}"
 LAN_NET="${LAN_SUBNET:-$(fsr_detect_lan_subnet "$LAN")}"
 
@@ -75,7 +86,12 @@ nft_down() {
 }
 
 iface_is_up() {
-  fsr_warp_link_up "$IFACE"
+  if [ "$IFACE" = opera0 ]; then
+    . "$FSR_SCRIPTS/opera-proxy.sh" || return 1
+    fsr_opera_tun_up
+  else
+    fsr_warp_link_up "$IFACE"
+  fi
 }
 
 fw_has_usque_forward() {
@@ -206,18 +222,29 @@ add_rule_if_missing() {
   fi
 }
 
+sync_down() {
+  rules_flush_table && fw_down_fsr_only && rm -f "$FSR_RUN/active-tunnel"
+}
+
 sync_up() {
   set -f
   # Fail-Open check: interface must exist AND have UP flag
   if ! iface_is_up; then
-    fsr_log "routes-sync: $IFACE is down -> Fail-Open (removing FSR routes from table $TABLE)"
-    rules_flush_table || fsr_log "routes-sync: incomplete cleanup"
-    fw_down_fsr_only || fsr_log "routes-sync: firewall cleanup failed"
+    fsr_log "routes-sync: $IFACE is down"
+    if [ "$IFACE" = "$CURRENT" ]; then
+      sync_down || fsr_log "routes-sync: incomplete cleanup"
+    fi
     set +f
     return 1
   fi
 
-  fsr_ensure_run_dir && rules_flush_table || return 1
+  fsr_ensure_run_dir || return 1
+  if [ "$CURRENT" != "$IFACE" ]; then
+    # Use the old interface to delete only our own exact firewall entries.
+    (IFACE="$CURRENT"; sync_down) || return 1
+  else
+    rules_flush_table && rm -f "$FSR_RUN/active-tunnel" || return 1
+  fi
   RULES="$(ip rule show 2>/dev/null)" || return 1
   if ! fsr_table_free "$TABLE" "$RULES"; then
     fsr_log "routes-sync: table $TABLE is reserved or not readable"
@@ -244,7 +271,7 @@ sync_up() {
     done
   fi
 
-  # 3. Telegram subnets via usque0 (only when TG_BACKEND=usque)
+  # 3. Keep Telegram on the selected tunnel only for the usque backend.
   if [ "$MOD_TELEGRAM" = "1" ] && [ "$TG_BACKEND" = "usque" ]; then
     for net in $(fsr_clean_list "$FSR_PRESETS/telegram.list"); do
       add_rule_if_missing 1510 "$net" || RULE_ERR=1
@@ -252,12 +279,11 @@ sync_up() {
   fi
 
   fw_up || RULE_ERR=1
+  if [ "$RULE_ERR" = 0 ]; then fsr_warp_state active-tunnel "$IFACE" || RULE_ERR=1; fi
   if [ "$RULE_ERR" != 0 ]; then
-    rules_flush_table || fsr_log "routes-sync: incomplete cleanup"
-    fw_down_fsr_only || fsr_log "routes-sync: firewall cleanup failed"
+    sync_down || fsr_log "routes-sync: incomplete cleanup"
   fi
-  cnt="$(ip rule show 2>/dev/null | awk -v t="lookup $TABLE" 'index($0, t) > 0 { n++ } END { print n + 0 }')"
-  fsr_log "routes-sync: table $TABLE synced ($cnt rules, lan=$LAN_NET, tg_backend=$TG_BACKEND, err=$RULE_ERR)"
+  fsr_log "routes-sync: table $TABLE via $IFACE (lan=$LAN_NET, tg_backend=$TG_BACKEND, err=$RULE_ERR)"
   set +f
   return "$RULE_ERR"
 }
@@ -271,21 +297,21 @@ fi
 
 # Connect callbacks and firewall reloads must not silently cancel Fail-Open.
 # Only the watchdog can restore a verified working link while holding the lock.
-if [ -f "$FSR_RUN/usque-failopen" ] && [ "${FSR_WARP_RECOVER:-0}" != 1 ]; then
-  case "${1:-up}" in up|sync|fw) set -- down ;; esac
+if [ "$IFACE" = "$WARP" ] && [ -f "$FSR_RUN/usque-failopen" ] && [ "${FSR_WARP_RECOVER:-0}" != 1 ]; then
+  case "${1:-up}" in up|sync|fw) set -- down "$WARP" ;; esac
 fi
 case "${1:-up}" in
   up|sync) sync_up ;;
   down)
-    rules_flush_table || exit 1
-    fw_down_fsr_only || exit 1
-    fsr_log "routes-sync: Fail-Open down (removed FSR routes from table $TABLE)"
+    [ "$IFACE" = "$CURRENT" ] || exit 0
+    sync_down || exit 1
+    fsr_log "routes-sync: removed FSR routes via $IFACE from table $TABLE"
     ;;
   fw)
-    iface_is_up && fw_up
+    [ "$IFACE" = "$CURRENT" ] && iface_is_up && fw_up
     ;;
   *)
-    echo "Usage: $0 {up|sync|down|fw}"
+    echo "Usage: $0 {up|sync|down|fw} [$WARP|opera0]"
     exit 1
     ;;
 esac

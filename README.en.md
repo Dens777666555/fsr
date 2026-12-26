@@ -17,7 +17,7 @@ It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **
 
 - **Zero Python, low RAM:** `lighttpd` (or `uhttpd` on OpenWrt) + POSIX `sh` + `jq` (~1.5–2 MB RAM).
 - **Offline 5-language UI (with RTL):** Russian, English, Simplified Chinese, Arabic, and Persian.
-- **FSR `v0.4.0`:** honest 3-state WARP health indicator, endpoint/port prober, 1-click Opera Proxy install & auto-fallback, experimental `warp-cli` exit region check, and 44/44 automated POSIX + BusyBox tests. Always run `sh install.sh --dry-run` before installing.
+- **FSR `v0.4.1`:** honest 3-state WARP health indicator, endpoint/port prober, 1-click Opera Proxy install & auto-fallback, experimental `warp-cli` exit region check, and 46/46 automated POSIX + BusyBox tests. Always run `sh install.sh --dry-run` before installing.
 
 ### Interface Preview (Light & Dark Themes)
 
@@ -32,7 +32,7 @@ It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **
 1. **Selective Routing via Cloudflare WARP (`usque`):** route YouTube, IPTV, Telegram, or custom subnet lists through free WARP MASQUE. Watchdog monitors real tunnel traffic, drops routes on failure (*Fail-Open*), toggles HTTP/3 ↔ HTTP/2 in `auto` mode, and probes alternative endpoints/ports.
 2. **Direct DPI Bypass (`D2K` on Keenetic):** keeps regular traffic off the tunnel with live search progress, clickable domain families, and 3D TSPU crates.
 3. **DNS & Isolated SmartDNS:** respects existing external DNS (such as AdGuard Home) without modifying it, or runs an isolated local SmartDNS instance on `127.0.0.1:5354` without touching foreign SmartDNS configs.
-4. **Optional Opera Proxy Fallback (`EU / AM / AS`):** 1-click installation from official releases with ELF/SHA-256 verification and optional automatic fallback when WARP enters Fail-Open (`http://127.0.0.1:18080` on the router).
+4. **Optional Opera Proxy fallback (EU / AM / AS)** On demand FSR installs Opera Proxy and tries `opkg install hev-socks5-tunnel`. With SOCKS5 and TUN available, `opera0` carries TCP traffic for selected sites from LAN devices, respecting client exclusions. UDP and QUIC are unsupported. Automatic fallback switches back when WARP recovers. Manual Opera stays active. Without a working tunnel only the router's local HTTP proxy at `127.0.0.1:18080` is available.
 5. **Experimental WARP Exit Region (`tools/warp-cli`):** test temporary UDP SOCKS5 donor QUIC migration and verify actual `loc`, `colo`, and `warp` via Cloudflare trace.
 6. **Safety First:** `--dry-run` pre-checks, 60-second Dead-Man's Switch auto-rollback (`arm_token`), manual restore points, dynamic CSRF protection, and sanitized privacy-safe diagnostics.
 
@@ -43,21 +43,32 @@ It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **
 ### Option A: GitHub Clone (SSH port `222`)
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.4.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.4.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run   # safe check, no changes
 sh /tmp/fsr-src/install.sh             # install
 ```
 
 ### Option B: Release Tarball with SHA-256 Verification
-Download **`fsr-v0.4.0.tar.gz`** and **`SHA256SUMS`** from [Release v0.4.0](https://github.com/Dens777666555/fsr/releases/tag/v0.4.0), copy to `/tmp/`, and run:
+Download **`fsr-v0.4.1.tar.gz`** and **`SHA256SUMS`** from [Release v0.4.1](https://github.com/Dens777666555/fsr/releases/tag/v0.4.1), copy to `/tmp/`, and run:
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.0.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.1.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 Open the panel inside your trusted LAN (never expose port `8095` to WAN):
 ```text
 http://192.168.1.1:8095
 ```
+
+### Manual upgrade from an earlier release over SSH
+
+On Keenetic / Netcraze with Entware, prepare v0.4.1 in `/tmp/fsr-src`. To let FSR manage an existing `S97usque`, use these commands in place of the regular install. The first one only previews the changes.
+
+```sh
+sh /tmp/fsr-src/install.sh --takeover-usque --dry-run
+sh /tmp/fsr-src/install.sh --takeover-usque
+```
+
+FSR backs up `S97usque`, the hooks and `fsr.conf` before switching ownership. The usque binary and profile, D2K and external AdGuard Home stay unchanged. To keep external control, use `--adopt` separately. Both Opera modes work with an external WARP tunnel.
 
 ## OpenWrt 23.05 / 24.10 (Experimental)
 

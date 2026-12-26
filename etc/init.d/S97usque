@@ -19,7 +19,7 @@ start_tunnel() {
 
 stop_tunnel() {
   fsr_stop_pid "$pidfile" usque || return 1
-  "$FSR_SCRIPTS/routes-sync.sh" down
+  "$FSR_SCRIPTS/routes-sync.sh" down "$USQUE_IFACE"
 }
 
 case "${1:-status}" in
