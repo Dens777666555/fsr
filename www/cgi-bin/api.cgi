@@ -3,9 +3,12 @@
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-. /opt/share/fsr/scripts/lib.sh
+FSR_SCRIPTS="$(cd "$(dirname "$0")/../../scripts" && pwd)" || exit 1
+FSR_LIB="$FSR_SCRIPTS/lib.sh"
+. "$FSR_LIB"
+. "$FSR_SCRIPTS/opera-proxy.sh"
 fsr_load_conf
-fsr_ensure_run_dir
+fsr_ensure_run_dir || exit 1
 
 ACTION="$(printf '%s' "${QUERY_STRING:-}" | awk -F'&' '{
   for (i=1; i<=NF; i++) {
@@ -72,18 +75,19 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.2.8 | Scope: $_scope"
+    echo "FSR Version: 0.3.0-dev | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
     echo "CPU Temp: $(fsr_read_temp_c) C | Disk Temp: $(fsr_read_disk_temp_c) C"
     echo ""
-    echo "--- /opt/etc/fsr/fsr.conf ---"
-    [ -r "$FSR_CONF" ] && cat "$FSR_CONF"
+    echo "--- $FSR_CONF ---"
+    printf 'platform=%s LAN_IFACE=%s ROUTE_TABLE=%s USQUE_TRANSPORT=%s PROFILE=%s\n' \
+      "$FSR_PLATFORM" "$LAN_IFACE" "$ROUTE_TABLE" "$USQUE_TRANSPORT" "$PROFILE"
     echo ""
     echo "--- Processes ---"
-    _plist="usque lighttpd"
-    [ "$_scope" != "fsr" ] && _plist="usque d2kd d2kc d2ktg lighttpd smartdns"
+    _plist="usque $FSR_HTTPD"
+    if [ "$_scope" != fsr ] && [ "$FSR_PLATFORM" != openwrt ]; then _plist="$_plist d2kd d2kc d2ktg smartdns"; fi
     for p in $_plist; do
       pid="$(pidof "$p" 2>/dev/null | awk '{print $1}')"
       rss="0"
@@ -92,7 +96,7 @@ build_diag_text() {
     done
     echo ""
     echo "--- usque version & interface ---"
-    /opt/sbin/usque version 2>/dev/null || echo "usque not found"
+    "$FSR_USQUE_BIN" version 2>/dev/null || echo "usque not found"
     ip -4 addr show "${USQUE_IFACE:-usque0}" 2>/dev/null || echo "no ${USQUE_IFACE:-usque0}"
     echo ""
     echo "--- ip rule (table ${ROUTE_TABLE:-199}) ---"
@@ -101,9 +105,14 @@ build_diag_text() {
     echo "--- ip route table ${ROUTE_TABLE:-199} ---"
     ip route show table "${ROUTE_TABLE:-199}" 2>/dev/null || true
     echo ""
-    echo "--- iptables counters (masque) ---"
-    iptables -L FORWARD -v -n 2>/dev/null | grep -E "usque-masque|fsr-masque" || true
-    iptables -t nat -L POSTROUTING -v -n 2>/dev/null | grep -E "usque-masque|fsr-masque" || true
+    if [ "$FSR_PLATFORM" = openwrt ]; then
+      echo "--- nftables (FSR) ---"
+      nft list table inet fsr_masque 2>/dev/null || true
+    else
+      echo "--- iptables counters (masque) ---"
+      iptables -L FORWARD -v -n 2>/dev/null | grep -E "usque-masque|fsr-masque" || true
+      iptables -t nat -L POSTROUTING -v -n 2>/dev/null | grep -E "usque-masque|fsr-masque" || true
+    fi
     echo ""
     echo "--- Last Selfcheck ---"
     [ -r /tmp/fsr-last-selfcheck.json ] && cat /tmp/fsr-last-selfcheck.json || echo "not run yet"
@@ -113,7 +122,7 @@ build_diag_text() {
     echo ""
     echo "--- usque Log (last 40) ---"
     [ -r /tmp/usque.log ] && tail -n 40 /tmp/usque.log
-    if [ "$_scope" != "fsr" ]; then
+    if [ "$_scope" != "fsr" ] && [ "$FSR_PLATFORM" != openwrt ]; then
       echo ""
       echo "--- D2K summary (Expert only) ---"
       echo "Version: $(cat /opt/d2k/release-id 2>/dev/null || echo 'n/a')"
@@ -126,7 +135,23 @@ build_diag_text() {
   } 2>&1 | sanitize_text
 }
 
-header_json
+# For Opera actions delay the CGI header until we know the HTTP status.
+case "$ACTION" in
+  opera_status|opera_enable|opera_region) DEFER_HEADERS=1 ;;
+  *) DEFER_HEADERS=0; header_json ;;
+esac
+
+response_headers() {
+  [ "$DEFER_HEADERS" = 1 ] || return 0
+  [ -z "${1:-}" ] || printf 'Status: %s\r\n' "$1"
+  header_json
+}
+
+opera_error() {
+  response_headers "$1"
+  jq -cn --arg code "$2" --arg error "$3" '{ok:false,code:$code,error:$error}'
+  exit 0
+}
 
 read_post_body() {
   len="${CONTENT_LENGTH:-0}"
@@ -142,6 +167,7 @@ read_post_body() {
 
 require_post_csrf() {
   if [ "${REQUEST_METHOD:-GET}" != "POST" ]; then
+    response_headers "405 Method Not Allowed"
     printf '{"ok":false,"error":"POST required"}\n'
     exit 0
   fi
@@ -149,6 +175,7 @@ require_post_csrf() {
   _clen="${CONTENT_LENGTH:-0}"
   case "$_clen" in ''|*[!0-9]*) _clen=0 ;; esac
   if [ "$_clen" -gt 16384 ]; then
+    response_headers "413 Payload Too Large"
     printf '{"ok":false,"error":"Payload too large (max 16KB)"}\n'
     exit 0
   fi
@@ -156,12 +183,20 @@ require_post_csrf() {
   if [ -n "${HTTP_ORIGIN:-}" ] && [ -n "${HTTP_HOST:-}" ]; then
     _orig_host="$(printf '%s' "$HTTP_ORIGIN" | sed 's|^https\?://||;s|/.*$||')"
     if [ "$_orig_host" != "$HTTP_HOST" ]; then
+      response_headers "403 Forbidden"
       printf '{"ok":false,"error":"Cross-origin request blocked"}\n'
       exit 0
     fi
   fi
+  # uhttpd forwards Authorization to CGI but omits arbitrary X-* headers.
+  if [ "$FSR_PLATFORM" = openwrt ] && [ -z "${HTTP_X_FSR_TOKEN:-}" ]; then
+    case "${HTTP_AUTHORIZATION:-}" in
+      "Bearer "*) HTTP_X_FSR_TOKEN="${HTTP_AUTHORIZATION#Bearer }" ;;
+    esac
+  fi
   _expected="$(fsr_ensure_csrf_token)"
   if [ -z "${HTTP_X_FSR_TOKEN:-}" ] || [ "$HTTP_X_FSR_TOKEN" != "$_expected" ]; then
+    response_headers "403 Forbidden"
     printf '{"ok":false,"error":"Invalid or expired CSRF token — reload page"}\n'
     exit 0
   fi
@@ -169,8 +204,8 @@ require_post_csrf() {
 
 arm_rollback() {
   _cp_id="$1"
-  if [ -n "$_cp_id" ] && [ -x /opt/share/fsr/scripts/rollback-arm.sh ]; then
-    /opt/share/fsr/scripts/rollback-arm.sh arm "$_cp_id" 60 2>/dev/null || echo ""
+  if [ -n "$_cp_id" ] && [ -x "$FSR_SCRIPTS/rollback-arm.sh" ]; then
+    "$FSR_SCRIPTS/rollback-arm.sh" arm "$_cp_id" 60 2>/dev/null || echo ""
   fi
 }
 
@@ -178,11 +213,13 @@ require_checkpoint_and_arm() {
   _reason="$1"
   _cp="$(fsr_auto_checkpoint "$_reason")" || _cp=""
   if [ -z "$_cp" ]; then
+    response_headers "500 Internal Server Error"
     printf '{"ok":false,"error":"Не удалось создать точку отката (проверьте свободное место на диске) — изменение отменено"}\n'
     exit 0
   fi
   _atok="$(arm_rollback "$_cp")"
   if [ -z "$_atok" ]; then
+    response_headers "500 Internal Server Error"
     printf '{"ok":false,"error":"Не удалось запустить таймер автоотката — изменение отменено"}\n'
     exit 0
   fi
@@ -193,7 +230,7 @@ proc_info_json() {
   match_pat="${2:-$1}"
   pid="$(pidof "$match_pat" 2>/dev/null | awk '{print $1}')"
   if [ -z "$pid" ]; then
-    if [ "$name" = "lighttpd" ] && [ -f "$FSR_PID" ]; then
+    if [ "$name" = "$FSR_HTTPD" ] && [ -f "$FSR_PID" ]; then
       p="$(cat "$FSR_PID" 2>/dev/null || echo '')"
       [ -n "$p" ] && kill -0 "$p" 2>/dev/null && pid="$p"
     fi
@@ -240,7 +277,7 @@ emit_status() {
 
   RX_NOW=0; TX_NOW=0
   USQUE_UP=false
-  if ip link show "$IFACE" >/dev/null 2>&1; then
+  if ip link show "$IFACE" 2>/dev/null | grep -q 'UP'; then
     USQUE_UP=true
     [ -r "/sys/class/net/$IFACE/statistics/rx_bytes" ] && RX_NOW="$(cat "/sys/class/net/$IFACE/statistics/rx_bytes" 2>/dev/null || echo 0)"
     [ -r "/sys/class/net/$IFACE/statistics/tx_bytes" ] && TX_NOW="$(cat "/sys/class/net/$IFACE/statistics/tx_bytes" 2>/dev/null || echo 0)"
@@ -322,7 +359,7 @@ EOF
   DISK_TEMP_C="$(fsr_read_disk_temp_c)"
   CT_CUR="$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo 0)"
   CT_MAX="$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)"
-  OPT_JSON="$(df -Pk /opt 2>/dev/null | awk 'NR==2 {printf "{\"used_mb\":%d,\"total_mb\":%d}", int($3/1024), int($2/1024)}')"
+  OPT_JSON="$(df -Pk "$FSR_DISK" 2>/dev/null | awk 'NR==2 {printf "{\"used_mb\":%d,\"total_mb\":%d}", int($3/1024), int($2/1024)}')"
   [ -n "$OPT_JSON" ] || OPT_JSON='{"used_mb":0,"total_mb":0}'
   [ -n "$MEM_JSON" ] || MEM_JSON='{"total_mb":0,"used_mb":0,"avail_mb":0,"proc_mb":0,"cache_mb":0}'
   [ -n "$CPU_JSON" ] || CPU_JSON='{"total":0,"cores":[]}'
@@ -341,19 +378,30 @@ EOF
 
   RULES_CNT="$(ip rule show 2>/dev/null | awk -v t="lookup $TABLE" 'index($0, t) > 0 { n++ } END { print n + 0 }')"
   case "${RULES_CNT:-}" in ''|*[!0-9]*) RULES_CNT=0 ;; esac
-  FWD_PKTS="$(iptables -L FORWARD -v -n -x 2>/dev/null | awk '/usque-masque|fsr-masque/ { s += $1 } END { printf "%d", s + 0 }')"
+  if [ "$FSR_PLATFORM" = openwrt ]; then
+    FWD_PKTS="$(nft list chain inet fsr_masque fsr_forward 2>/dev/null | awk '
+      /fsr-masque-(forward|return)/ {for (i=1; i<NF; i++) if ($i=="packets") count+=$(i+1)}
+      END { printf "%.0f", count+0 }')"
+  else
+    FWD_PKTS="$(iptables -L FORWARD -v -n -x 2>/dev/null | awk '/usque-masque|fsr-masque/ { s += $1 } END { printf "%d", s + 0 }')"
+  fi
   [ -n "$FWD_PKTS" ] || FWD_PKTS=0
 
-  PROCS_JSON="[$(proc_info_json usque),$(proc_info_json d2kd),$(proc_info_json d2kc),$(proc_info_json d2ktg),$(proc_info_json lighttpd fsr-none),$(proc_info_json smartdns)]"
+  if [ "$FSR_PLATFORM" = openwrt ]; then
+    PROCS_JSON="[$(proc_info_json usque),$(proc_info_json "$FSR_HTTPD" fsr-none),$(proc_info_json smartdns)]"
+    D2K_VER=""; D2K_MODE=off; D2K_QUEUE=2000
+  else
+    PROCS_JSON="[$(proc_info_json usque),$(proc_info_json d2kd),$(proc_info_json d2kc),$(proc_info_json d2ktg),$(proc_info_json lighttpd fsr-none),$(proc_info_json smartdns)]"
 
-  D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
-  D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
-  D2K_QUEUE="$(awk -F= '/^QUEUE_NUM=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo '2000')"
+    D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
+    D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
+    D2K_QUEUE="$(awk -F= '/^QUEUE_NUM=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo '2000')"
+  fi
   [ -n "$D2K_MODE" ] || D2K_MODE="off"
   [ -n "$D2K_QUEUE" ] || D2K_QUEUE="2000"
 
   D2K_LIVE_AGE=-1
-  if [ -r /tmp/d2k/live.json ]; then
+  if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ]; then
     _mt="$(date -r /tmp/d2k/live.json +%s 2>/dev/null || stat -c %Y /tmp/d2k/live.json 2>/dev/null || echo 0)"
     D2K_LIVE_AGE="$(( NOW_TS - _mt ))"
     [ "$D2K_LIVE_AGE" -lt 0 ] 2>/dev/null && D2K_LIVE_AGE=0
@@ -361,7 +409,7 @@ EOF
 
   D2K_DEFAULT='{"present":false,"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
   D2K_JSON="$D2K_DEFAULT"
-  if [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
+  if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
     UPD_ARG="null"
     if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
       UPD_ARG="$(jq -c . /opt/d2k/state/update.json 2>/dev/null || echo null)"
@@ -438,13 +486,13 @@ EOF
     [ -n "$D2K_JSON" ] || D2K_JSON="$D2K_DEFAULT"
   fi
 
-  USQUE_COLO="HEL"
-  if [ -r /tmp/usque.log ]; then
+  fsr_warp_location "$IFACE" "$USQUE_UP"
+  if [ "$USQUE_UP" = true ] && [ -z "$USQUE_COLO" ] && [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/usque.log ]; then
     c="$(tail -n 60 /tmp/usque.log 2>/dev/null | awk '/colo=/ { for (i=1;i<=NF;i++) if ($i ~ /^colo=/) { v=$i; break } } END { print v }' | cut -d= -f2 | tr -d '",;')"
-    [ -n "$c" ] && USQUE_COLO="$c"
+    case "$c" in [A-Z][A-Z][A-Z]) USQUE_COLO="$c" ;; esac
   fi
-  if [ -r /opt/etc/usque/config.json ]; then
-    USQUE_EP="$(jq -r '.endpoint_v4 // .endpoint // ""' /opt/etc/usque/config.json 2>/dev/null || echo '')"
+  if [ -r "$FSR_USQUE_DIR/config.json" ]; then
+    USQUE_EP="$(jq -r '.endpoint_v4 // .endpoint // ""' "$FSR_USQUE_DIR/config.json" 2>/dev/null || echo '')"
   else
     USQUE_EP=""
   fi
@@ -467,7 +515,10 @@ EOF
     [ "$FSR_LOG_VERBOSE" = "1" ] && LOG_LIMIT=80
     LOGS_FSR="$( ([ -r /tmp/fsr.log ] && tail -n "$LOG_LIMIT" /tmp/fsr.log) 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
     LOGS_USQUE="$( ([ -r /tmp/usque.log ] && tail -n 25 /tmp/usque.log | awk '{print "[usque] " $0}') 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
-    LOGS_D2K="$( { [ -r /opt/d2k/log/d2kd.log ] && tail -n 20 /opt/d2k/log/d2kd.log | awk '{print "[d2kd] " $0}'; [ -r /opt/d2k/log/service.log ] && tail -n 10 /opt/d2k/log/service.log | awk '{print "[d2k] " $0}'; } 2>/dev/null | tail -n 25 | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    LOGS_D2K='[]'
+    if [ "$FSR_PLATFORM" != openwrt ]; then
+      LOGS_D2K="$( { [ -r /opt/d2k/log/d2kd.log ] && tail -n 20 /opt/d2k/log/d2kd.log | awk '{print "[d2kd] " $0}'; [ -r /opt/d2k/log/service.log ] && tail -n 10 /opt/d2k/log/service.log | awk '{print "[d2k] " $0}'; } 2>/dev/null | tail -n 25 | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    fi
     LOGS_JSON="$(jq -cn --argjson a "$LOGS_FSR" --argjson b "$LOGS_USQUE" --argjson c "$LOGS_D2K" '$a + $b + $c' 2>/dev/null || echo '[]')"
   fi
 
@@ -483,16 +534,16 @@ EOF
 
   # SmartDNS installed check
   SDNS_INSTALLED=false
-  if command -v smartdns >/dev/null 2>&1 || [ -x /opt/sbin/smartdns ]; then
+  if command -v smartdns >/dev/null 2>&1; then
     SDNS_INSTALLED=true
   fi
 
   # D2K -> WARP smart recommendations (candidates where D2K struggled: attempts >= 5 or inactive group without plan)
   WARP_RECS='[]'
-  if [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
+  if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
     IGN_JSON='[]'
-    if [ -r /opt/etc/fsr/ignored_recs.list ]; then
-      IGN_JSON="$(awk 'NF>0 {print $1}' /opt/etc/fsr/ignored_recs.list | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    if [ -r "$FSR_ETC/ignored_recs.list" ]; then
+      IGN_JSON="$(awk 'NF>0 {print $1}' "$FSR_ETC/ignored_recs.list" | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
     fi
     CUST_TXT="$(cat "$FSR_PRESETS/custom.list" 2>/dev/null | tr 'A-Z' 'a-z' || echo '')"
     WARP_RECS="$(jq -c --argjson ign "$IGN_JSON" --arg cust "$CUST_TXT" '
@@ -521,8 +572,9 @@ EOF
   [ -n "$MODEL_JSON" ] || MODEL_JSON='""'
   EP_JSON="$(printf '%s' "$USQUE_EP" | jq -Rs . 2>/dev/null || echo '""')"
   [ -n "$EP_JSON" ] || EP_JSON='""'
-  COLO_JSON="$(printf '%s' "$USQUE_COLO" | jq -Rs . 2>/dev/null || echo '"HEL"')"
-  [ -n "$COLO_JSON" ] || COLO_JSON='"HEL"'
+  OPERA_JSON="$(fsr_opera_status)"
+  USQUE_MANAGED=false
+  fsr_usque_managed && USQUE_MANAGED=true
   EXT_DNS_JSON="$(printf '%s' "$EXTERNAL_DNS_IP" | jq -Rs . 2>/dev/null || echo '""')"
   [ -n "$EXT_DNS_JSON" ] || EXT_DNS_JSON='""'
   SDNS_PROV_JSON="$(printf '%s' "$SMARTDNS_AI_PROVIDER" | jq -Rs . 2>/dev/null || echo '"comss"')"
@@ -537,11 +589,13 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.2.8",
+  "version": "0.3.0-dev",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
+  "opera": $OPERA_JSON,
   "system": {
+    "platform": "$FSR_PLATFORM",
     "model": $MODEL_JSON,
     "arch": "$ARCH",
     "lan_ip": "$LAN_IP",
@@ -579,8 +633,10 @@ EOF
   },
   "usque": {
     "up": $USQUE_UP,
+    "managed": $USQUE_MANAGED,
     "iface": "$IFACE",
-    "colo": $COLO_JSON,
+    "colo": "$USQUE_COLO",
+    "loc": "$USQUE_LOC",
     "endpoint": $EP_JSON,
     "rules_count": $RULES_CNT,
     "fwd_packets": $FWD_PKTS,
@@ -617,15 +673,108 @@ EOF
 EOF
 }
 
+config_error() {
+  printf '{"ok":false,"error":"Cannot save FSR settings"}\n'
+  exit 0
+}
+
+tunnel_error() {
+  printf '{"ok":false,"error":"Cannot restart the managed WARP tunnel"}\n'
+  exit 0
+}
+
+require_managed_tunnel() {
+  if ! fsr_usque_managed; then
+    printf '{"ok":false,"error":"WARP is not managed by FSR"}\n'
+    exit 0
+  fi
+}
+
+restart_tunnel() {
+  require_managed_tunnel
+  require_checkpoint_and_arm "Перед перезапуском WARP"
+  fsr_restart_usque >/dev/null 2>&1 || tunnel_error
+  printf '{"ok":true,"service":"usque","armed":true,"arm_token":"%s"}\n' "$_atok"
+}
+
+apply_list_routes() {
+  if ip link show "$USQUE_IFACE" 2>/dev/null | grep -q 'UP'; then
+    "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1 || {
+      printf '{"ok":false,"error":"Список сохранён, но не удалось применить маршруты"}\n'
+      exit 0
+    }
+  fi
+}
+
+if [ "$FSR_PLATFORM" = openwrt ]; then
+  case "$ACTION" in
+    d2k_*|return_to_d2k)
+      printf '{"ok":false,"error":"D2K is unavailable on OpenWrt"}\n'
+      exit 0 ;;
+  esac
+fi
+
 case "$ACTION" in
   status)
     emit_status
+    ;;
+  opera_status)
+    [ "${REQUEST_METHOD:-GET}" = GET ] || opera_error "405 Method Not Allowed" method "GET required"
+    response_headers
+    printf '{"ok":true,"opera":%s}\n' "$(fsr_opera_status)"
+    ;;
+  opera_enable|opera_region)
+    require_post_csrf
+    # Slurp to reject empty input and multiple JSON documents. Only emit
+    # allowlisted values so shell parsing never normalises arbitrary user input.
+    _change="$(read_post_body | jq -ser --arg action "$ACTION" \
+        --arg region "$OPERA_REGION" --arg enabled "$OPERA_ENABLED" '
+      if length != 1 or (.[0] | type) != "object" then empty else .[0] end
+      | (if $action == "opera_region" then $enabled
+         elif .enable == true or .enable == 1 then "1"
+         elif .enable == false or .enable == 0 then "0"
+         else empty end) as $want
+      | (if $action == "opera_enable" and (has("region") | not) then $region else .region end) as $r
+      | select($r == "EU" or $r == "AM" or $r == "AS") | $want + " " + $r
+    ' 2>/dev/null)" || opera_error "400 Bad Request" bad_input "Invalid Opera Proxy settings"
+    _want="${_change% *}"
+    _region="${_change#* }"
+    if [ "$_want" = 1 ] && { [ ! -f "$FSR_BIN/opera-proxy" ] || [ ! -x "$FSR_BIN/opera-proxy" ]; }; then
+      opera_error "503 Service Unavailable" missing "Opera Proxy binary not installed"
+    fi
+    # Never replace another pending rollback token on a failed proxy operation.
+    if [ -f "$FSR_RUN/arm.state" ] || ! mkdir "$FSR_RUN/opera-api.lock" 2>/dev/null; then
+      opera_error "409 Conflict" busy "Network change pending"
+    fi
+    trap 'rmdir "$FSR_RUN/opera-api.lock" 2>/dev/null || true' 0
+    require_checkpoint_and_arm "Opera Proxy ($_region)"
+    _rc=0
+    "$FSR_SCRIPTS/opera-proxy.sh" configure "$_want" "$_region" >/dev/null 2>&1 || _rc=$?
+    if [ "$_rc" != 0 ]; then
+      # For these failures the manager has already preserved the old state.
+      case "$_rc" in
+        2|3|4|5|7|8) "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
+      esac
+      case "$_rc" in
+        2) opera_error "400 Bad Request" bad_input "Invalid Opera Proxy settings" ;;
+        3) opera_error "503 Service Unavailable" missing "Opera Proxy binary not installed" ;;
+        4) opera_error "409 Conflict" port_busy "Opera Proxy port is busy" ;;
+        5) opera_error "502 Bad Gateway" start_failed "Opera Proxy did not start" ;;
+        6) opera_error "500 Internal Server Error" stop_failed "Opera Proxy could not stop or recover" ;;
+        7) opera_error "500 Internal Server Error" save_failed "Cannot save Opera Proxy settings" ;;
+        8) opera_error "409 Conflict" busy "Network change pending" ;;
+        *) opera_error "500 Internal Server Error" manager_failed "Opera Proxy manager failed" ;;
+      esac
+    fi
+    fsr_load_conf
+    response_headers
+    printf '{"ok":true,"armed":true,"arm_token":"%s","opera":%s}\n' "$_atok" "$(fsr_opera_status)"
     ;;
   confirm_net)
     require_post_csrf
     BODY="$(read_post_body)"
     _atok="$(printf '%s' "$BODY" | jq -r '.token // ""' 2>/dev/null | tr -cd 'A-Za-z0-9_-')"
-    if [ -n "$_atok" ] && /opt/share/fsr/scripts/rollback-arm.sh confirm "$_atok" >/dev/null 2>&1; then
+    if [ -n "$_atok" ] && "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1; then
       printf '{"ok":true,"confirmed":true}\n'
     else
       printf '{"ok":false,"confirmed":false,"error":"Token mismatch or expired"}\n'
@@ -654,7 +803,7 @@ case "$ACTION" in
         fsr_set_conf MOD_TELEGRAM "$EN"
         fsr_load_conf
         if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
-          if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+          if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
             printf '{"ok":false,"error":"Не удалось применить маршруты Telegram"}\n'
             exit 0
           fi
@@ -668,7 +817,7 @@ case "$ACTION" in
         fsr_set_conf MOD_YOUTUBE_IPTV "$EN"
         fsr_load_conf
         if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
-          if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+          if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
             printf '{"ok":false,"error":"Не удалось применить маршруты WARP"}\n'
             exit 0
           fi
@@ -678,8 +827,12 @@ case "$ACTION" in
         exit 0
         ;;
       d2k)
+        if [ "$FSR_PLATFORM" = openwrt ]; then
+          printf '{"ok":false,"error":"D2K is unavailable on OpenWrt"}\n'
+          exit 0
+        fi
         fsr_set_conf MOD_D2K "$EN"
-        if [ -x /opt/etc/init.d/S99d2k ]; then
+        if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
           if [ "$EN" = "1" ]; then
             /opt/etc/init.d/S99d2k engine-start >/dev/null 2>&1 &
           else
@@ -689,15 +842,18 @@ case "$ACTION" in
         fsr_log "toggle d2k -> $EN"
         ;;
       smartdns)
-        fsr_set_conf MOD_SMARTDNS "$EN"
+        require_checkpoint_and_arm "Перед переключением локального SmartDNS"
+        fsr_set_conf MOD_SMARTDNS "$EN" || config_error
         fsr_load_conf
-        if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
-          if ! /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1; then
+        if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
+          if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
             printf '{"ok":false,"error":"Не удалось применить состояние локального SmartDNS"}\n'
             exit 0
           fi
         fi
         fsr_log "toggle smartdns -> $EN (mode=$SMARTDNS_MODE)"
+        printf '{"ok":true,"module":"%s","enable":%s,"armed":true,"arm_token":"%s"}\n' "$MOD" "$EN" "$_atok"
+        exit 0
         ;;
       *)
         printf '{"ok":false,"error":"Unknown module"}\n'
@@ -708,7 +864,7 @@ case "$ACTION" in
     ;;
   selfcheck)
     require_post_csrf
-    /opt/share/fsr/scripts/selfcheck.sh --json
+    "$FSR_SCRIPTS/selfcheck.sh" --json
     ;;
   backup)
     require_post_csrf
@@ -745,7 +901,7 @@ case "$ACTION" in
     require_post_csrf
     BODY="$(read_post_body)"
     BID="$(printf '%s' "$BODY" | jq -r '.id // ""' 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
-    if out="$(/opt/share/fsr/scripts/rollback.sh "$BID" 2>&1)"; then
+    if out="$("$FSR_SCRIPTS/rollback.sh" "$BID" 2>&1)"; then
       printf '{"ok":true,"message":%s}\n' "$(printf '%s' "$out" | jq -Rs .)"
     else
       printf '{"ok":false,"error":%s}\n' "$(printf '%s' "${out:-Откат завершился с ошибкой}" | jq -Rs .)"
@@ -772,11 +928,15 @@ case "$ACTION" in
     BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
     case "$BK" in
       usque|d2ktg)
+        if [ "$FSR_PLATFORM" = openwrt ] && [ "$BK" = d2ktg ]; then
+          printf '{"ok":false,"error":"D2K is unavailable on OpenWrt"}\n'
+          exit 0
+        fi
         require_checkpoint_and_arm "Перед сменой маршрута Telegram ($BK)"
-        fsr_set_conf TG_BACKEND "$BK"
+        fsr_set_conf TG_BACKEND "$BK" || config_error
         fsr_load_conf
         if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
-          if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+          if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
             printf '{"ok":false,"error":"Не удалось перестроить маршруты Telegram"}\n'
             exit 0
           fi
@@ -860,7 +1020,7 @@ case "$ACTION" in
     set +f
     if [ "$ADDED_CNT" -gt 0 ]; then
       if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
-        if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+        if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
           printf '{"ok":false,"error":"Записи добавлены в %s.list, но не удалось применить маршруты"}\n' "$LIST"
           exit 0
         fi
@@ -894,7 +1054,7 @@ case "$ACTION" in
         print $0;
       }
     ' "$TARGET_FILE" > "$TMP" && mv "$TMP" "$TARGET_FILE"
-    /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+    apply_list_routes
     fsr_log "deleted group from $LIST.list: $GRP"
     printf '{"ok":true,"group":%s,"armed":true,"arm_token":"%s"}\n' "$(printf '%s' "$GRP" | jq -Rs .)" "$_atok"
     ;;
@@ -958,13 +1118,7 @@ case "$ACTION" in
     ;;
   warp_reconnect)
     require_post_csrf
-    if [ -x /opt/etc/init.d/S97usque ]; then
-      /opt/etc/init.d/S97usque restart >/dev/null 2>&1 &
-      fsr_log "manual WARP reconnect triggered"
-      printf '{"ok":true}\n'
-    else
-      printf '{"ok":false,"error":"S97usque не найден"}\n'
-    fi
+    restart_tunnel
     ;;
   set_transport)
     require_post_csrf
@@ -972,11 +1126,13 @@ case "$ACTION" in
     TR="$(printf '%s' "$BODY" | jq -r '.transport // ""' 2>/dev/null)"
     case "$TR" in
       auto|h3|h2)
+        require_managed_tunnel
         require_checkpoint_and_arm "Перед сменой транспорта WARP ($TR)"
-        fsr_set_conf USQUE_TRANSPORT "$TR"
+        fsr_set_conf USQUE_TRANSPORT "$TR" || config_error
         if [ "$TR" = "h2" ]; then echo "h2" > "$FSR_RUN/usque-mode"
         else echo "h3" > "$FSR_RUN/usque-mode"; fi
-        if [ -f /opt/etc/init.d/S97usque ]; then
+        if [ "$FSR_PLATFORM" != openwrt ] && [ -f /opt/etc/init.d/S97usque ] &&
+           ! grep -q 'fsr_load_conf' /opt/etc/init.d/S97usque 2>/dev/null; then
           if [ "$TR" = "h2" ]; then
             if ! grep -q 'nativetun.* -2' /opt/etc/init.d/S97usque 2>/dev/null; then
               sed 's|nativetun|nativetun -2|' /opt/etc/init.d/S97usque > "$FSR_RUN/S97usque.tr.$$" && \
@@ -988,9 +1144,9 @@ case "$ACTION" in
                 chmod +x "$FSR_RUN/S97usque.tr.$$" && mv "$FSR_RUN/S97usque.tr.$$" /opt/etc/init.d/S97usque
             fi
           fi
-          /opt/etc/init.d/S97usque restart >/dev/null 2>&1 &
         fi
-        fsr_log "USQUE_TRANSPORT -> $TR (applied to S97usque)"
+        fsr_restart_usque >/dev/null 2>&1 || tunnel_error
+        fsr_log "USQUE_TRANSPORT -> $TR"
         printf '{"ok":true,"transport":"%s","armed":true,"arm_token":"%s"}\n' "$TR" "$_atok"
         ;;
       *)
@@ -1110,7 +1266,7 @@ case "$ACTION" in
     D2K_ST="ok"
     D2K_DET="нет проблем в коробках D2K"
     D2K_CUT16=0
-    if [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
+    if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
       D2K_BOXES="$(jq -r --arg d "$DOM" '[.boxes[]? | select([.bindings[]? | select((.target // "") | ascii_downcase | contains($d))] | length > 0) | (.signals[0].human // .id)] | unique | join("; ")' /tmp/d2k/live.json 2>/dev/null || echo '')"
       if [ -n "$D2K_BOXES" ]; then
         D2K_ST="warn"
@@ -1211,7 +1367,7 @@ case "$ACTION" in
     BODY="$(read_post_body)"
     DOM="$(printf '%s' "$BODY" | jq -r '.domain // ""' 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9.-')"
     [ -n "$DOM" ] || { printf '{"ok":false,"error":"Пустой домен"}\n'; exit 0; }
-    fsr_auto_checkpoint "Перед возвратом $DOM из WARP в D2K"
+    require_checkpoint_and_arm "Перед возвратом $DOM из WARP в D2K"
     # Remove matching lines from custom.list using literal substring match (not regex!)
     if [ -f "$FSR_PRESETS/custom.list" ]; then
       TMP="$FSR_PRESETS/custom.list.tmp.$$"
@@ -1223,9 +1379,9 @@ case "$ACTION" in
       TMP2="$FB_FILE.tmp.$$"
       awk -F'\t' -v d="$DOM" '$2 != d { print }' "$FB_FILE" > "$TMP2" && mv "$TMP2" "$FB_FILE"
     fi
-    /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+    apply_list_routes
     fsr_log "returned from WARP to D2K: $DOM"
-    printf '{"ok":true,"domain":%s}\n' "$(printf '%s' "$DOM" | jq -Rs .)"
+    printf '{"ok":true,"armed":true,"arm_token":"%s","domain":%s}\n' "$_atok" "$(printf '%s' "$DOM" | jq -Rs .)"
     ;;
   d2k_issue_report)
     MODEL="$(fsr_detect_model)"
@@ -1254,7 +1410,7 @@ case "$ACTION" in
     ;;
   d2k_update_check)
     require_post_csrf
-    if [ -x /opt/d2k/d2k-update.sh ]; then
+    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/d2k/d2k-update.sh ]; then
       /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || true
       fsr_log "d2k update-check executed"
       if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
@@ -1268,7 +1424,7 @@ case "$ACTION" in
     ;;
   d2k_update_install)
     require_post_csrf
-    if [ -x /opt/etc/init.d/S99d2k ]; then
+    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
       /opt/etc/init.d/S99d2k update-install >/dev/null 2>&1 &
       fsr_log "d2k update-install triggered"
       printf '{"ok":true,"started":true}\n'
@@ -1278,7 +1434,7 @@ case "$ACTION" in
     ;;
   d2k_restart)
     require_post_csrf
-    if [ -x /opt/etc/init.d/S99d2k ]; then
+    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
       /opt/etc/init.d/S99d2k engine-restart >/dev/null 2>&1 &
       fsr_log "d2k engine-restart triggered"
       printf '{"ok":true,"started":true}\n'
@@ -1288,7 +1444,7 @@ case "$ACTION" in
     ;;
   d2k_stop)
     require_post_csrf
-    if [ -x /opt/etc/init.d/S99d2k ]; then
+    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
       fsr_set_conf MOD_D2K 0
       /opt/etc/init.d/S99d2k engine-stop >/dev/null 2>&1 &
       fsr_log "d2k engine-stop triggered"
@@ -1299,7 +1455,7 @@ case "$ACTION" in
     ;;
   d2k_start)
     require_post_csrf
-    if [ -x /opt/etc/init.d/S99d2k ]; then
+    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
       fsr_set_conf MOD_D2K 1
       /opt/etc/init.d/S99d2k engine-start >/dev/null 2>&1 &
       fsr_log "d2k engine-start triggered"
@@ -1310,7 +1466,7 @@ case "$ACTION" in
     ;;
   d2k_clear_found)
     require_post_csrf
-    if [ -x /opt/etc/init.d/S99d2k ]; then
+    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
       /opt/etc/init.d/S99d2k clear-found >/dev/null 2>&1 &
       fsr_log "d2k clear-found triggered (сброс подобранных коробок и планов)"
       printf '{"ok":true,"started":true}\n'
@@ -1328,7 +1484,7 @@ case "$ACTION" in
         GML="$(fsr_profile_gomemlimit "$PROF")"
         fsr_set_conf PROFILE "$PROF"
         fsr_set_conf GOMEMLIMIT_MB "$GML"
-        if [ -f /opt/etc/init.d/S97usque ] && grep -q '^export GOMEMLIMIT=' /opt/etc/init.d/S97usque 2>/dev/null; then
+        if [ "$FSR_PLATFORM" != openwrt ] && [ -f /opt/etc/init.d/S97usque ] && grep -q '^export GOMEMLIMIT=' /opt/etc/init.d/S97usque 2>/dev/null; then
           sed "s|^export GOMEMLIMIT=.*|export GOMEMLIMIT=${GML}MiB|" /opt/etc/init.d/S97usque > "$FSR_RUN/S97usque.tmp.$$" && \
             chmod +x "$FSR_RUN/S97usque.tmp.$$" && mv "$FSR_RUN/S97usque.tmp.$$" /opt/etc/init.d/S97usque
         fi
@@ -1346,16 +1502,10 @@ case "$ACTION" in
     SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
     case "$SVC" in
       usque)
-        if [ -x /opt/etc/init.d/S97usque ]; then
-          /opt/etc/init.d/S97usque restart >/dev/null 2>&1 &
-          fsr_log "service restart: S97usque"
-          printf '{"ok":true,"service":"usque"}\n'
-        else
-          printf '{"ok":false,"error":"S97usque not found"}\n'
-        fi
+        restart_tunnel
         ;;
       d2k|d2kd|d2kc|d2ktg)
-        if [ -x /opt/etc/init.d/S99d2k ]; then
+        if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
           /opt/etc/init.d/S99d2k engine-restart >/dev/null 2>&1 &
           fsr_log "service restart: S99d2k"
           printf '{"ok":true,"service":"d2k"}\n'
@@ -1363,18 +1513,18 @@ case "$ACTION" in
           printf '{"ok":false,"error":"S99d2k not found"}\n'
         fi
         ;;
-      lighttpd)
-        if [ -x /opt/etc/init.d/S96fsr ]; then
-          (sleep 1; /opt/etc/init.d/S96fsr restart >/dev/null 2>&1) &
-          fsr_log "service restart: S96fsr"
-          printf '{"ok":true,"service":"lighttpd"}\n'
+      lighttpd|uhttpd)
+        if [ -x "$FSR_INIT" ]; then
+          (sleep 1; "$FSR_INIT" restart >/dev/null 2>&1) &
+          fsr_log "service restart: $FSR_HTTPD"
+          printf '{"ok":true,"service":"%s"}\n' "$FSR_HTTPD"
         else
           printf '{"ok":false,"error":"S96fsr not found"}\n'
         fi
         ;;
       smartdns)
-        if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
-          if /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1; then
+        if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
+          if "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
             fsr_log "service restart: FSR isolated smartdns"
             printf '{"ok":true,"service":"smartdns"}\n'
           else
@@ -1427,14 +1577,15 @@ case "$ACTION" in
         printf '{"ok":false,"error":"Эта запись уже есть в списке"}\n'
         exit 0
       fi
+      require_checkpoint_and_arm "Перед добавлением в $LIST.list"
       if [ -n "$CMT" ]; then
         printf '%s # %s\n' "$RAW_TGT" "$CMT" >> "$TARGET_FILE"
       else
         printf '%s\n' "$RAW_TGT" >> "$TARGET_FILE"
       fi
-      /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+      apply_list_routes
       fsr_log "added to $LIST.list: $RAW_TGT"
-      printf '{"ok":true,"added":[%s],"list":"%s"}\n' "$(printf '%s' "$RAW_TGT" | jq -Rs .)" "$LIST"
+      printf '{"ok":true,"armed":true,"arm_token":"%s","added":[%s],"list":"%s"}\n' "$_atok" "$(printf '%s' "$RAW_TGT" | jq -Rs .)" "$LIST"
       exit 0
     fi
 
@@ -1470,17 +1621,18 @@ case "$ACTION" in
       if fsr_clean_list "$TARGET_FILE" | grep -Fx "$ip" >/dev/null 2>&1; then
         continue
       fi
-      printf '%s # %s\n' "$ip" "$LABEL" >> "$TARGET_FILE"
+      [ -n "$ADDED" ] || require_checkpoint_and_arm "Перед добавлением адресов в $LIST.list"
+      printf '%s # %s\n' "$ip" "$LABEL" >> "$TARGET_FILE" || config_error
       ADDED="$ADDED $ip"
     done
     if [ -z "$ADDED" ]; then
       printf '{"ok":false,"error":"Все IP домена %s уже есть в списке"}\n' "$DOM"
       exit 0
     fi
-    /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+    apply_list_routes
     fsr_log "resolved $DOM ->$ADDED (custom.list)"
     ADDED_JSON="$(printf '%s\n' $ADDED | jq -R . | jq -cs .)"
-    printf '{"ok":true,"domain":%s,"added":%s,"list":"custom"}\n' "$(printf '%s' "$DOM" | jq -Rs .)" "$ADDED_JSON"
+    printf '{"ok":true,"armed":true,"arm_token":"%s","domain":%s,"added":%s,"list":"custom"}\n' "$_atok" "$(printf '%s' "$DOM" | jq -Rs .)" "$ADDED_JSON"
     ;;
   preset_delete)
     require_post_csrf
@@ -1496,6 +1648,7 @@ case "$ACTION" in
       printf '{"ok":false,"error":"Запись не найдена"}\n'
       exit 0
     fi
+    require_checkpoint_and_arm "Перед удалением из $LIST.list"
     TMP="$TARGET_FILE.tmp.$$"
     awk -v tgt="$ENTRY" '
       {
@@ -1504,9 +1657,9 @@ case "$ACTION" in
         print $0;
       }
     ' "$TARGET_FILE" > "$TMP" && mv "$TMP" "$TARGET_FILE"
-    /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+    apply_list_routes
     fsr_log "deleted from $LIST.list: $ENTRY"
-    printf '{"ok":true,"name":"%s","entry":%s}\n' "$LIST" "$(printf '%s' "$ENTRY" | jq -Rs .)"
+    printf '{"ok":true,"armed":true,"arm_token":"%s","name":"%s","entry":%s}\n' "$_atok" "$LIST" "$(printf '%s' "$ENTRY" | jq -Rs .)"
     ;;
   smartdns)
     require_post_csrf
@@ -1518,12 +1671,11 @@ case "$ACTION" in
     DOH_EN="$(printf '%s' "$BODY" | jq -r '.doh_enabled // ""' 2>/dev/null)"
     GAM_EN="$(printf '%s' "$BODY" | jq -r '.gaming_enabled // ""' 2>/dev/null)"
 
-    _atok=""
+    require_checkpoint_and_arm "Перед изменением настроек DNS"
     if [ -n "$SMODE" ]; then
       case "$SMODE" in
         external|local|system)
-          require_checkpoint_and_arm "Перед изменением настроек DNS"
-          fsr_set_conf SMARTDNS_MODE "$SMODE"
+          fsr_set_conf SMARTDNS_MODE "$SMODE" || config_error
           if [ "$SMODE" = "local" ]; then
             fsr_set_conf MOD_SMARTDNS "1"
           elif [ "$SMODE" = "system" ]; then
@@ -1548,18 +1700,14 @@ case "$ACTION" in
       comss|dns-ai|geohide-eu|astracat|magicdns|dagami) fsr_set_conf SMARTDNS_AI_PROVIDER "$AI_PROV" ;;
     esac
     fsr_load_conf
-    if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
-      if ! /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1; then
+    if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
+      if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
         printf '{"ok":false,"error":"Не удалось запустить локальный SmartDNS (проверьте наличие пакета smartdns и порт %s)"}\n' "${SMARTDNS_PORT:-5354}"
         exit 0
       fi
     fi
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
-    if [ -n "$_atok" ]; then
-      printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
-    else
-      printf '{"ok":true}\n'
-    fi
+    printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
     ;;
   smartdns_update_check)
     require_post_csrf
@@ -1579,13 +1727,16 @@ case "$ACTION" in
   check_all_updates)
     require_post_csrf
     # 1. FSR
-    FSR_CUR="0.2.8"
+    FSR_CUR="0.3.0-dev"
     # 2. D2K
-    D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
+    D2K_CUR=""
+    if [ "$FSR_PLATFORM" != openwrt ]; then
+      D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
+    fi
     D2K_AVAIL=false
     D2K_LAT="$D2K_CUR"
     D2K_NOTE="Ночное автообновление D2K (03:00–05:00) активно"
-    if [ -x /opt/d2k/d2k-update.sh ]; then
+    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/d2k/d2k-update.sh ]; then
       /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || true
       if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
         _da="$(jq -r '.available // false' /opt/d2k/state/update.json 2>/dev/null)"
@@ -1597,7 +1748,7 @@ case "$ACTION" in
       D2K_NOTE="D2K не установлен"
     fi
     # 3. usque
-    USQ_CUR="$(/opt/sbin/usque version 2>/dev/null | awk 'NR==1 {print $NF; exit}' | tr -d '\r\n')"
+    USQ_CUR="$("$FSR_USQUE_BIN" version 2>/dev/null | awk 'NR==1 {print $NF; exit}' | tr -d '\r\n')"
     [ -n "$USQ_CUR" ] || USQ_CUR="не найден"
     USQ_LAT="$USQ_CUR"
     USQ_AVAIL=false
@@ -1637,7 +1788,7 @@ case "$ACTION" in
         ok: true,
         ts: $ts,
         items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.2.8 (проверяйте новые релизы на GitHub)"},
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.3.0-dev (проверяйте новые релизы на GitHub)"},
           {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
           {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
           {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}
@@ -1684,7 +1835,7 @@ case "$ACTION" in
       require_checkpoint_and_arm "Перед правкой $FILE.list"
       mv "$TMP" "$TARGET"
       if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
-        if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+        if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
           printf '{"ok":false,"error":"Список сохранён, но не удалось применить маршруты"}\n'
           exit 0
         fi
@@ -1752,14 +1903,14 @@ case "$ACTION" in
         require_checkpoint_and_arm "Перед сменой порта FSR ($NP)"
         fsr_set_conf FSR_PORT "$NP"
         LAN_IP="$(fsr_detect_lan_ip)"
-        if [ -f /opt/etc/fsr/lighttpd.conf.template ]; then
+        if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$FSR_ETC/lighttpd.conf.template" ]; then
           _ltmp="$FSR_RUN/lighttpd.conf.tmp.$$"
           sed -e "s|__LAN_IP__|${LAN_IP}|g" -e "s|__FSR_PORT__|${NP}|g" \
-            /opt/etc/fsr/lighttpd.conf.template > "$_ltmp" && \
-            chmod 600 "$_ltmp" && mv "$_ltmp" /opt/etc/fsr/lighttpd.conf
+            "$FSR_ETC/lighttpd.conf.template" > "$_ltmp" && \
+            chmod 600 "$_ltmp" && mv "$_ltmp" "$FSR_ETC/lighttpd.conf"
         fi
         fsr_log "FSR_PORT changed -> $NP (restarting S96fsr)"
-        (sleep 1; /opt/etc/init.d/S96fsr restart >/dev/null 2>&1) &
+        (sleep 1; "$FSR_INIT" restart >/dev/null 2>&1) &
         printf '{"ok":true,"service":"fsr","port":%s,"redirect_url":"http://%s:%s","armed":true,"arm_token":"%s"}\n' "$NP" "$LAN_IP" "$NP" "$_atok"
         ;;
       smartdns)
@@ -1775,8 +1926,8 @@ case "$ACTION" in
         require_checkpoint_and_arm "Перед сменой порта SmartDNS ($NP)"
         fsr_set_conf SMARTDNS_PORT "$NP"
         fsr_load_conf
-        if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
-          if ! /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1; then
+        if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
+          if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
             printf '{"ok":false,"error":"Не удалось перезапустить SmartDNS на порту %s"}\n' "$NP"
             exit 0
           fi

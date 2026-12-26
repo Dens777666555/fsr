@@ -9,7 +9,7 @@ fsr_load_conf
 
 IFACE="${USQUE_IFACE:-usque0}"
 TABLE="${ROUTE_TABLE:-199}"
-LAN="${LAN_IFACE:-br0}"
+LAN="${LAN_IFACE:-$FSR_LAN_DEFAULT}"
 
 fsr_ensure_run_dir
 TMP_TSV="$FSR_RUN/selfcheck.$$.tsv"
@@ -33,9 +33,9 @@ if [ -f "$FSR_PID" ]; then
   [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null && panel_pid="$_p"
 fi
 if [ -n "$panel_pid" ]; then
-  add_check "panel" "ok" "Веб-панель FSR" "lighttpd pid $panel_pid, порт $FSR_PORT" "Процесс lighttpd панели FSR запущен и слушает LAN"
+  add_check "panel" "ok" "Веб-панель FSR" "$FSR_HTTPD pid $panel_pid, порт $FSR_PORT" "Процесс $FSR_HTTPD панели FSR запущен и слушает LAN"
 else
-  add_check "panel" "fail" "Веб-панель FSR" "процесс не найден" "Процесс lighttpd панели FSR запущен и слушает LAN"
+  add_check "panel" "fail" "Веб-панель FSR" "процесс не найден" "Процесс $FSR_HTTPD панели FSR запущен и слушает LAN"
 fi
 
 # 2. usque_proc — Процесс usque (MASQUE)
@@ -48,7 +48,7 @@ fi
 
 # 3. usque_iface — Интерфейс usque0
 usque_up=0
-if ip link show "$IFACE" >/dev/null 2>&1; then
+if ip link show "$IFACE" 2>/dev/null | grep -q 'UP'; then
   usque_up=1
   _uip="$(ip -4 addr show "$IFACE" 2>/dev/null | awk '/inet / {print $2; exit}')"
   add_check "usque_iface" "ok" "Интерфейс $IFACE" "${_uip:-поднят}" "Туннельный интерфейс поднят и получил адрес"
@@ -72,10 +72,16 @@ fi
 # 5. firewall — Правила FORWARD/NAT
 fwd_ok=0
 nat_ok=0
-(iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "usque-masque" -j ACCEPT 2>/dev/null || \
- iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null) && fwd_ok=1
-(iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "usque-masque" -j MASQUERADE 2>/dev/null || \
- iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "fsr-masque" -j MASQUERADE 2>/dev/null) && nat_ok=1
+if [ "$FSR_PLATFORM" = openwrt ]; then
+  _nft="$(nft list table inet fsr_masque 2>/dev/null || true)"
+  printf '%s\n' "$_nft" | grep -Fq 'comment "fsr-masque-forward"' && fwd_ok=1
+  printf '%s\n' "$_nft" | grep -Fq 'comment "fsr-masque-nat"' && nat_ok=1
+else
+  (iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "usque-masque" -j ACCEPT 2>/dev/null || \
+   iptables -C FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null) && fwd_ok=1
+  (iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "usque-masque" -j MASQUERADE 2>/dev/null || \
+   iptables -t nat -C POSTROUTING -o "$IFACE" -m comment --comment "fsr-masque" -j MASQUERADE 2>/dev/null) && nat_ok=1
+fi
 _fw_detail="FORWARD $([ "$fwd_ok" = 1 ] && echo 'OK' || echo 'НЕТ'), NAT $([ "$nat_ok" = 1 ] && echo 'OK' || echo 'НЕТ')"
 if [ "$fwd_ok" = "1" ] && [ "$nat_ok" = "1" ]; then
   add_check "firewall" "ok" "Правила FORWARD/NAT" "$_fw_detail" "Пакеты из LAN разрешены в туннель и маскируются"
@@ -85,13 +91,15 @@ fi
 
 # 6. warp_trace — Выход через Cloudflare WARP
 if [ "$usque_up" = "1" ] && command -v curl >/dev/null 2>&1; then
-  _trace="$(curl --interface "$IFACE" -s -m 5 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || echo '')"
-  _warp="$(printf '%s\n' "$_trace" | awk -F= '/^warp=/ {print $2; exit}')"
-  _colo="$(printf '%s\n' "$_trace" | awk -F= '/^colo=/ {print $2; exit}')"
+  _trace="$(fsr_warp_trace "$IFACE")" || _trace=""
+  fsr_cache_warp_trace "$IFACE" "$_trace" || true
+  _warp="$(printf '%s\n' "$_trace" | tr -d '\r' | awk -F= '/^warp=/ {print $2; exit}')"
+  USQUE_LOC=""; USQUE_COLO=""
+  fsr_read_warp_trace "$IFACE" || true
   if [ "$_warp" = "on" ] || [ "$_warp" = "plus" ]; then
-    add_check "warp_trace" "ok" "Выход через Cloudflare WARP" "warp=$_warp, colo=${_colo:-?}" "Запрос через туннель реально выходит в сеть Cloudflare"
+    add_check "warp_trace" "ok" "Выход через Cloudflare WARP" "warp=$_warp, colo=${USQUE_COLO:-?}, loc=${USQUE_LOC:-?}" "Запрос через туннель реально выходит в сеть Cloudflare"
   elif [ -n "$_trace" ]; then
-    add_check "warp_trace" "warn" "Выход через Cloudflare WARP" "warp=${_warp:-нет}, colo=${_colo:-?}" "Запрос через туннель реально выходит в сеть Cloudflare"
+    add_check "warp_trace" "warn" "Выход через Cloudflare WARP" "warp=${_warp:-нет}, colo=${USQUE_COLO:-?}, loc=${USQUE_LOC:-?}" "Запрос через туннель реально выходит в сеть Cloudflare"
   else
     add_check "warp_trace" "fail" "Выход через Cloudflare WARP" "нет ответа от cloudflare.com" "Запрос через туннель реально выходит в сеть Cloudflare"
   fi
@@ -164,10 +172,14 @@ else
 fi
 
 # 10. d2k_proc — D2K движок
-_d2kd="$(pidof d2kd 2>/dev/null | awk '{print $1}')"
-_d2kc="$(pidof d2kc 2>/dev/null | awk '{print $1}')"
-_d2k_ver="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
-_d2k_mode="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
+if [ "$FSR_PLATFORM" = openwrt ]; then
+  _d2kd=""; _d2kc=""; MOD_D2K=0
+else
+  _d2kd="$(pidof d2kd 2>/dev/null | awk '{print $1}')"
+  _d2kc="$(pidof d2kc 2>/dev/null | awk '{print $1}')"
+  _d2k_ver="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
+  _d2k_mode="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
+fi
 if [ -n "$_d2kd" ] && [ -n "$_d2kc" ]; then
   add_check "d2k_proc" "ok" "D2K движок" "${_d2k_ver:-работает}, режим ${_d2k_mode:-apply}" "Процессы d2kd (датапат) и d2kc (контроллер) работают"
 elif [ "$MOD_D2K" = "0" ]; then
@@ -177,7 +189,7 @@ else
 fi
 
 # 11. d2k_live — Свежесть данных D2K
-if [ -r /tmp/d2k/live.json ]; then
+if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ]; then
   _now="$(date +%s 2>/dev/null || echo 0)"
   _mt="$(date -r /tmp/d2k/live.json +%s 2>/dev/null || stat -c %Y /tmp/d2k/live.json 2>/dev/null || echo 0)"
   _age="$(( _now - _mt ))"

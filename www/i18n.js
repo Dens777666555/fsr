@@ -146,6 +146,41 @@
     githubDiagnostics: ["Диагностика для GitHub", "Diagnostics for GitHub", "GitHub 诊断信息", "تشخيص لـ GitHub"],
     all: ["Все", "All", "全部", "الكل"],
     loadingLog: ["Загрузка журнала...", "Loading log…", "正在加载日志…", "جارٍ تحميل السجل…"],
+    platform: ["Платформа", "Platform", "平台", "المنصة"],
+    platformOpenWrt: ["OpenWrt", "OpenWrt", "OpenWrt", "OpenWrt"],
+    platformKeenetic: ["Keenetic / Entware", "Keenetic / Entware", "Keenetic / Entware", "Keenetic / Entware"],
+    webPanelOpenWrt: ["Веб-панель FSR (uhttpd)", "FSR web panel (uhttpd)", "FSR 网页控制面板 (uhttpd)", "لوحة FSR على الويب (uhttpd)"],
+    operaTitle: ["Opera Proxy", "Opera Proxy", "Opera 代理", "وكيل Opera"],
+    operaHint: ["Запасной HTTP-прокси для приложений на роутере. Маршруты WARP не меняются.", "Backup HTTP proxy for apps on this router. WARP routes stay unchanged.", "供路由器上的应用使用的备用 HTTP 代理。不会更改 WARP 路由。", "وكيل HTTP احتياطي للتطبيقات على الموجّه. تبقى مسارات WARP كما هي."],
+    operaRegion: ["Регион", "Region", "地区", "المنطقة"],
+    operaEU: ["Европа (EU)", "Europe (EU)", "欧洲 (EU)", "أوروبا (EU)"],
+    operaAM: ["Америка (AM)", "Americas (AM)", "美洲 (AM)", "الأمريكتان (AM)"],
+    operaAS: ["Азия (AS)", "Asia (AS)", "亚洲 (AS)", "آسيا (AS)"],
+    operaInstall: ["Установите исполняемый файл вручную в {0}.", "Install the executable manually at {0}.", "请手动将可执行文件安装到 {0}。", "ثبّت الملف التنفيذي يدويًا في ‎{0}‎"],
+    operaMissing: ["Не установлен", "Not installed", "未安装", "غير مثبّت"],
+    operaFailed: ["Включён, но не работает", "Enabled but stopped", "已启用但未运行", "مفعّل لكنّه متوقف"],
+    operaEnable: ["Включить", "Enable", "启用", "تفعيل"],
+    operaDisable: ["Выключить", "Disable", "停用", "تعطيل"],
+    operaReady: ["Opera Proxy работает", "Opera Proxy is running", "Opera 代理正在运行", "وكيل Opera قيد التشغيل"],
+    operaOff: ["Opera Proxy выключен", "Opera Proxy is off", "Opera 代理已关闭", "وكيل Opera معطّل"],
+    apiOperaGet: ["Требуется запрос GET", "GET required", "需要 GET 请求", "طلب GET مطلوب"],
+    apiOperaInput: ["Проверьте регион и состояние Opera Proxy", "Invalid Opera Proxy settings", "Opera 代理设置无效", "إعدادات وكيل Opera غير صالحة"],
+    apiOperaMissing: ["Нет исполняемого файла Opera Proxy", "Opera Proxy binary not installed", "尚未安装 Opera 代理可执行文件", "ملف تشغيل وكيل Opera غير مثبّت"],
+    apiOperaPending: ["Дождитесь подтверждения сетевых настроек", "Network change pending", "请等待网络更改确认", "انتظر تأكيد تغيير الشبكة"],
+    apiOperaPort: ["Порт Opera Proxy занят", "Opera Proxy port is busy", "Opera 代理端口已被占用", "منفذ وكيل Opera قيد الاستخدام"],
+    apiOperaStart: ["Не удалось запустить Opera Proxy", "Opera Proxy did not start", "Opera 代理启动失败", "تعذّر تشغيل وكيل Opera"],
+    apiOperaStop: ["Не удалось остановить или восстановить Opera Proxy", "Opera Proxy could not stop or recover", "无法停止或恢复 Opera 代理", "تعذّر إيقاف وكيل Opera أو استعادته"],
+    apiOperaSave: ["Не удалось сохранить настройки Opera Proxy", "Cannot save Opera Proxy settings", "无法保存 Opera 代理设置", "تعذّر حفظ إعدادات وكيل Opera"],
+    apiOperaManager: ["Сбой управления Opera Proxy", "Opera Proxy manager failed", "Opera 代理管理器出错", "تعذّر تشغيل مدير وكيل Opera"],
+    apiFsrSave: ["Не удалось сохранить настройки FSR", "Cannot save FSR settings", "无法保存 FSR 设置", "تعذّر حفظ إعدادات FSR"],
+    apiFsrRestart: ["Не удалось перезапустить туннель WARP", "Cannot restart the managed WARP tunnel", "无法重启托管的 WARP 隧道", "تعذّر إعادة تشغيل نفق WARP المُدار"],
+    apiFsrManaged: ["FSR не управляет этим туннелем WARP", "WARP is not managed by FSR", "此 WARP 隧道不由 FSR 管理", "لا يدير FSR نفق WARP هذا"],
+    apiFsrD2K: ["D2K недоступен на OpenWrt", "D2K is unavailable on OpenWrt", "OpenWrt 上不可用 D2K", "لا يتوفر D2K على OpenWrt"],
+    beforeWarpRestart: ["Перед перезапуском WARP", "Before restarting WARP", "重启 WARP 前", "قبل إعادة تشغيل WARP"],
+    beforeLocalDns: ["Перед переключением локального SmartDNS", "Before switching local SmartDNS", "切换本地 SmartDNS 前", "قبل تبديل SmartDNS المحلي"],
+    beforeAddIps: ["Перед добавлением адресов в {0}.list", "Before adding addresses to {0}.list", "将地址添加到 {0}.list 前", "قبل إضافة العناوين إلى ‎{0}.list"],
+    beforeRemoveIp: ["Перед удалением из {0}.list", "Before removing an entry from {0}.list", "从 {0}.list 移除条目前", "قبل حذف إدخال من ‎{0}.list"],
+    beforeD2KReturn: ["Перед возвратом {0} из WARP в D2K", "Before moving {0} back from WARP to D2K", "将 {0} 从 WARP 移回 D2K 前", "قبل إعادة {0} من WARP إلى D2K"],
     systemLimits: ["Транспорт и системные лимиты", "Transport and system limits", "传输与系统限制", "النقل وحدود النظام"],
     transportHint: ["В режиме «Авто» туннель работает по HTTP/3 (QUIC), а при блокировке UDP сам переходит на HTTP/2 (TCP).", "In Auto mode, the tunnel uses HTTP/3 (QUIC) and switches to HTTP/2 (TCP) if UDP is blocked.", "自动模式下隧道使用 HTTP/3 (QUIC)。如果 UDP 受阻，将自动切换到 HTTP/2 (TCP)。", "في الوضع التلقائي يستخدم النفق \u200eHTTP/3 (QUIC)\u200e وينتقل إلى \u200eHTTP/2 (TCP)\u200e إذا حُظر UDP."],
     transportAuto: ["Авто (H3 → H2)", "Auto (H3 → H2)", "自动 (H3 → H2)", "تلقائي (\u200eH3 → H2\u200e)"],
@@ -480,6 +515,7 @@
     // Self-check titles and explanations, keyed by CGI check ID
     check_panel: ["Веб-панель FSR", "FSR web panel", "FSR 网页面板", "لوحة FSR على الويب"],
     help_panel: ["Процесс lighttpd панели FSR запущен и слушает LAN", "The panel’s lighttpd process is running and listening on the LAN", "FSR 面板的 lighttpd 进程正在运行并监听局域网", "عملية lighttpd الخاصة باللوحة تعمل وتستمع على الشبكة المحلية"],
+    help_uhttpd: ["Процесс uhttpd панели FSR запущен и слушает LAN", "The panel’s uhttpd process is running and listening on the LAN", "FSR 面板的 uhttpd 进程正在运行并监听局域网", "عملية uhttpd الخاصة باللوحة تعمل وتستمع على الشبكة المحلية"],
     check_usque_proc: ["Процесс usque (MASQUE)", "usque process (MASQUE)", "usque 进程 (MASQUE)", "عملية usque \u200f(MASQUE)"],
     help_usque_proc: ["Клиент Cloudflare WARP MASQUE запущен", "The Cloudflare WARP MASQUE client is running", "Cloudflare WARP MASQUE 客户端正在运行", "عميل Cloudflare WARP MASQUE يعمل"],
     check_usque_iface: ["Интерфейс {0}", "Interface {0}", "接口 {0}", "الواجهة {0}"],
@@ -514,6 +550,7 @@
 
     // Router messages (display only)
     panelDetail: ["lighttpd pid {0}, порт {1}", "lighttpd PID {0}, port {1}", "lighttpd 进程号 {0}，端口 {1}", "معرّف عملية lighttpd \u200f{0}، المنفذ {1}"],
+    uhttpdDetail: ["uhttpd pid {0}, порт {1}", "uhttpd PID {0}, port {1}", "uhttpd 进程号 {0}，端口 {1}", "معرّف عملية uhttpd \u200f{0}، المنفذ {1}"],
     noProcess: ["процесс не найден", "process not found", "未找到进程", "لم يُعثر على العملية"],
     notRunning: ["не запущен", "not running", "未运行", "لا يعمل"],
     isUp: ["поднят", "up", "已启用", "نشط"],
@@ -722,6 +759,7 @@
   // CGI uses stable IDs for checks, but emits human-readable messages elsewhere.
   // Compile matchers only from the local templates, never from network values.
   const templates = [
+    "uhttpdDetail", "beforeAddIps", "beforeRemoveIp", "beforeD2KReturn",
     "panelDetail", "routeDetail", "tunnelDownRules", "httpTime", "httpSlow",
     "listens", "noAnswerAt", "viaAdguard", "answerError", "d2kMode", "engineStopped",
     "updatedAgo", "stale", "tgViaPid", "tgSubnets", "tgNoRules", "memDetail",
@@ -785,7 +823,9 @@
     const {id, title = "", what = "", detail = ""} = raw;
     if (!messages["help_" + id]) return raw;
     const result = {...raw, title: t("check_" + id), what: t("help_" + id), detail: message(detail)};
-    if (id === "usque_iface") {
+    if (id === "panel" && (detail + " " + what).includes("uhttpd")) {
+      result.what = t("help_uhttpd");
+    } else if (id === "usque_iface") {
       const name = /^Интерфейс\s+(\S+)$/.exec(title);
       result.title = name ? t("check_usque_iface", name[1]) : t("interface");
     } else if (id === "routes") {

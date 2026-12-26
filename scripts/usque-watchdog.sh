@@ -4,12 +4,18 @@ PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ "${1:-}" = loop ]; then
+  while :; do
+    sleep 60
+    "$SCRIPT_DIR/usque-watchdog.sh" || true
+  done
+fi
 . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
 fsr_load_conf
 fsr_ensure_run_dir
 
 [ "${WARP_WATCHDOG:-1}" = "1" ] || exit 0
-[ -x /opt/etc/init.d/S97usque ] || exit 0
+fsr_usque_managed || exit 0
 
 IFACE="${USQUE_IFACE:-usque0}"
 FAIL_FILE="$FSR_RUN/usque-fails"
@@ -50,8 +56,8 @@ if [ "$fails" -ge 2 ]; then
       fsr_log "watchdog: $IFACE завис на HTTP/3 ($fails подряд) — Fail-Open + автопереход на HTTP/2 (TCP/TLS 1.3)"
     fi
   else
-    fsr_log "watchdog: $IFACE не отвечает ($fails подряд) — Fail-Open + мягкий перезапуск S97usque"
+    fsr_log "watchdog: $IFACE не отвечает ($fails подряд) — Fail-Open + мягкий перезапуск usque"
   fi
-  /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || true
+  fsr_restart_usque >/dev/null 2>&1 || true
   rm -f "$FAIL_FILE"
 fi

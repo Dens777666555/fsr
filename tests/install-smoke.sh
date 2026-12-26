@@ -1,0 +1,127 @@
+#!/bin/sh
+# Offline chroot smoke test. No mounts or host services used. Requires busybox-static.
+set -eu
+[ "$(readlink /proc/self/ns/net)" != "${1:?run via tests/linux-netns.sh}" ] || exit 1
+root="$(mktemp -d)"
+trap 'rm -rf "$root"' 0
+mkdir -p "$root/bin" "$root/sbin" "$root/usr/bin" "$root/usr/sbin" "$root/etc/init.d" \
+  "$root/etc/config" "$root/etc/ssl/certs" "$root/lib/functions" "$root/tmp" "$root/dev" "$root/src"
+cp "$(command -v busybox)" "$root/bin/busybox"
+for app in sh cat chmod basename cp date dirname grep sort head tail cut awk sed ls \
+           ip mv rm tr ln mkdir rmdir sha256sum uname wc sleep touch readlink; do
+  ln -s busybox "$root/bin/$app"
+done
+cp -R scripts etc bin www install.sh uninstall.sh "$root/src/"
+run_image() {
+  env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$root" "$@"
+}
+: > "$root/dev/null"
+printf '%032d' 1 > "$root/dev/urandom"
+printf '24.10\n' > "$root/etc/openwrt_release"
+printf 'fixture\n' > "$root/etc/ssl/certs/ca-certificates.crt"
+printf 'owner\n' > "$root/etc/config/uhttpd"
+printf 'owner\n' > "$root/etc/config/firewall"
+: > "$root/lib/functions/procd.sh"
+
+# Record the procd arguments. PID 1 is this CI namespace's shell, only probed with kill -0.
+cat > "$root/etc/rc.common" <<'RC'
+#!/bin/sh
+extra_command() { :; }
+procd_open_instance() { echo "instance $*" >> /tmp/params; }
+procd_close_instance() { :; }
+procd_set_param() {
+  echo "$*" >> /tmp/params
+  if [ "$1" = pidfile ]; then echo 1 > "$2"; fi
+}
+. "$1"
+case "$2" in
+  enable|disable) echo "$2" >> /tmp/params ;;
+  restart) start_service ;;
+  stop) stop_service ;;
+  *) exit 1 ;;
+esac
+RC
+
+cat > "$root/usr/sbin/nft" <<'NFT'
+#!/bin/sh
+[ "$*" = 'list tables' ]
+NFT
+cat > "$root/usr/bin/opkg" <<'OPKG'
+#!/bin/sh
+[ "$1" = print-architecture ] && { echo 'arch aarch64_generic 10'; exit 0; }
+echo "$*" >> /tmp/unexpected
+exit 1
+OPKG
+for binary in curl jq uhttpd iptables; do
+  printf '#!/bin/sh\necho "$0" >> /tmp/unexpected\nexit 1\n' > "$root/usr/sbin/$binary"
+done
+chmod 755 "$root/usr/sbin/"* "$root/usr/bin/opkg" "$root/etc/rc.common"
+
+# Refuse to adopt a same-named file or a non-FSR installation.
+printf 'unrelated\n' > "$root/usr/bin/fsr"
+if run_image /bin/sh /src/install.sh --adopt --dry-run >/dev/null 2>&1; then exit 1; fi
+grep -qx unrelated "$root/usr/bin/fsr"
+rm "$root/usr/bin/fsr"
+run_image /bin/sh /src/install.sh --dry-run --adopt
+[ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] || exit 1
+run_image /bin/sh -c 'ip route show table 199' | grep -F '203.0.113.0/24 dev br-lan'
+run_image /bin/sh /src/install.sh --adopt
+echo 'Checking procd parameters and installed settings'
+grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params" ||
+  { echo 'bad panel command' >&2; exit 1; }
+for expected in 'LAN_IFACE="br-lan"' 'ROUTE_TABLE="198"' 'OPERA_ENABLED="0"'; do
+  grep -q "^$expected" "$root/etc/fsr/fsr.conf" || { echo "missing $expected" >&2; exit 1; }
+done
+echo 'Checking optional binaries, CGI permissions and static assets'
+[ ! -e "$root/usr/bin/opera-proxy" ] && [ ! -e "$root/usr/share/fsr/bin/usque" ] || exit 1
+[ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
+cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
+printf 'owner\n' > "$root/usr/bin/opera-proxy"
+printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
+run_image /bin/sh /src/install.sh
+grep -q '192.0.2.78' "$root/etc/fsr/presets/custom.list"
+mv "$root/usr/share/fsr/.installed" "$root/tmp/installed"
+printf 'unknown\n' > "$root/usr/share/fsr/.installed"
+if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
+mv "$root/tmp/installed" "$root/usr/share/fsr/.installed"
+run_image /bin/sh /usr/share/fsr/uninstall.sh
+[ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] && [ ! -e "$root/etc/init.d/fsr" ] || exit 1
+grep -q '^disable' "$root/tmp/params"
+for foreign in etc/config/uhttpd etc/config/firewall usr/bin/opera-proxy; do
+  grep -qx owner "$root/$foreign"
+done
+if [ -e "$root/tmp/unexpected" ]; then cat "$root/tmp/unexpected"; exit 1; fi
+echo 'PASS: offline OpenWrt install, procd arguments, adoption, upgrade and uninstall'
+
+# Reuse the same BusyBox image with Entware instead. No network or real daemons.
+rm -f "$root/usr/sbin/iptables" "$root/etc/openwrt_release" "$root/usr/sbin/curl" "$root/usr/sbin/jq"
+printf '#!/bin/sh\necho "$*" >> /tmp/iptables-calls\nexit 1\n' > "$root/usr/sbin/iptables"
+chmod 755 "$root/usr/sbin/iptables"
+mkdir -p "$root/opt/etc/init.d" "$root/opt/sbin" "$root/opt/bin"
+cat > "$root/opt/bin/opkg" <<'OPKG'
+#!/bin/sh
+case "$1" in
+  print-architecture) echo 'arch mipsel_24kc 10' ;;
+  list-installed) for p in lighttpd lighttpd-mod-cgi jq curl ca-bundle; do echo "$p - 1"; done ;;
+  status) exit 0 ;;
+  *) echo "unexpected opkg: $*" >> /tmp/unexpected; exit 1 ;;
+esac
+OPKG
+cat > "$root/opt/sbin/lighttpd" <<'LIGHTTPD'
+#!/bin/sh
+[ "$1" = -f ] && [ "$2" = /opt/etc/fsr/lighttpd.conf ] || exit 1
+sleep 60 </dev/null >/dev/null 2>&1 &
+echo $! > /opt/var/run/fsr-lighttpd.pid
+LIGHTTPD
+chmod 755 "$root/opt/bin/opkg" "$root/opt/sbin/lighttpd"
+run_image /bin/sh /src/install.sh --adopt
+[ -x "$root/opt/etc/init.d/S96fsr" ] && [ -x "$root/opt/bin/fsr" ] || exit 1
+grep -q '^LAN_IFACE="br0"' "$root/opt/etc/fsr/fsr.conf"
+cmp www/i18n.js "$root/opt/share/fsr/www/i18n.js"
+[ ! -e "$root/opt/bin/opera-proxy" ]
+run_image /bin/sh /opt/share/fsr/uninstall.sh
+[ ! -e "$root/opt/etc/fsr" ] && [ ! -e "$root/opt/share/fsr" ] || exit 1
+[ -x "$root/opt/sbin/lighttpd" ]
+grep -q 'fsr-masque' "$root/tmp/iptables-calls"
+if [ -e "$root/tmp/unexpected" ]; then cat "$root/tmp/unexpected"; exit 1; fi
+echo 'PASS: offline Entware panel install, paths and uninstall'

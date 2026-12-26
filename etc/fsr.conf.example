@@ -16,3 +16,6 @@ SMARTDNS_MODE="standby"   # standby | local | external
 EXTERNAL_DNS_IP=""
 USQUE_TRANSPORT="h3"      # h3 (HTTP/3 QUIC) | h2 (HTTP/2 TLS 1.3 fallback)
 GOMEMLIMIT_MB="16"
+# Локальный HTTP-прокси включается вручную после установки opera-proxy.
+OPERA_ENABLED="0"
+OPERA_REGION="EU"         # EU | AM | AS

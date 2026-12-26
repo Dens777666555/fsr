@@ -55,45 +55,47 @@ if [ -d "$src/presets" ]; then
   mkdir -p "$FSR_PRESETS"
   cp -f "$src/presets"/*.list "$FSR_PRESETS/" 2>/dev/null || true
 fi
-if [ -d "$src/usque" ]; then
+if [ "$FSR_PLATFORM" != openwrt ] && [ -d "$src/usque" ]; then
   mkdir -p /opt/etc/usque
   cp -f "$src/usque"/* /opt/etc/usque/ 2>/dev/null || true
   [ -f /opt/etc/usque/config.json ] && chmod 600 /opt/etc/usque/config.json 2>/dev/null || true
   chmod +x /opt/etc/usque/*.sh 2>/dev/null || true
 fi
 S97_RESTORED=0
-if [ -f "$src/S97usque" ]; then
+if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$src/S97usque" ]; then
   cp -f "$src/S97usque" /opt/etc/init.d/S97usque && chmod +x /opt/etc/init.d/S97usque 2>/dev/null && S97_RESTORED=1 || ERR=1
 fi
-if [ -f "$src/lighttpd.conf" ]; then
+if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$src/lighttpd.conf" ]; then
   cp -f "$src/lighttpd.conf" /opt/etc/fsr/lighttpd.conf && chmod 600 /opt/etc/fsr/lighttpd.conf 2>/dev/null || true
 fi
 if [ -f "$src/fsr-smartdns.conf" ]; then
   cp -f "$src/fsr-smartdns.conf" "$FSR_ETC/smartdns.conf" && chmod 600 "$FSR_ETC/smartdns.conf" 2>/dev/null || ERR=1
 fi
-[ -f "$src/d2k.config" ] && [ -d /opt/d2k ] && cp -f "$src/d2k.config" /opt/d2k/config
 
 # Reload restored config and re-apply network & panel state honestly
 fsr_load_conf
-if [ "$S97_RESTORED" = "1" ] && [ -x /opt/etc/init.d/S97usque ]; then
+"$FSR_SCRIPTS/opera-proxy.sh" apply >/dev/null 2>&1 || ERR=1
+if [ "$FSR_PLATFORM" = openwrt ] && fsr_usque_managed; then
+  fsr_restart_usque >/dev/null 2>&1 || ERR=1
+elif [ "$S97_RESTORED" = "1" ] && [ -x /opt/etc/init.d/S97usque ]; then
   /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || ERR=1
 elif ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
-  /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || ERR=1
-elif [ -x /opt/etc/init.d/S97usque ]; then
+  "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1 || ERR=1
+elif [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S97usque ]; then
   /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || ERR=1
 fi
-if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
-  /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || ERR=1
+if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
+  "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1 || ERR=1
 fi
 if [ "${FSR_PORT:-8095}" != "$OLD_PORT" ]; then
   LAN_IP="$(fsr_detect_lan_ip)"
-  if [ -f /opt/etc/fsr/lighttpd.conf.template ]; then
+  if [ "$FSR_PLATFORM" != openwrt ] && [ -f /opt/etc/fsr/lighttpd.conf.template ]; then
     fsr_ensure_run_dir
     sed -e "s|__LAN_IP__|${LAN_IP}|g" -e "s|__FSR_PORT__|${FSR_PORT:-8095}|g" \
       /opt/etc/fsr/lighttpd.conf.template > "$FSR_RUN/lighttpd.rb.$$" && \
       chmod 600 "$FSR_RUN/lighttpd.rb.$$" && mv "$FSR_RUN/lighttpd.rb.$$" /opt/etc/fsr/lighttpd.conf
   fi
-  [ -x /opt/etc/init.d/S96fsr ] && (sleep 1; /opt/etc/init.d/S96fsr restart >/dev/null 2>&1) &
+  [ -x "$FSR_INIT" ] && (sleep 1; "$FSR_INIT" restart >/dev/null 2>&1) &
 fi
 
 _lbl="$(basename "$src")"

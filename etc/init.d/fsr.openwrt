@@ -1,0 +1,65 @@
+#!/bin/sh /etc/rc.common
+# Independent procd service. The system uhttpd and LuCI configuration are untouched.
+START=96
+STOP=10
+USE_PROCD=1
+extra_command "restart_tunnel" "Restart only the FSR-managed WARP instance"
+
+fsr_init_config() {
+  FSR_LIB=/usr/share/fsr/scripts/lib.sh
+  . "$FSR_LIB"
+  fsr_load_conf
+  [ "$FSR_PLATFORM" = openwrt ] && fsr_ensure_run_dir
+}
+
+restart_tunnel() {
+  fsr_init_config && fsr_usque_managed && procd_send_signal fsr warp 15
+}
+
+start_service() {
+  fsr_init_config || return 1
+  fsr_valid_ifname "$LAN_IFACE" || return 1
+  _lan_ip="$(fsr_detect_lan_ip "$LAN_IFACE")"
+  case "$FSR_PORT" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$FSR_PORT" -gt 0 ] && [ "$FSR_PORT" -le 65535 ] || return 1
+  if ! fsr_valid_ipv4_or_cidr "$_lan_ip" || [ "$_lan_ip" = 0.0.0.0 ]; then
+    fsr_log "FSR: waiting for a LAN address on $LAN_IFACE"
+    return 1
+  fi
+  fsr_ensure_csrf_token >/dev/null || return 1
+  procd_open_instance panel
+  procd_set_param command /usr/sbin/uhttpd -f -c /dev/null -p "$_lan_ip:$FSR_PORT" \
+    -h "$FSR_WWW" -I index.html -x /cgi-bin -S -D -R -t 90 -T 90
+  procd_set_param pidfile "$FSR_PID"
+  procd_set_param respawn 3600 5 5
+  procd_set_param stderr 1
+  procd_close_instance
+
+  if fsr_usque_managed; then
+    procd_open_instance warp
+    procd_set_param command "$FSR_SCRIPTS/usque-openwrt.sh"
+    procd_set_param respawn 60 5 5
+    procd_set_param stderr 1
+    procd_close_instance
+    procd_open_instance watchdog
+    procd_set_param command "$FSR_SCRIPTS/usque-watchdog.sh" loop
+    procd_set_param respawn 3600 5 5
+    procd_close_instance
+  elif ip link show "$USQUE_IFACE" 2>/dev/null | grep -q 'UP'; then
+    "$FSR_SCRIPTS/routes-sync.sh" up || fsr_log "FSR: routes unavailable"
+  fi
+  "$FSR_SCRIPTS/smartdns-sync.sh" apply || fsr_log "FSR: local DNS unavailable"
+  "$FSR_SCRIPTS/opera-proxy.sh" apply || fsr_log "FSR: Opera Proxy unavailable"
+}
+
+stop_service() {
+  fsr_init_config || return 1
+  "$FSR_SCRIPTS/opera-proxy.sh" stop || fsr_log "FSR: Opera Proxy stop failed"
+  "$FSR_SCRIPTS/smartdns-sync.sh" stop
+  "$FSR_SCRIPTS/routes-sync.sh" down
+}
+
+service_triggers() {
+  # Retry a boot before LAN is ready and rebind when the LAN is brought back up.
+  procd_add_interface_trigger "interface.up" lan /etc/init.d/fsr restart
+}
