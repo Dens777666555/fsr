@@ -519,7 +519,13 @@ fsr_update_smartdns() {
 # available. ELF class, endianness, type, e_machine and e_version must agree.
 fsr_opera_elf() {
   case "$2" in arm64|armv7|mipsle|mips) ;; *) return 1 ;; esac
-  od -An -v -tu1 -N 24 "$1" 2>/dev/null | awk -v arch="$2" '
+  (
+    if command -v hexdump >/dev/null 2>&1; then
+      head -c 24 "$1" 2>/dev/null | hexdump -v -e '1/1 "%u "'
+    else
+      od -An -v -tu1 -N 24 "$1" 2>/dev/null
+    fi
+  ) | awk -v arch="$2" '
     {for (i=1; i<=NF; i++) b[++n]=$i}
     END {
       if (n!=24 || b[1]!=127 || b[2]!=69 || b[3]!=76 || b[4]!=70 || b[7]!=1) exit 1

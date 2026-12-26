@@ -2686,6 +2686,7 @@
         $("operaInstall").textContent = missing ? t("operaInstall", isOpenWrt ? "/usr/bin/opera-proxy" : "/opt/sbin/opera-proxy") : t("operaNoHash");
         $("operaInstallButton").hidden = !missing;
         $("operaInstallButton").disabled = pending || !missing;
+        $("operaInstallButton").textContent = t(transportBusy === "opera_install" ? "d2kInstalling" : "operaInstallButton");
         const region = $("operaRegion");
         if (!transportBusy) region.value = enabled || auto ? op.region : (operaChoice || op.region);
         region.disabled = missing || pending;

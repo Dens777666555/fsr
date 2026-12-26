@@ -5,7 +5,13 @@
 # QUIC version negotiation (RFC 9000 sections 6 and 17.2.1). A UDP send
 # alone cannot prove reachability. Require echoed connection IDs and v1.
 fsr_probe_vn_reply() {
-  od -An -v -tu1 -N 512 "$1" 2>/dev/null | awk -v dcid="$2" -v scid="$3" '
+  (
+    if command -v hexdump >/dev/null 2>&1; then
+      head -c 512 "$1" 2>/dev/null | hexdump -v -e '1/1 "%u "'
+    else
+      od -An -v -tu1 -N 512 "$1" 2>/dev/null
+    fi
+  ) | awk -v dcid="$2" -v scid="$3" '
     { for (i=1; i<=NF; i++) b[++n]=$i }
     END {
       if (n<27 || (n-23)%4 || b[1]<128 || b[2]+b[3]+b[4]+b[5] || b[6]!=8 || b[15]!=8) exit 1
@@ -78,8 +84,9 @@ fsr_probe_run() (
     rm -f "$_work/pub.pem"
   fi
   if [ "$_curl3" = false ] && command -v nc >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 &&
-     command -v od >/dev/null 2>&1 && nc -h 2>&1 | grep -q -- '-u'; then
-    _ids="$(od -An -tx1 -N 8 /dev/urandom 2>/dev/null | tr -d ' \n')"
+     (command -v hexdump >/dev/null 2>&1 || command -v od >/dev/null 2>&1) && nc -h 2>&1 | grep -q -- '-u'; then
+    _ids="$(head -c 16 /dev/urandom 2>/dev/null | sha256sum 2>/dev/null | awk '{print substr($1,1,16)}')"
+    [ "${#_ids}" = 16 ] || _ids="$(od -An -tx1 -N 8 /dev/urandom 2>/dev/null | tr -d ' \n')"
     if [ "${#_ids}" = 16 ]; then
       _dcid="${_ids%????????}"; _scid="${_ids#????????}"
       # 1200 byte long header with the reserved version 0x0a0a0a0a.
