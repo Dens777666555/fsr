@@ -19,7 +19,7 @@
 
 - **خفيفة جداً دون Python:** `lighttpd` (أو `uhttpd` على OpenWrt) + POSIX `sh` + `jq` (حوالي 1.5–2 ميجابايت RAM).
 - **واجهة محلية بـ 5 لغات (مع دعم RTL الكامل):** الروسية، الإنجليزية، الصينية، العربية، والفارسية.
-- **الإصدار `v0.4.1`:** مؤشر حالة WARP بثلاث حالات واضحة، فحص واختيار تلقائي لعقد/منافذ WARP، تثبيت Opera Proxy بنقرة واحدة مع تفعيل احتياطي تلقائي، اختبار تجريبي لدولة الخروج عبر `warp-cli`، و46/46 اختباراً آلياً. شغّل دائماً `sh install.sh --dry-run` قبل التثبيت.
+- يعرض **FSR `v0.4.2`** مراحل تشغيل وكيل Opera وأسباب الإخفاق ويقترح خطوات لاستعادة الاتصال في الفحص الذاتي. تُجرى الاختبارات الـ49 على كل من POSIX sh وBusyBox sh. شغّل `sh install.sh --dry-run` قبل التثبيت.
 
 ---
 
@@ -32,6 +32,10 @@
 5. **اختبار دولة الخروج لـ WARP (تجريبي — `tools/warp-cli`):** اختبار الهجرة عبر وسيط UDP SOCKS5 مؤقت والتحقق من `loc` و`colo` و`warp`.
 6. **أمان واسترجاع موثوق:** فحص مسبق `--dry-run`، تراجع تلقائي خلال 60 ثانية (`arm_token`)، نقاط استعادة يدوية، حماية CSRF ديناميكية، وتقارير تشخيص تخفي البيانات الحساسة تلقائياً.
 
+**تشخيص وكيل Opera**. تعرض البطاقة المرحلة الحالية وآخر 8 أحداث من السجل الخاص `$FSR_RUN/opera-last.log` الذي يحتفظ بما يصل إلى 30 حدثًا بعد تنقيتها. جرّب منطقة أخرى إذا لم تستجب الخوادم خلال 12 ثانية أو أعادت واجهة Opera الرمز 801. يميّز التشخيص بين انشغال المنفذ 18080 وتعذّر إنشاء نفق `opera0`. إذا تعذّر تغيير المنطقة، تشير الرسالة إلى المنطقة التي حاولت الاتصال بها حتى بعد استعادة الاتصال السابق.
+
+عند فشل اختبار WARP أو YouTube أو ظهور تحذير بأن عدد قواعد التوجيه صفر، يمكنك تثبيت الوكيل الاحتياطي أو تفعيله من الفحص الذاتي. يتطلّب التفعيل خطوة مستقلة بعد التثبيت. إذا كان FSR يدير `usque`، يمكنك فحص 42 زوجًا من العناوين والمنافذ ثم اختيار تطبيق النتيجة.
+
 ---
 
 ## التثبيت على Keenetic / Netcraze (Entware)
@@ -42,7 +46,7 @@
 
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.4.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.4.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run
 sh /tmp/fsr-src/install.sh
 ```
@@ -50,12 +54,12 @@ sh /tmp/fsr-src/install.sh
 </div>
 
 ### الطريقة ب: من أرشيف الإصدار مع التحقق من SHA-256
-نزّل **`fsr-v0.4.1.tar.gz`** و**`SHA256SUMS`** من [صفحة الإصدار v0.4.1](https://github.com/Dens777666555/fsr/releases/tag/v0.4.1)، انسخهما إلى `/tmp/` ثم نفّذ:
+نزّل **`fsr-v0.4.2.tar.gz`** و**`SHA256SUMS`** من [صفحة الإصدار v0.4.2](https://github.com/Dens777666555/fsr/releases/tag/v0.4.2)، انسخهما إلى `/tmp/` ثم نفّذ:
 
 <div dir="ltr">
 
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.1.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.2.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 </div>
@@ -72,7 +76,7 @@ http://192.168.1.1:8095
 
 ### الترقية اليدوية عبر SSH من إصدار سابق
 
-على أجهزة Keenetic أو Netcraze المزودة بنظام Entware، ضع الإصدار v0.4.1 في `/tmp/fsr-src`. لنقل إدارة `S97usque` الحالي إلى FSR استخدم الأمرين التاليين بدلاً من التثبيت المعتاد. يعرض الأول خطة التنفيذ فقط.
+على أجهزة Keenetic أو Netcraze المزودة بنظام Entware، ضع الإصدار v0.4.2 في `/tmp/fsr-src`. لنقل إدارة `S97usque` الحالي إلى FSR استخدم الأمرين التاليين بدلاً من التثبيت المعتاد. يعرض الأول خطة التنفيذ فقط.
 
 <div dir="ltr">
 

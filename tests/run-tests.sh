@@ -34,6 +34,8 @@ mkdir -p "$FSR_ETC" "$FSR_PRESETS" "$FSR_BACKUP"
 
 # shellcheck source=../scripts/lib.sh
 TEST_JQ="$(command -v jq)"
+TEST_BUSYBOX="$(command -v busybox || true)"
+TEST_HEXDUMP="$(command -v hexdump || true)"
 FSR_LIB="$ROOT_DIR/scripts/lib.sh"
 . "$FSR_LIB"
 
@@ -846,6 +848,81 @@ if (
   rm "$FSR_RUN/active-tunnel"
   [ "$(fsr_route_iface)" = opera0 ]
 ); then ok "Active tunnel needs matching link, ledger and exact default metric"; else fail "Active tunnel"; fi
+
+# BusyBox builds without GNU od -An must use the real hexdump applet for both formats.
+if (
+  . "$ROOT_DIR/scripts/warp-probe.sh"
+  od() {
+    echo called >> "$TMP_TEST/od-called"
+    echo "od: invalid option -- 'A'" >&2
+    return 1
+  }
+  hexdump() {
+    echo called >> "$TMP_TEST/hex-called"
+    if [ -n "$TEST_BUSYBOX" ]; then "$TEST_BUSYBOX" hexdump "$@"
+    else "$TEST_HEXDUMP" "$@"; fi
+  }
+  printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000\001\000\000\000' > "$TMP_TEST/arm64"
+  printf '\200\000\000\000\000\010%s\010%s\000\000\000\001' 12345678 abcdef01 > "$TMP_TEST/vn"
+  fsr_opera_elf "$TMP_TEST/arm64" arm64 || exit 1
+  fsr_probe_vn_reply "$TMP_TEST/vn" abcdef01 12345678 || exit 1
+  [ ! -e "$TMP_TEST/od-called" ] && [ "$(wc -l < "$TMP_TEST/hex-called")" -eq 2 ]
+); then ok "BusyBox hexdump validates Opera ELF and QUIC without GNU od -An"; else fail "BusyBox hexdump"; fi
+
+# Test the same stream filter and failure classification used by the daemon.
+if (
+  . "$ROOT_DIR/scripts/opera-proxy.sh"
+  FSR_RUN="$TMP_TEST/opera-log"
+  mkdir "$FSR_RUN" || exit 1
+  fsr_load_conf
+  log="$FSR_RUN/opera-last.log"
+  hint="$(printf '%s\n' 'Discovered endpoints: private-fixture. Starting server selection routine' | fsr_opera_capture)"
+  [ "$(fsr_opera_failure "$hint" 1)" = endpoints_timeout ] || exit 1
+  [ "$(fsr_opera_failure "$hint" 0)" = start_failed ] || exit 1
+  hint="$(printf '%s\n' 'listen tcp: bind: address already in use' | fsr_opera_capture)"
+  [ "$(fsr_opera_failure "$hint" 0)" = port_busy ] || exit 1
+  hint="$(printf '%s\n' 'code=8010' '2026/01/01 10:00:00.801 request failed' | fsr_opera_capture)"
+  [ "$(fsr_opera_failure "$hint" 1)" = start_failed ] || exit 1
+  hint="$({
+    echo 'Starting server selection'
+    echo 'discover failed: code=801, password=private-fixture'
+    echo 'Authorization: Bearer private-fixture'
+    i=0
+    while [ "$i" -lt 32 ]; do
+      echo 'Discover for country AS returned 0 endpoints on pass #1: private-fixture'
+      i=$((i+1))
+    done
+    echo 'Init complete. token=private-fixture'
+  } | fsr_opera_capture)"
+  [ "$(fsr_opera_failure "$hint" 1)" = region_unavailable ] || exit 1
+  [ "$(wc -l < "$log")" -eq 30 ] && ! grep -Fq private-fixture "$log" || exit 1
+  fsr_warp_state opera-last-reason 'region_unavailable AS' || exit 1
+  fsr_opera_status | "$TEST_JQ" -e '.last_reason=="region_unavailable" and .last_region=="AS"
+    and (.log_tail | length)==8 and (.log_tail[-1] | contains("Init complete"))' >/dev/null || exit 1
+  printf '%s\n' 'password=private-fixture' 'Init complete. <script>private-fixture</script>' > "$log"
+  echo 'bad"reason secret' > "$FSR_RUN/opera-last-reason"
+  fsr_opera_status | "$TEST_JQ" -e '.last_reason=="" and .last_region=="" and .log_tail==[]' >/dev/null
+); then ok "Opera safe tail, 30/8 limits and 801, bind, timeout and early exit reasons"; else fail "Opera launch diagnostics"; fi
+
+# Check the numeric signal used by selfcheck actions, independent of translations.
+if (
+  TMP_TSV="$TMP_TEST/diagnostic.tsv"
+  _ts=00:00:00
+  jq() { "$TEST_JQ" "$@"; }
+  sed -n '/^_json_out=/,/^.*< "\$TMP_TSV")"$/p' "$ROOT_DIR/scripts/selfcheck.sh" > "$TMP_TEST/report.sh"
+  for rules_cnt in 0 10; do
+    printf 'routes\twarn\tRoutes\t%s rules, default=0\tCheck\n' "$rules_cnt" > "$TMP_TSV"
+    . "$TMP_TEST/report.sh"
+    printf '%s\n' "$_json_out" | jq -e --argjson n "$rules_cnt" \
+      '.checks[0] | .id=="routes" and .status=="warn" and .rules_count==$n' >/dev/null || exit 1
+  done
+  html="$ROOT_DIR/www/index.html"
+  sed -n '/id="scModal"/,/id="scCopy"/p' "$html" > "$TMP_TEST/dialog"
+  for act in sc_opera_install sc_opera_enable sc_warp_probe; do
+    grep -Fq "data-act=\"$act\"" "$TMP_TEST/dialog" || exit 1
+  done
+  grep -Fq 'id="operaStep" role="status"' "$html" && grep -Fq '<details id="operaLog"' "$html"
+); then ok "Selfcheck zero-rule signal, recovery actions and Opera progress region"; else fail "Selfcheck recovery"; fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

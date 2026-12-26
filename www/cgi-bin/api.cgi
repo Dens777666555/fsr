@@ -148,7 +148,13 @@ response_headers() {
 
 api_error() {
   response_headers "$1"
-  jq -cn --arg code "$2" --arg error "$3" '{ok:false,code:$code,error:$error}'
+  # These writes reach api_error only after method and CSRF validation.
+  case "$ACTION" in
+    opera_enable|opera_region|opera_auto_fallback|opera_install)
+      jq -cn --arg code "$2" --arg error "$3" --argjson opera "$(fsr_opera_status)" \
+        '{ok:false,code:$code,error:$error,opera:$opera}' ;;
+    *) jq -cn --arg code "$2" --arg error "$3" '{ok:false,code:$code,error:$error}' ;;
+  esac
   exit 0
 }
 
@@ -259,15 +265,11 @@ require_checkpoint_and_arm() {
   _atok=""
   if [ -n "$_cp" ]; then _atok="$(arm_rollback "$_cp")"; fi
   if [ -z "$_cp" ]; then
-    response_headers "500 Internal Server Error"
-    printf '{"ok":false,"error":"Не удалось создать точку отката (проверьте свободное место на диске) — изменение отменено"}\n'
-    exit 0
+    api_error "500 Internal Server Error" backup_failed "Could not create a restore point. Check free disk space. Change canceled."
   fi
 
   if [ -z "$_atok" ]; then
-    response_headers "500 Internal Server Error"
-    printf '{"ok":false,"error":"Не удалось запустить таймер автоотката — изменение отменено"}\n'
-    exit 0
+    api_error "500 Internal Server Error" arm_failed "Could not start the automatic rollback timer. Change canceled."
   fi
 }
 
