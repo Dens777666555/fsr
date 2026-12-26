@@ -1,0 +1,64 @@
+name: WARP CLI
+
+on:
+  push:
+    branches: [exp/warp-migration]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/warp-cli/**'
+      - '.github/workflows/warp-cli.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  warp-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/warp-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/warp-cli/go.mod
+          cache-dependency-path: tools/warp-cli/go.sum
+      - name: Check formatting, dependencies and loopback transports
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod tidy -diff
+          go mod verify
+          go vet ./...
+          go test -mod=readonly -race -timeout 90s ./...
+      - name: Cross-compile Linux binaries
+        run: |
+          make all
+          file dist/warp-cli-linux-*
+          readelf -h dist/warp-cli-linux-arm64 | grep -q 'Machine:.*AArch64'
+          readelf -h dist/warp-cli-linux-armv7 | grep -q 'Machine:.*ARM'
+          readelf -h dist/warp-cli-linux-mipsle | grep -q 'Data:.*little endian'
+          readelf -h dist/warp-cli-linux-mips | grep -q 'Data:.*big endian'
+
+  # The repository's existing FSR CI runs on PRs and on pushes to main only.
+  fsr-before-pr:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check FSR on the experiment branch
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck jq busybox-static
+          for f in install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh; do
+            sh -n "$f"
+          done
+          shellcheck -s sh -S error install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh
+          sh tests/run-tests.sh
+          busybox sh tests/run-tests.sh
