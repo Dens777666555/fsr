@@ -59,12 +59,19 @@ fsr_cache_warp_trace usque0 "$(printf 'warp=on\nloc=NL\ncolo=AMS\n')"
 
 cgi GET status
 jq -e '.system.platform=="openwrt" and .usque.loc=="NL" and .usque.colo=="AMS" and .opera.installed==false' "$box/json" >/dev/null
+jq -e '.opera.last_reason=="" and .opera.log_tail==[]' "$box/json" >/dev/null
+# Even an otherwise valid line must not be read through a foreign symlink.
+printf 'Init complete\n' > "$box/foreign.log"
+ln -s "$box/foreign.log" "$FSR_RUN/opera-last.log"
 cgi GET opera_status
-jq -e '.opera.enabled==0 and .opera.region=="EU" and (.opera.running | not)' "$box/json" >/dev/null
+jq -e '.opera.enabled==0 and .opera.region=="EU" and (.opera.running | not)
+  and .opera.log_tail==[] and .opera.last_reason==""' "$box/json" >/dev/null
+rm "$FSR_RUN/opera-last.log"
 cgi GET opera_enable
 expect_failure 405
 cgi POST opera_enable '{"enable":1}'
 expect_failure 403
+jq -e 'has("opera")|not' "$box/json" >/dev/null
 bearer="Bearer fixture-token"
 origin=http://elsewhere
 cgi POST opera_region '{"region":"AS"}'
@@ -96,18 +103,63 @@ peer_pid=$!
 sleep 1
 cgi POST opera_enable '{"enable":1,"region":"EU"}'
 expect_failure 409
+jq -e '.code=="port_busy" and .opera.last_reason=="port_busy" and (.opera.log_tail|length)>0' "$box/json" >/dev/null
 kill -0 "$peer_pid"
 kill "$peer_pid"
 wait "$peer_pid" 2>/dev/null || true
 [ ! -e "$FSR_RUN/arm.state" ]
+# Failed starts must drain both streams before the error reaches the UI.
+mkdir -p "$FSR_RUN/opera"
+for failure in fail-early slow-selection; do
+  touch "$FSR_RUN/opera/$failure"
+  if [ "$failure" = slow-selection ]; then
+    cgi POST opera_enable '{"enable":1,"region":"EU"}' &
+    request_pid=$!
+    for second in 1 2 3 4 5; do
+      if grep -Fq 'Starting server selection' "$FSR_RUN/opera-last.log" 2>/dev/null; then break; fi
+      sleep 1
+    done
+    [ -d "$FSR_RUN/update.lock" ] && [ -d "$FSR_RUN/opera.lock" ] || exit 1
+    "$manager" status | jq -e '.last_reason=="" and (.log_tail | index("Starting server selection") != null)' >/dev/null
+    wait "$request_pid"
+    last_action=opera_enable
+  else
+    cgi POST opera_enable '{"enable":1,"region":"EU"}'
+  fi
+  rm "$FSR_RUN/opera/$failure"
+  expect_failure 502
+  reason=start_failed
+  if [ "$failure" = slow-selection ]; then reason=endpoints_timeout; fi
+  jq -e --arg why "$reason" '.code=="start_failed" and .opera.last_reason==$why
+    and (.opera.running|not) and (.opera.log_tail|length)>0' "$box/json" >/dev/null
+  [ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/opera-proxy.pid" ] || exit 1
+  if grep -Fq private-fixture "$FSR_RUN/opera-last.log" "$box/json"; then exit 1; fi
+done
 cgi POST opera_enable '{"enable":1,"region":"EU"}'
-jq -e '.opera.running and .opera.active_region=="EU"' "$box/json" >/dev/null
+jq -e '.opera.running and .opera.active_region=="EU" and .opera.last_reason==""' "$box/json" >/dev/null
+[ "$(stat -c '%a' "$FSR_RUN/opera-last.log")" = 600 ]
+grep -Fq 'Selected endpoint' "$FSR_RUN/opera-last.log"
+grep -Fq 'Init complete' "$FSR_RUN/opera-last.log"
+if grep -Fq private-fixture "$FSR_RUN/opera-last.log" "$box/json"; then exit 1; fi
 confirm_change
 old_pid="$(cat "$FSR_RUN/opera-proxy.pid")"
 "$manager" apply
 [ "$(cat "$FSR_RUN/opera-proxy.pid")" = "$old_pid" ]
+# The failed region is still shown after the original EU listener recovers.
+touch "$FSR_RUN/opera/reject-region"
+cgi POST opera_region '{"region":"AM"}'
+expect_failure 502
+rm "$FSR_RUN/opera/reject-region"
+for readback in error opera_status status; do
+  if [ "$readback" != error ]; then cgi GET "$readback"; fi
+  jq -e '.opera.running and .opera.active_region=="EU" and .opera.last_region=="AM"
+    and .opera.last_reason=="region_unavailable" and (.opera.log_tail|length)>0
+    and (.opera.log_tail|length)<=8' "$box/json" >/dev/null
+  if grep -Fq private-fixture "$FSR_RUN/opera-last.log" "$box/json"; then exit 1; fi
+done
+[ ! -e "$FSR_RUN/arm.state" ]
 cgi POST opera_region '{"region":"AS"}'
-jq -e '.opera.running and .opera.active_region=="AS"' "$box/json" >/dev/null
+jq -e '.opera.running and .opera.active_region=="AS" and .opera.last_reason==""' "$box/json" >/dev/null
 confirm_change
 [ "$(cat "$FSR_RUN/opera-proxy.pid")" != "$old_pid" ]
 cgi POST opera_enable '{"enable":false}'
@@ -189,20 +241,20 @@ OBSERVE
   ip link add opera0 type dummy
   ip link set opera0 up
   if "$routes" up opera0; then exit 1; fi
-  "$manager" start AS
-  "$manager" status | jq -e '.running and .mode=="local_proxy"' >/dev/null
+  busybox sh "$manager" start AS
+  "$manager" status | jq -e '.running and .mode=="local_proxy" and .last_reason=="tun_failed"' >/dev/null
   "$manager" stop
   ip link show opera0 >/dev/null
   ip link del opera0
   ip addr add 172.16.0.3/32 dev br-lan
   "$manager" start EU
-  "$manager" status | jq -e '.running and .mode=="local_proxy"' >/dev/null
+  "$manager" status | jq -e '.running and .mode=="local_proxy" and .last_reason=="tun_failed"' >/dev/null
   ip addr show dev br-lan | grep -Fq 'inet 172.16.0.3/32'
   "$manager" stop
   ip addr del 172.16.0.3/32 dev br-lan
   # No link from HEV. Its SOCKS listener must be replaced with real HTTP.
   "$manager" start EU
-  "$manager" status | jq -e '.running and .mode=="local_proxy" and (.tun_up|not)' >/dev/null
+  "$manager" status | jq -e '.running and .mode=="local_proxy" and (.tun_up|not) and .last_reason=="tun_failed"' >/dev/null
   [ ! -e "$FSR_RUN/opera-tun.pid" ]
   if tr '\000' '\n' < "/proc/$(cat "$FSR_RUN/opera-proxy.pid")/cmdline" | grep -q socks-mode; then exit 1; fi
   "$manager" stop
@@ -278,6 +330,10 @@ OBSERVE
   mock_tun
   cgi POST opera_enable '{"enable":1,"region":"EU"}'
   jq -e '.ok and .opera.tun_up and .opera.mode=="transparent" and .opera.tun_iface=="opera0"' "$box/json" >/dev/null
+  jq -e '.opera.last_reason=="" and (.opera.log_tail|length)>0' "$box/json" >/dev/null
+  grep -Fq 'socks5 tunnel offload' "$FSR_RUN/opera-last.log"
+  grep -Fq 'Init complete' "$FSR_RUN/opera-last.log"
+  if grep -Fq private-fixture "$FSR_RUN/opera-last.log" "$box/json"; then exit 1; fi
   confirm_change
   check_tun
   cgi GET status
@@ -305,6 +361,7 @@ OBSERVE
 
   # Automatic failover while the external WARP process stays untouched.
   cgi POST opera_auto_fallback '{"enable":1,"region":"AS"}'
+  jq -e '.ok and .opera.last_reason=="" and (.opera.log_tail|type)=="array"' "$box/json" >/dev/null
   confirm_change
   rm "$FSR_RUN/working"
   "$watchdog"

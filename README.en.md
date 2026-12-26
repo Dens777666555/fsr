@@ -17,7 +17,7 @@ It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **
 
 - **Zero Python, low RAM:** `lighttpd` (or `uhttpd` on OpenWrt) + POSIX `sh` + `jq` (~1.5–2 MB RAM).
 - **Offline 5-language UI (with RTL):** Russian, English, Simplified Chinese, Arabic, and Persian.
-- **FSR `v0.4.1`:** honest 3-state WARP health indicator, endpoint/port prober, 1-click Opera Proxy install & auto-fallback, experimental `warp-cli` exit region check, and 46/46 automated POSIX + BusyBox tests. Always run `sh install.sh --dry-run` before installing.
+- **FSR `v0.4.2`** shows Opera startup progress, explains failures and offers recovery actions in Self-check. All 49 tests run under both POSIX sh and BusyBox sh. Run `sh install.sh --dry-run` before installing.
 
 ### Interface Preview (Light & Dark Themes)
 
@@ -36,6 +36,10 @@ It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **
 5. **Experimental WARP Exit Region (`tools/warp-cli`):** test temporary UDP SOCKS5 donor QUIC migration and verify actual `loc`, `colo`, and `warp` via Cloudflare trace.
 6. **Safety First:** `--dry-run` pre-checks, 60-second Dead-Man's Switch auto-rollback (`arm_token`), manual restore points, dynamic CSRF protection, and sanitized privacy-safe diagnostics.
 
+**Opera diagnostics.** The Opera card shows the current step and the last eight sanitized events from `$FSR_RUN/opera-last.log` (30 events maximum). Try another region if selection times out after 12 seconds or Opera API returns 801. A busy port (18080) and an unavailable `opera0` tunnel have separate messages. If a region change fails, the error identifies the attempted region even if the old one recovers.
+
+When WARP or YouTube fails, or a warning reports zero routing rules, Self-check can take you directly to installation or activation of the backup. Installing leaves the proxy off. With FSR-managed `usque` you can also probe 42 address and port pairs. Apply the result separately.
+
 ---
 
 ## Installation (Keenetic / Netcraze Entware)
@@ -43,15 +47,15 @@ It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **
 ### Option A: GitHub Clone (SSH port `222`)
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.4.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.4.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run   # safe check, no changes
 sh /tmp/fsr-src/install.sh             # install
 ```
 
 ### Option B: Release Tarball with SHA-256 Verification
-Download **`fsr-v0.4.1.tar.gz`** and **`SHA256SUMS`** from [Release v0.4.1](https://github.com/Dens777666555/fsr/releases/tag/v0.4.1), copy to `/tmp/`, and run:
+Download **`fsr-v0.4.2.tar.gz`** and **`SHA256SUMS`** from [Release v0.4.2](https://github.com/Dens777666555/fsr/releases/tag/v0.4.2), copy to `/tmp/`, and run:
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.1.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.2.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 Open the panel inside your trusted LAN (never expose port `8095` to WAN):
@@ -61,7 +65,7 @@ http://192.168.1.1:8095
 
 ### Manual upgrade from an earlier release over SSH
 
-On Keenetic / Netcraze with Entware, prepare v0.4.1 in `/tmp/fsr-src`. To let FSR manage an existing `S97usque`, use these commands in place of the regular install. The first one only previews the changes.
+On Keenetic / Netcraze with Entware, prepare v0.4.2 in `/tmp/fsr-src`. To let FSR manage an existing `S97usque`, use these commands in place of the regular install. The first one only previews the changes.
 
 ```sh
 sh /tmp/fsr-src/install.sh --takeover-usque --dry-run

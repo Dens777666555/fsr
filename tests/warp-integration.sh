@@ -250,7 +250,7 @@ jq -cn --arg hash "$digest" --arg file "$asset" '
 install_error() {
   cgi POST opera_install '{}'
   expect_failure "$1"
-  jq -e --arg code "$2" '.code==$code' "$box/json" >/dev/null
+  jq -e --arg code "$2" '.code==$code and .opera.last_reason=="" and .opera.log_tail==[]' "$box/json" >/dev/null
   [ ! -f "$opera" ] && [ ! -e "$FSR_RUN/update.lock" ] && [ ! -e "$FSR_RUN/arm.state" ] || exit 1
 }
 echo amd64 > "$FSR_RUN/arch"
@@ -276,7 +276,8 @@ install_error 422 integrity_failed
 printf '%s  %s\n' "$digest" "$asset" > "$FSR_RUN/sums"
 install_ok() {
   cgi POST opera_install '{}'
-  jq -e --argjson verified "$1" '.ok and .verified==$verified and (.opera.running|not)' "$box/json" >/dev/null
+  jq -e --argjson verified "$1" '.ok and .verified==$verified and (.opera.running|not)
+    and .opera.last_reason=="" and .opera.log_tail==[]' "$box/json" >/dev/null
   # MSYS emulates -x using magic bytes and does not recognize Linux ELF.
   case "$(uname -s)" in
     MSYS*|MINGW*) ;;
@@ -306,7 +307,8 @@ rm "$FSR_ETC/usque.owned"
 cgi POST opera_auto_fallback '{"enable":1,"region":"JP"}'
 expect_failure 400
 cgi POST opera_auto_fallback '{"enable":1,"region":"AS"}'
-jq -e '.ok and .opera.auto_fallback==1 and .opera.region=="AS" and .opera.enabled==0 and (.opera.running|not)' "$box/json" >/dev/null
+jq -e '.ok and .opera.auto_fallback==1 and .opera.region=="AS" and .opera.enabled==0 and (.opera.running|not)
+  and .opera.last_reason=="" and .opera.log_tail==[]' "$box/json" >/dev/null
 confirm_change
 grep -qx 'OPERA_AUTO_FALLBACK="1"' "$FSR_CONF"
 [ ! -e "$FSR_ETC/usque.owned" ]

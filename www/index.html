@@ -1147,7 +1147,32 @@
     #operaMode { font-weight:600; }
     #topTunnel, #mp-youtube_iptv { max-width:100%; overflow-wrap:anywhere; }
     #flRules[data-health], #hlYt[data-health]:not(.warn-txt) { color:var(--signal); }
-    #tab-expert [hidden] { display:none; }
+    #tab-expert [hidden], #scModal [hidden] { display:none; }
+    .opera-progress {
+      flex:1 0 100%; min-width:0; padding:10px 12px; border-radius:12px;
+      background:var(--tint, var(--btn-blue-bg)); color:var(--signal, var(--btn-blue-fg));
+      border-inline-start:3px solid currentColor; line-height:1.5; overflow-wrap:anywhere;
+    }
+    #operaStep { font-weight:600; }
+    .opera-progress[aria-busy="true"] #operaStep::before {
+      content:""; display:inline-block; width:.8em; height:.8em; margin-inline-end:8px;
+      border:2px solid currentColor; border-inline-end-color:transparent; border-radius:50%;
+      vertical-align:-.12em; animation:scSpin .9s linear infinite;
+    }
+    @media (prefers-reduced-motion:reduce) {
+      .opera-progress[aria-busy="true"] #operaStep::before { animation:none; }
+    }
+    #operaLog { margin-block-start:4px; font-size:12px; }
+    #operaLog summary { cursor:pointer; }
+    #operaLogTail { white-space:pre-wrap; text-align:start; margin:6px 0 0; font-size:12px; }
+    #scModal .scroll-clip { flex:1 1 auto; min-height:128px; }
+    #scBadge { white-space:nowrap; }
+    .sc-advice {
+      flex:none; border-radius:14px; padding:10px 12px; font-size:13px; line-height:1.45;
+      border-inline-start:3px solid var(--btn-amber-fg);
+    }
+    .sc-actions { display:flex; flex-wrap:wrap; gap:8px; margin-block-start:8px; }
+    .sc-actions .btn { min-width:0; flex:1 1 auto; justify-content:center; }
     #tab-expert .btn { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
     #tab-expert .opera-controls { min-width:0; }
     .warp-result { font-weight:600; overflow-wrap:anywhere; }
@@ -1222,6 +1247,10 @@
       .dock-btn { min-width: 0; flex: 1; padding-inline: 2px; }
       .sc-foot .btn { flex: 1 1 110px; }
       .sc-row .btn { max-width: 100%; }
+      #scModal .sc-head { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+      #scModal .sc-head > :first-child { display:contents; }
+      #scModal .sc-head > :last-child { grid-column:2; grid-row:1; }
+      #scSummary { grid-column:1 / -1; margin-block-start:0; }
       .sc-card .sc-row { gap: 7px; }
       .sc-head { gap: 6px; }
       .sc-title { font-size: 16px; }
@@ -1248,7 +1277,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.1</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.2</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -1934,7 +1963,7 @@
             </div>
           </div>
           <div id="expertInfoGrid" class="grid-2" style="font-size:13px;"></div>
-          <section class="sub-pill opera-card" aria-labelledby="warpProbeHeading">
+          <section id="warpProbeCard" tabindex="-1" class="sub-pill opera-card" aria-labelledby="warpProbeHeading">
             <div class="opera-copy">
               <h3 id="warpProbeHeading" data-i18n="warpNode">Узел WARP</h3>
               <div id="warpProbeHint" class="muted" data-i18n="warpProbeHint">Проверим 42 сочетания адреса и порта. Туннель изменится только после применения.</div>
@@ -1960,7 +1989,7 @@
               <button type="button" id="warpTest" class="btn btn-blue" data-act="warp_migrate_test" disabled data-i18n="warpTest">Проверить выход / миграцию</button>
             </div>
           </section>
-          <section class="sub-pill opera-card" aria-labelledby="operaHeading">
+          <section id="operaCard" tabindex="-1" class="sub-pill opera-card" aria-labelledby="operaHeading">
             <div class="opera-copy">
               <div class="chip-bar">
                 <h3 id="operaHeading" data-i18n="operaTitle">Opera Proxy</h3>
@@ -1983,6 +2012,13 @@
                 <span id="operaAutoLabel" data-i18n="operaAuto">Авторезерв при отказе WARP</span>
                 <button type="button" class="toggle-btn off" id="operaAuto" data-act="opera_auto_fallback" role="switch" aria-checked="false" aria-labelledby="operaAutoLabel" disabled><span class="toggle-knob"></span></button>
               </div>
+            </div>
+            <div id="operaProgress" class="opera-progress" hidden>
+              <div id="operaStep" role="status" aria-atomic="true"></div>
+              <details id="operaLog" hidden>
+                <summary data-i18n="operaLogTitle">Последние события запуска</summary>
+                <pre id="operaLogTail" dir="ltr"></pre>
+              </details>
             </div>
           </section>
         </div>
@@ -2174,6 +2210,15 @@
       <div class="scroll-clip sub-pill no-fade">
         <div id="scList" class="sc-list"></div>
       </div>
+
+      <section id="scRecommendation" class="sub-pill sc-advice" aria-labelledby="scAdviceTitle" hidden>
+        <strong id="scAdviceTitle" data-i18n="scAdviceTitle">Как восстановить доступ</strong>
+        <div class="sc-actions">
+          <button type="button" id="scOperaInstall" class="btn btn-blue" data-act="sc_opera_install" data-i18n="scOperaInstall" hidden>Установить резерв Opera Proxy</button>
+          <button type="button" id="scOperaEnable" class="btn btn-blue" data-act="sc_opera_enable" data-i18n="scOperaEnable" hidden>Включить резерв Opera Proxy</button>
+          <button type="button" id="scWarpProbe" class="btn" data-act="sc_warp_probe" data-i18n="scWarpProbe" hidden>Подобрать узел WARP</button>
+        </div>
+      </section>
 
       <details class="sc-how">
         <summary data-i18n="checkAbout">Как работает самодиагностика</summary>
@@ -2660,6 +2705,117 @@
         $("warpExitResult").textContent = trace;
       }
 
+      // Keep the operation so polls and locale changes can redraw it in the current language.
+      let operaTask = null;
+
+      function operaReason(op) {
+        const region = op.last_region || (operaTask && operaTask.region) || op.region;
+        switch (op.last_reason) {
+          case "endpoints_timeout": return t("operaEndpointsTimeout", region, 12);
+          case "region_unavailable": return t("operaRegionUnavailable", region);
+          case "port_busy": return t("operaPortBusy");
+          case "tun_failed": return t("operaTunFailed", region);
+          case "start_failed": return t("operaStartFailed", region);
+          default: return "";
+        }
+      }
+
+      function operaPendingStep(action, op, body, u) {
+        if (action === "opera_install") return "operaDownloading";
+        if (action === "opera_toggle" && !body.enable) return "operaStopping";
+        if (action === "opera_auto_fallback" && !(body.enable && u.fail_open && !Number(op.enabled))) return "operaSaving";
+        if (action === "opera_region" && !Number(op.enabled) && !u.fail_open) return "operaSaving";
+        return op.tun_installed === false ? "operaStartingLocal" : "operaStarting";
+      }
+
+      function renderOperaProgress(op) {
+        const progress = $("operaProgress");
+        const pending = transportBusy.startsWith("opera_");
+        const region = op.active_region || op.region;
+        const reason = operaReason(op);
+        let text = "", health = "";
+        if (pending) {
+          let step = operaTask.step;
+          // The status poll can confirm progress while the original POST is waiting for a port.
+          if ((step === "operaStarting" || step === "operaStartingLocal") &&
+              !op.running && !op.last_reason && Array.isArray(op.log_tail)) {
+            const event = op.log_tail[op.log_tail.length - 1];
+            if (event === "Starting server selection") step = "operaSelecting";
+            if (event === "Starting hev-socks5-tunnel") step = "operaOpeningTunnel";
+          }
+          text = t(step, operaTask.region);
+        } else if (operaTask && operaTask.error) {
+          text = operaTask.network ? t("connectionError") : requestError(operaTask.error);
+          health = "down";
+        } else if (reason) {
+          text = reason;
+          health = op.running ? "degraded" : "down";
+        } else if (op.running) {
+          const tun = op.tun_up === true && op.mode === "transparent";
+          text = t(tun ? "operaStarted" : "operaLocalStarted", region);
+          health = "ok";
+        } else if (operaTask && operaTask.action === "opera_install" && op.installed) {
+          text = t(operaVerified ? "operaVerified" : "operaInstalled");
+          health = operaVerified ? "ok" : "degraded";
+        } else if (Number(op.enabled)) {
+          text = t("operaStartFailed", op.region);
+          health = "down";
+        } else if (operaTask) {
+          text = t(Number(op.auto_fallback) ? "operaStandby" : "operaOff");
+        }
+        progress.hidden = !text;
+        progress.dataset.health = health;
+        progress.setAttribute("aria-busy", String(pending));
+        if ($("operaStep").textContent !== text) $("operaStep").textContent = text;
+        const tail = !pending && Array.isArray(op.log_tail) ? op.log_tail.slice(-8).join("\n") : "";
+        $("operaLog").hidden = !tail;
+        if ($("operaLogTail").textContent !== tail) $("operaLogTail").textContent = tail;
+      }
+
+      function needsTunnelHelp(report) {
+        return !!report && Array.isArray(report.checks) && report.checks.some(c => {
+          if (["warp", "warp_trace", "youtube"].includes(c.id)) return c.status === "fail";
+          if (c.id !== "routes" || c.status !== "warn") return false;
+          // Older cached reports only contain the original, untranslated detail.
+          return c.rules_count == null ? /^\s*0\s+(?:правил|rules)(?=[,\s]|$)/i.test(c.detail || "") : c.rules_count === 0;
+        });
+      }
+
+      function recoveryActions() {
+        if (!lastStatus || !needsTunnelHelp(lastSelfcheck)) return {};
+        const op = lastStatus.opera;
+        const actions = {};
+        if (op && op.installed === false) actions.sc_opera_install = "opera_install";
+        if (op && op.installed === true && Number(op.enabled) === 0 && !op.running && !op.fallback_active) {
+          actions.sc_opera_enable = "opera_toggle";
+        }
+        if (lastStatus.usque && lastStatus.usque.managed === true) actions.sc_warp_probe = "warp_probe";
+        return actions;
+      }
+
+      function renderRecommendation() {
+        const actions = recoveryActions();
+        $("scRecommendation").hidden = !Object.keys(actions).length;
+        for (const id of ["scOperaInstall", "scOperaEnable", "scWarpProbe"]) {
+          const btn = $(id);
+          btn.hidden = !actions[btn.dataset.act];
+          btn.disabled = btn.hidden || !!transportBusy || !!lastStatus.rollback_armed;
+        }
+      }
+
+      function runRecommendation(act) {
+        // Recheck the current state before a stale enable button can become a disable.
+        const action = recoveryActions()[act];
+        if (!action || transportBusy || lastStatus.rollback_armed || !$("scModal").classList.contains("open")) return;
+        window.closeSelfcheck();
+        lastExpertTab = "expert";
+        window.setMode("expert");
+        const card = $(action === "warp_probe" ? "warpProbeCard" : "operaCard");
+        card.focus({ preventScroll: true });
+        card.scrollIntoView({ block: "center" });
+        return transportAction(action);
+      }
+
       function renderOpera() {
         const op = lastStatus && lastStatus.opera;
         if (!op) return;
@@ -2700,6 +2856,7 @@
         fallback.classList.toggle("on", auto);
         fallback.classList.toggle("off", !auto);
         fallback.setAttribute("aria-checked", String(auto));
+        renderOperaProgress(op);
       }
 
       async function transportAction(action) {
@@ -2733,14 +2890,25 @@
             break;
           default: return;
         }
+        const isOpera = action.startsWith("opera_");
+        if (isOpera) {
+          operaTask = { action, region, step: operaPendingStep(action, op, body, u) };
+          $("operaLog").open = false;
+        }
         transportBusy = action;
+        renderRecommendation();
         renderWarpControls();
         renderOpera();
         try {
           const result = await apiPost(action, body);
           if (!result || !result.ok) {
             if (action === "warp_apply") nodeTest = null;
-            toast(requestError(result));
+            if (isOpera) {
+              if (result && result.opera) lastStatus.opera = result.opera;
+              const why = result && result.opera && ["start_failed", "port_busy"].includes(result.code)
+                ? operaReason(result.opera) : "";
+              if (!why) operaTask.error = result || {};
+            } else toast(requestError(result));
             return;
           }
           if (result.armed) lastStatus.rollback_armed = true;
@@ -2754,19 +2922,18 @@
           } else {
             operaChoice = "";
             lastStatus.opera = result.opera;
-            if (action === "opera_install") {
-              operaVerified = result.verified;
-              toast(t(operaVerified ? "operaVerified" : "operaNoHash"));
-            } else {
-              toast(t(result.opera.running ? "operaReady" : Number(result.opera.auto_fallback) ? "operaStandby" : "operaOff"));
-            }
+            if (action === "opera_install") operaVerified = result.verified;
           }
         } catch (_) {
-          toast(t("connectionError"));
+          if (isOpera) { operaTask.network = true; operaTask.error = {}; }
+          else toast(t("connectionError"));
         } finally {
           transportBusy = "";
+          renderRecommendation();
           renderWarpControls();
           renderOpera();
+          // Avoid covering the card with a duplicate toast on narrow screens.
+          if (isOpera && activeTab !== "expert") toast($("operaStep").textContent);
           poll();
         }
       }
@@ -2787,6 +2954,7 @@
         $("warpReconnect").title = u.managed === false ? t("apiFsrManaged") : "";
         renderWarpControls();
         renderOpera();
+        if (lastSelfcheck) renderRecommendation();
         const d2k = data.d2k || {};
         const modeName = d2k.mode === "apply" ? t("applying")
           : (d2k.mode === "monitor" ? t("monitoring") : (!d2k.mode || d2k.mode === "off" ? t("off") : d2k.mode));
@@ -3331,6 +3499,7 @@
           </div>`).join("");
         $("scCopy").disabled = false;
         $("scRetry").disabled = false;
+        renderRecommendation();
       }
 
       window.openHealthReport = function () {
@@ -3820,7 +3989,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.4.1");
+        $("fsrVersion").textContent = "v" + (data.version || "0.4.2");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -4130,7 +4299,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.4.1") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.4.2") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -4302,6 +4471,8 @@
         const modal = $("scModal");
         const list = $("scList");
         const badge = $("scBadge");
+        lastSelfcheck = null;
+        renderRecommendation();
         modal.classList.add("open");
         $("scSummary").textContent = t("readOnly");
         badge.textContent = t("checking");
@@ -4479,7 +4650,9 @@
         const v2 = btn.getAttribute("data-v2") || "";
         const v3 = btn.getAttribute("data-v3") || "";
         const v4 = btn.getAttribute("data-v4") || "";
-        if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_migrate_test"].includes(act)) {
+        if (["sc_opera_install", "sc_opera_enable", "sc_warp_probe"].includes(act)) {
+          if (!btn.disabled) runRecommendation(act);
+        } else if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_migrate_test"].includes(act)) {
           if (!btn.disabled) transportAction(act);
         }
         else if (act === "restart_svc") window.restartService(v1);

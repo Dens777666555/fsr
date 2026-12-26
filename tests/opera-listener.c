@@ -14,6 +14,7 @@ int main(int argc, char **argv) {
     /* The isolated shell harness supplies the dummy kernel interface. */
     if (argc == 2 && strstr(argv[0], "/hev-socks5-tunnel") &&
         (strstr(argv[1], "/opera-tun.yml") || !strcmp(argv[1], "peer.yml"))) {
+        fprintf(stderr, "socks5 tunnel offload: private-fixture\n");
         for (;;) pause();
     }
     if (argc == 6 && !strcmp(argv[1], "-socks-mode")) {
@@ -26,6 +27,26 @@ int main(int argc, char **argv) {
         (strcmp(argv[4], "EU") && strcmp(argv[4], "AM") && strcmp(argv[4], "AS")))
         return 2;
 
+    /* Only the manager runs us in its private working directory. */
+    puts("opera-proxy client version 1 is starting...");
+    fflush(stdout);
+    if (!strcmp(argv[4], "AM") && !access("reject-region", F_OK)) {
+        fprintf(stderr, "Discover API returned 801 for country AM, token=private-fixture\n");
+        for (int i = 0; i < 35; ++i)
+            fprintf(stderr, "Discover for country AM returned 0 endpoints on pass #%d: private-fixture\n", i);
+        return 1;
+    }
+    if (!access("slow-selection", F_OK)) {
+        fprintf(stderr, "Discovered endpoints: private-fixture. Starting server selection routine\n");
+        for (;;) pause();
+    }
+    if (!access("fail-early", F_OK)) {
+        fprintf(stderr, "Failed to start: request token=private-fixture\n");
+        return 1;
+    }
+
+    puts("Selected endpoint address: private-fixture");
+    fflush(stdout);
     struct sockaddr_in addr = {
         .sin_family = AF_INET, .sin_port = htons(18080),
         .sin_addr.s_addr = htonl(INADDR_LOOPBACK)
@@ -33,5 +54,6 @@ int main(int argc, char **argv) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0 || bind(fd, (struct sockaddr *)&addr, sizeof(addr)) || listen(fd, 1))
         return 1;
+    fprintf(stderr, "Init complete. password=private-fixture\n");
     for (;;) pause();
 }

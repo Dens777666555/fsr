@@ -405,10 +405,13 @@ test("1200 + 800 ms confirmation uses new CSRF, respects port and version handof
 });
 
 const transportCode = html.slice(html.indexOf("      function setModCard"), html.indexOf("      function render(data"));
+const reportCode = html.slice(html.indexOf("      function renderSelfcheckResult"), html.indexOf("      window.openHealthReport"));
 function controls(lang) {
   const fields = {};
   const $ = id => fields[id] ||= {
-    dataset: {}, classList: { toggle() {} }, addEventListener() {},
+    style: {}, dataset: { act: (html.match(new RegExp('id="' + id + '"[^>]*data-act="([^"]+)"')) || [])[1] },
+    classList: { toggle() {}, contains: name => name === "open" && env.open }, addEventListener() {},
+    focus() {}, scrollIntoView() { env.scrolled = id; },
     setAttribute(key, value) { this[key] = value; }, value: ""
   };
   const actions = [], api = load(lang);
@@ -416,14 +419,16 @@ function controls(lang) {
   const op = { installed: false, enabled: 0, auto_fallback: 0, region: "EU", running: false };
   const env = { $, t: api.t, isOpenWrt: false, operaVerified: null, operaChoice: "", transportBusy: "",
     nodeTest: null, exitTest: null, lastStatus: { usque: u, opera: op, config: {} },
-    poll() {}, toast() {}, requestError() {}, apiPost: async (action, body) => {
+    lastSelfcheck: null, lastExpertTab: "d2k", activeTab: "expert", check: api.check, SC_ICONS: {}, esc: String,
+    window: { closeSelfcheck() { env.open = false; }, setMode(mode) { env.mode = mode; } },
+    poll() {}, toast() {}, requestError: r => api.t("error", api.message(r.error)), apiPost: async (action, body) => {
       actions.push([action, JSON.parse(JSON.stringify(body))]);
       return env.reply;
     }
   };
-  const panel = vm.runInNewContext(transportCode +
-    "\n({renderWarpHealth, renderWarpControls, renderOpera, transportAction})", env);
-  return { ...panel, $, u, op, env, actions, t: api.t };
+  const panel = vm.runInNewContext(transportCode + reportCode +
+    "\n({renderWarpHealth, renderWarpControls, renderOpera, transportAction, renderSelfcheckResult, renderRecommendation, runRecommendation})", env);
+  return { ...panel, $, u, op, env, actions, t: api.t, select: api.select };
 }
 
 test("WARP pills ignore stale up/colo and Opera distinguishes standby, fallback and manual in five languages", () => {
@@ -551,5 +556,147 @@ test("transport buttons are delegated, apply the measured result and clear the t
     env.reply = { ok: true, armed: true, opera: { ...p.op, installed: true, auto_fallback: 1, region: "AS" } };
     await transportAction("opera_auto_fallback");
     assert.deepEqual(actions[5], ["opera_auto_fallback", { enable: 1, region: "AS" }]);
+  }
+});
+
+test("Opera shows the current step, localized cause, bounded text and the actual result after retry", async () => {
+  assert.match(html, /id="operaCard"[\s\S]*id="operaToggle"[\s\S]*id="operaStep" role="status"[\s\S]*<details id="operaLog"/);
+  for (const lang of languages) {
+    const { $, t, env, actions, op, renderOpera, transportAction, select } = controls(lang);
+    renderOpera();
+    assert.equal($("operaProgress").hidden, true);
+    let finish;
+    env.reply = new Promise(resolve => { finish = resolve; });
+    const start = transportAction("opera_install");
+    assert.equal($("operaProgress").hidden, false);
+    assert.equal($("operaStep").textContent, t("operaDownloading"));
+    assert.equal($("operaInstallButton").disabled, true);
+    await transportAction("opera_install");
+    assert.equal(actions.length, 1);
+    const installed = { ...op, installed: true, tun_installed: true };
+    finish({ ok: true, opera: installed, verified: true });
+    await start;
+    assert.equal($("operaStep").textContent, t("operaVerified"));
+    assert.equal($("operaLog").hidden, true);
+    for (const [reason, key] of Object.entries({
+      endpoints_timeout: "operaEndpointsTimeout", region_unavailable: "operaRegionUnavailable",
+      port_busy: "operaPortBusy", tun_failed: "operaTunFailed", start_failed: "operaStartFailed"
+    })) {
+      $("operaRegion").value = "AM";
+      env.reply = new Promise(resolve => { finish = resolve; });
+      const launch = transportAction("opera_toggle");
+      assert.equal($("operaStep").textContent, t("operaStarting", "AM"));
+      assert.equal($("operaProgress")["aria-busy"], "true");
+      env.lastStatus.opera = { ...installed, log_tail: ["Starting server selection"] };
+      renderOpera();
+      assert.equal($("operaStep").textContent, t("operaSelecting", "AM"));
+      env.lastStatus.opera.log_tail.push("Starting hev-socks5-tunnel");
+      renderOpera();
+      assert.equal($("operaStep").textContent, t("operaOpeningTunnel", "AM"));
+      const log = Array.from({ length: 10 }, (_, i) => i + " <img onerror=alert(1)>");
+      const local = reason === "tun_failed";
+      finish({ ok: local, code: reason === "port_busy" ? reason : "start_failed",
+        opera: { ...installed, running: local, mode: "local_proxy", last_region: "AM", last_reason: reason, log_tail: log } });
+      await launch;
+      assert.equal($("operaStep").textContent, t(key, "AM", 12));
+      assert.equal($("operaProgress").dataset.health, local ? "degraded" : "down");
+      assert.equal($("operaLog").hidden, false);
+      assert.equal($("operaLogTail").textContent, log.slice(-8).join("\n"));
+      assert.equal($("operaLogTail").innerHTML, undefined);
+      $("operaLog").open = true;
+      renderOpera();
+      assert.equal($("operaLog").open, true);
+    }
+    // Failure in AM, previous working EU process restored. Translation must retain the target.
+    Object.assign(env.lastStatus.opera, { active_region: "EU", last_reason: "region_unavailable" });
+    select(lang === "ru" ? "ar" : "ru");
+    renderOpera();
+    assert.equal($("operaStep").textContent, t("operaRegionUnavailable", "AM"));
+    select(lang);
+    env.reply = { ok: true, opera: { ...installed, enabled: 1, running: true, active_region: "EU",
+      mode: "transparent", tun_up: true, last_reason: "", log_tail: [] } };
+    await transportAction("opera_toggle");
+    assert.equal($("operaStep").textContent, t("operaStarted", "EU"));
+    assert.equal($("operaProgress").dataset.health, "ok");
+    assert.equal($("operaLog").hidden, true);
+    env.reply = { ok: false, code: "busy", error: "Network change pending" };
+    await transportAction("opera_toggle");
+    assert.equal($("operaStep").textContent, env.requestError(env.reply));
+    env.reply = Promise.reject(new Error("offline"));
+    await transportAction("opera_toggle");
+    assert.equal($("operaStep").textContent, t("connectionError"));
+  }
+});
+
+test("selfcheck only recommends applicable actions for failed probes or a zero-rule warning", async () => {
+  const modal = html.slice(html.indexOf('id="scModal"'), html.indexOf('id="scCopy"'));
+  for (const act of ["sc_opera_install", "sc_opera_enable", "sc_warp_probe"]) {
+    const button = modal.match(new RegExp('<button [^>]*data-act="' + act + '"[^>]*>'));
+    assert.ok(button && !button[0].includes("onclick"), act);
+  }
+  for (const lang of languages) {
+    const { $, env, u, op, actions, renderSelfcheckResult, renderRecommendation, runRecommendation } = controls(lang);
+    const show = (id, status, detail = "", rules_count) => {
+      env.open = true;
+      renderSelfcheckResult({ ok: status !== "fail", checks: [{ id, status, detail, rules_count }] });
+      return !$("scRecommendation").hidden;
+    };
+    for (const id of ["warp", "warp_trace", "youtube"]) {
+      assert.equal(show(id, "fail"), true);
+      assert.equal(show(id, "warn"), false);
+      assert.equal(show(id, "ok"), false);
+    }
+    assert.equal(show("dns", "fail"), false);
+    assert.equal(show("routes", "warn", "10 правил, default=0"), false);
+    assert.equal(show("routes", "warn", "0 правил", 10), false);
+    assert.equal(show("routes", "fail", "0 правил"), false);
+    assert.equal(show("routes", "warn", "0 правил, default=0"), true);
+    assert.equal(show("routes", "warn", "", 0), true);
+    assert.equal($("scOperaInstall").hidden, false);
+    assert.equal($("scOperaEnable").hidden, true);
+    assert.equal($("scWarpProbe").hidden, false);
+    env.lastStatus.rollback_armed = true;
+    renderRecommendation();
+    assert.equal($("scOperaInstall").disabled, true);
+    await runRecommendation("sc_opera_install");
+    assert.equal(actions.length, 0);
+    env.lastStatus.rollback_armed = false;
+    u.managed = 1;
+    renderRecommendation();
+    assert.equal($("scWarpProbe").hidden, true);
+    await runRecommendation("sc_warp_probe");
+    assert.equal(actions.length, 0);
+    const ready = { ...op, installed: true, tun_installed: false };
+    env.reply = { ok: true, verified: true, opera: ready };
+    await runRecommendation("sc_opera_install");
+    assert.equal(env.open, false);
+    assert.equal(env.mode, "expert");
+    assert.equal(env.lastExpertTab, "expert");
+    assert.equal(env.scrolled, "operaCard");
+    assert.deepEqual(actions, [["opera_install", {}]]);
+    show("youtube", "fail");
+    assert.equal($("scOperaEnable").hidden, false);
+    assert.equal($("scOperaInstall").hidden, true);
+    ready.enabled = 1;
+    await runRecommendation("sc_opera_enable");
+    assert.equal(actions.length, 1);
+    Object.assign(ready, { enabled: 0, running: true, fallback_active: true });
+    renderRecommendation();
+    assert.equal($("scOperaEnable").hidden, true);
+    Object.assign(ready, { running: false, fallback_active: false });
+    show("warp_trace", "fail");
+    env.reply = { ok: true, opera: { ...ready, enabled: 1, running: true, mode: "local_proxy" } };
+    await runRecommendation("sc_opera_enable");
+    assert.deepEqual(actions[1], ["opera_toggle", { enable: 1, region: "EU" }]);
+    assert.equal($("operaStep").textContent, env.t("operaLocalStarted", "EU"));
+    u.managed = true;
+    show("warp", "fail");
+    env.reply = { ok: true, best: null };
+    await runRecommendation("sc_warp_probe");
+    assert.equal(env.scrolled, "warpProbeCard");
+    assert.deepEqual(actions[2], ["warp_probe", {}]);
+    env.lastSelfcheck = null;
+    renderRecommendation();
+    assert.equal($("scRecommendation").hidden, true);
   }
 });

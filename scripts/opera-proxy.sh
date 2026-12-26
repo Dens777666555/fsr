@@ -116,7 +116,7 @@ YAML
   (
     trap '' HUP
     exec env -i PATH="$PATH" "$_hev_bin" "$_hev_cfg"
-  ) </dev/null >/dev/null 2>&1 &
+  ) </dev/null >&9 2>&1 9>&- &
   _hev_child=$!
   _hev_ticks="$(fsr_opera_stamp "$_hev_child")" || _hev_ticks=""
   if [ -z "$_hev_ticks" ] ||
@@ -150,6 +150,98 @@ fsr_opera_supports_socks() (
     awk '$1=="-socks-mode" {ok=1} END{exit !ok}'
 )
 
+# Only fixed diagnostics cross the pipe. A single upstream line may contain
+# both a useful event and credentials, addresses or an entire API response.
+# Reuse the same allowlist when reading the file back for the panel.
+fsr_opera_event() {
+  case "$1 " in
+    *[Cc]ode[=:]'801'[!0-9]*|*'code":801'[!0-9]*|*'code: 801'[!0-9]*|*'API'*[!0-9.]801[!0-9]*)
+      _event='Opera API 801' ;;
+    *'address already in use'*) _event='18080: address already in use' ;;
+    *'Starting server selection'*) _event='Starting server selection' ;;
+    *'Selected endpoint'*) _event='Selected endpoint' ;;
+    *'Discover for country'*|*'Discover endpoints'*) _event='Discover endpoints' ;;
+    *'opera-proxy client version'*|*'Starting opera-proxy'*) _event='Starting opera-proxy' ;;
+    *'Starting proxy server'*) _event='Starting proxy server' ;;
+    *'Init complete'*) _event='Init complete' ;;
+    *'Failed to start'*) _event='Failed to start' ;;
+    *'Login refresh failed'*) _event='Login refresh failed' ;;
+    *'i/o timeout'*|*'context deadline exceeded'*) _event='i/o timeout' ;;
+    *'connection refused'*) _event='connection refused' ;;
+    *'no such host'*) _event='no such host' ;;
+    *'socks5 tunnel open'*) _event='hev-socks5-tunnel: socks5 tunnel open failed' ;;
+    *'socks5 tunnel mtu'*|*'socks5 tunnel ipv4'*|*'socks5 tunnel state'*|*'socks5 tunnel netif'*)
+      _event='hev-socks5-tunnel: tun failed' ;;
+    *'socks5 tunnel offload'*) _event='hev-socks5-tunnel: socks5 tunnel offload' ;;
+    *'Starting hev-socks5-tunnel'*) _event='Starting hev-socks5-tunnel' ;;
+    *'tun'*'failed'*|*'Failed to open tun'*|*'Failed to create tun'*) _event='hev-socks5-tunnel: tun failed' ;;
+    *'Trying local HTTP'*) _event='Trying local HTTP' ;;
+    *) return 1 ;;
+  esac
+}
+
+fsr_opera_log_tail() (
+  _file="$FSR_RUN/opera-last.log"
+  [ -f "$_file" ] && [ ! -L "$_file" ] || exit 0
+  tail -n 8 "$_file" 2>/dev/null | while IFS= read -r _line; do
+    fsr_opera_event "$_line" && [ "$_event" = "$_line" ] || continue
+    printf '%s\n' "$_event"
+  done
+)
+
+fsr_opera_capture() (
+  umask 077
+  _hint=start_failed
+  # Preserve the failed attempt when the manager relaunches the old region.
+  if [ "${1:-}" = restore ]; then
+    set --
+    while IFS= read -r _previous; do
+      [ -z "$_previous" ] || set -- "$@" "$_previous"
+    done <<EOF
+$(fsr_opera_log_tail)
+EOF
+  else
+    set --
+  fi
+  while IFS= read -r _line || [ -n "$_line" ]; do
+    fsr_opera_event "$_line" || continue
+    case "$_event" in
+      'Opera API 801') _hint=region_unavailable ;;
+      '18080: address already in use') _hint=port_busy ;;
+      'Starting server selection') [ "$_hint" != start_failed ] || _hint=selection ;;
+    esac
+    # Keep the cause even when it scrolls out of the 30-line window.
+    set -- "$@" "$_event"
+    if [ "$#" -gt 30 ]; then shift; fi
+    fsr_warp_state opera-last.log "$(printf '%s\n' "$@")" || continue
+  done
+  printf '%s\n' "$_hint"
+)
+
+fsr_opera_failure() {
+  case "$1:$2" in
+    port_busy:*|region_unavailable:*) printf '%s\n' "$1" ;;
+    selection:1) echo endpoints_timeout ;;
+    *) echo start_failed ;;
+  esac
+}
+
+fsr_opera_diagnostics() (
+  _reason="" _region=""
+  _file="$FSR_RUN/opera-last-reason"
+  if [ -f "$_file" ] && [ ! -L "$_file" ] && read -r _why _where < "$_file"; then
+    case "$_why" in
+      endpoints_timeout|region_unavailable|port_busy|tun_failed|start_failed)
+        case "$_where" in EU|AM|AS) _reason="$_why"; _region="$_where" ;; esac ;;
+    esac
+  fi
+  printf '"last_reason":"%s","last_region":"%s","log_tail":[' "$_reason" "$_region"
+  if [ -f "$FSR_RUN/opera-last.log" ]; then
+    fsr_opera_log_tail | awk '{ printf "%s\"%s\"", (NR>1?",":""), $0 }'
+  fi
+  printf ']'
+)
+
 fsr_opera_status() {
   _op_installed=false
   _op_running=false
@@ -173,8 +265,10 @@ fsr_opera_status() {
   fi
   printf '{"installed":%s,"enabled":%s,"running":%s,"region":"%s","active_region":"%s","listen":"127.0.0.1:18080","auto_fallback":%s,"fallback_active":%s,' \
     "$_op_installed" "$OPERA_ENABLED" "$_op_running" "$OPERA_REGION" "$_op_active" "$OPERA_AUTO_FALLBACK" "$_op_auto"
-  printf '"tun_installed":%s,"tun_up":%s,"tun_iface":"opera0","mode":"%s"}' \
+  printf '"tun_installed":%s,"tun_up":%s,"tun_iface":"opera0","mode":"%s",' \
     "$_op_tun_installed" "$_op_tun_up" "$_op_mode"
+  fsr_opera_diagnostics
+  printf '}'
 }
 
 fsr_opera_stop() {
@@ -220,26 +314,82 @@ fsr_opera_start() {
     if [ "$_op_socks" = 0 ] || fsr_hev_ready; then return 0; fi
   fi
   fsr_opera_stop || return 6
-  if awk '$2 ~ /^(00000000|0100007F|7F000001):46A0$/ && $4=="0A" {found=1} END{exit !found}' /proc/net/tcp 2>/dev/null; then
-    return 4
+  _start_rc=0
+  _start_reason=""
+  if [ "${2:-}" != restore ]; then
+    rm -f "$FSR_RUN/opera-last.log" "$FSR_RUN/opera-last-reason" || return 5
   fi
+  if awk '$2 ~ /^(00000000|0100007F|7F000001):46A0$/ && $4=="0A" {found=1} END{exit !found}' /proc/net/tcp 2>/dev/null; then
+    _start_rc=4
+    _start_reason=port_busy
+    fsr_warp_state opera-last.log '18080: address already in use' || true
+  else
+    fsr_opera_session "$@" || _start_rc=$?
+  fi
+  if [ "$_start_rc" = 5 ] && [ -z "$_start_reason" ]; then _start_reason=start_failed; fi
+  if [ -n "$_start_reason" ] && [ "${2:-}" != restore ]; then
+    fsr_warp_state opera-last-reason "$_start_reason $1" || fsr_log "Opera: cannot save startup diagnostics"
+  fi
+  return "$_start_rc"
+}
+
+fsr_opera_session() {
   [ ! -L "$FSR_RUN/opera" ] && mkdir -p "$FSR_RUN/opera" || return 5
-  if fsr_hev_binary && fsr_opera_tun_free && fsr_opera_supports_socks; then
-    if fsr_opera_launch "$1" -socks-mode && fsr_opera_tun_free && fsr_hev_start; then return 0; fi
+  _pipe_dir="$(mktemp -d "$FSR_RUN/opera-log.XXXXXX")" || return 5
+  _pipe="$_pipe_dir/events"
+  if ! mkfifo "$_pipe" 2>/dev/null && ! busybox mkfifo "$_pipe" 2>/dev/null; then
+    rmdir "$_pipe_dir"
+    return 5
+  fi
+  # One reader for both streams. Keep the pipe off CGI descriptors and the
+  # real children behind exec, so $! still identifies each owned executable.
+  (
+    trap '' HUP
+    unset FSR_LOCK_RECEIPT
+    fsr_opera_capture "${2:-}" < "$_pipe" > "$_pipe_dir/hint"
+  ) </dev/null >/dev/null 2>&1 &
+  _session_rc=0
+  _timed_out=0
+  fsr_opera_try "$1" 9>"$_pipe" || _session_rc=$?
+  if [ "$_session_rc" = 5 ]; then
+    # A stopped child closes the last writer. Bound the drain even if a
+    # broken executable leaked a descriptor to another process.
+    [ -s "$_pipe_dir/hint" ] || sleep 1
+    _hint=""
+    IFS= read -r _hint < "$_pipe_dir/hint" || true
+    _start_reason="$(fsr_opera_failure "$_hint" "$_timed_out")"
+  fi
+  rm -f "$_pipe" "$_pipe_dir/hint"
+  rmdir "$_pipe_dir"
+  return "$_session_rc"
+}
+
+fsr_opera_try() {
+  if fsr_hev_binary && fsr_opera_supports_socks; then
+    if ! fsr_opera_tun_free; then
+      _start_reason=tun_failed
+    elif fsr_opera_launch "$1" -socks-mode; then
+      printf '%s\n' 'Starting hev-socks5-tunnel' >&9
+      if fsr_opera_tun_free && fsr_hev_start; then return 0; fi
+      _start_reason=tun_failed
+    fi
+    if [ "$_start_reason" = tun_failed ]; then printf '%s\n' 'hev-socks5-tunnel: tun failed' >&9; fi
     fsr_opera_stop || return 6
+    printf '%s\n' 'Trying local HTTP' >&9
     fsr_log "Opera: tunnel startup failed, falling back to local HTTP"
   fi
   fsr_opera_launch "$1"
 }
 
 fsr_opera_launch() {
+  printf '%s\n' 'Starting opera-proxy' >&9
   # Keep any proxy working files private and outside the web root.
   (
     trap '' HUP
     cd "$FSR_RUN/opera" || exit 1
     _country="$1"; shift
     exec env -i PATH="$PATH" HOME="$FSR_RUN/opera" "$_op_bin" "$@" -bind-address 127.0.0.1:18080 -country "$_country"
-  ) </dev/null >/dev/null 2>&1 &
+  ) </dev/null >&9 2>&1 9>&- &
   _op_child=$!
   _op_ticks="$(fsr_opera_stamp "$_op_child")" || _op_ticks=""
   if [ -z "$_op_ticks" ] ||
@@ -257,6 +407,7 @@ fsr_opera_launch() {
     if fsr_opera_listening "$_op_pid"; then return 0; fi
     _op_try=$((_op_try + 1))
   done
+  if [ "$_op_try" -eq 12 ]; then _timed_out=1; fi
   fsr_opera_stop || return 6
   return 5
 }
@@ -336,10 +487,13 @@ fsr_opera_main() {
   if [ "$_rc" = 0 ] && [ "$1" != fallback ]; then fsr_opera_select || _rc=$?; fi
   if [ "$_rc" = 0 ] && [ "$1" = configure ]; then
     fsr_opera_save "$_want" "$_region" "$_auto" || _rc=$?
+    if [ "$_rc" = 0 ] && [ "$_want" = 0 ] && { [ "$_auto" = 0 ] || [ ! -f "$FSR_RUN/usque-failopen" ]; }; then
+      rm -f "$FSR_RUN/opera-last-reason" "$FSR_RUN/opera-last.log" || true
+    fi
   fi
   if [ "$_rc" != 0 ]; then
     if [ -n "$_was" ] && { ! fsr_opera_owned || [ "$_op_region" != "$_was" ]; }; then
-      fsr_opera_start "$_was" || return 6
+      fsr_opera_start "$_was" restore || return 6
     elif [ -z "$_was" ]; then
       fsr_opera_stop || return 6
     fi
