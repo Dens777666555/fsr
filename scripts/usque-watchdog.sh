@@ -34,10 +34,12 @@ opera_ready() {
 # Preserve a manually selected tunnel across WARP restarts and recovery.
 MANUAL=0
 if [ "$CHANNEL" = opera0 ] && [ ! -f "$FSR_RUN/opera-auto" ]; then
-  if ! opera_ready && [ "$OPERA_ENABLED" = 1 ]; then
-    "$SCRIPT_DIR/opera-proxy.sh" apply || fsr_log "watchdog: manual Opera unavailable"
+  if opera_ready; then
+    MANUAL=1
+  elif [ "$OPERA_ENABLED" = 1 ]; then
+    if "$SCRIPT_DIR/opera-proxy.sh" apply && opera_ready; then MANUAL=1
+    else fsr_log "watchdog: manual Opera tunnel unavailable"; fi
   fi
-  if opera_ready; then MANUAL=1; fi
   if [ "$MANAGED" = false ] && [ "$OPERA_AUTO_FALLBACK" != 1 ] && [ ! -f "$OPEN" ]; then exit 0; fi
 fi
 

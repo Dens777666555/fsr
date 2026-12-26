@@ -15,13 +15,35 @@ fsr_ensure_run_dir() {
 
 # Serialize CGI writes, network rollback and component installation.
 # A running 0.3.1 updater may still hold its old lock during handover.
+# Pass a per-operation receipt to synchronous route helpers. An old
+# environment inherited by a daemon cannot bypass the next reservation.
+fsr_lock_receipt() {
+  FSR_LOCK_RECEIPT="$(mktemp "$1/owner.XXXXXX")" || return 1
+  export FSR_LOCK_RECEIPT
+}
+
 fsr_update_lock() {
   [ ! -d "$FSR_RUN/updater.lock" ] &&
-    (umask 077; mkdir "$FSR_RUN/update.lock" 2>/dev/null)
+    (umask 077; mkdir "$FSR_RUN/update.lock" 2>/dev/null) || return 1
+  fsr_lock_receipt "$FSR_RUN/update.lock" || {
+    rmdir "$FSR_RUN/update.lock" 2>/dev/null || true
+    return 1
+  }
+}
+
+fsr_in_operation() {
+  case "${FSR_LOCK_RECEIPT:-}" in
+    "$FSR_RUN/update.lock"/owner.??????|"$FSR_RUN/updater.lock"/owner.??????)
+      [ -f "$FSR_LOCK_RECEIPT" ] && [ ! -L "$FSR_LOCK_RECEIPT" ] ;;
+    *) return 1 ;;
+  esac
 }
 
 fsr_update_unlock() {
-  rmdir "$FSR_RUN/update.lock" 2>/dev/null || true
+  if fsr_in_operation; then
+    rm -f "$FSR_LOCK_RECEIPT" && rmdir "$FSR_RUN/update.lock" 2>/dev/null || true
+  fi
+  unset FSR_LOCK_RECEIPT
 }
 
 # An external D2K update can outlive the process that requested it.
@@ -29,8 +51,8 @@ fsr_d2k_busy() {
   [ "$FSR_PLATFORM" = keenetic_entware ] && [ -r /opt/d2k/state/update.json ] &&
     jq -e '.busy=="installing"' /opt/d2k/state/update.json >/dev/null 2>&1
 }
-# Call once at an entry point, before any side effect. Internal service and
-# route helpers run under this same reservation without acquiring it again.
+# Always acquire a fresh reservation at an entry point. Only synchronous
+# helpers may join the caller's already active reservation.
 fsr_begin_operation() {
   fsr_ensure_run_dir && fsr_update_lock || return 1
   trap 'fsr_update_unlock' 0

@@ -162,6 +162,13 @@ fsr_warp_trace() {
 }
 curl() { return 1; }
 fsr_restart_usque() { touch "$FSR_RUN/foreign-restart"; return 1; }
+nft() {
+  if [ "$1" = -f ] && [ -e "$FSR_RUN/reject-once" ]; then
+    rm "$FSR_RUN/reject-once"
+    return 1
+  fi
+  command nft "$@"
+}
 OBSERVE
   hev="$FSR_BIN/hev-socks5-tunnel"
   proxy="$FSR_BIN/opera-proxy"
@@ -169,6 +176,12 @@ OBSERVE
   cc -Wall -Wextra -Werror "$ROOT/tests/opera-listener.c" -o "$proxy"
   "$routes" up usque0
   if "$routes" up eth0; then exit 1; fi
+  mkdir "$FSR_RUN/update.lock"
+  if "$manager" start EU || "$routes" down || "$routes" up opera0; then exit 1; fi
+  "$manager" status | jq -e '.running==false' >/dev/null
+  grep -qx usque0 "$FSR_RUN/active-tunnel"
+  rmdir "$FSR_RUN/update.lock"
+  echo 'PASS: shared lock excludes direct Opera and route mutations'
   "$manager" start AM
   "$manager" status | jq -e '.tun_installed and .running and (.tun_up|not) and .mode=="local_proxy"' >/dev/null
   "$manager" stop
@@ -181,6 +194,12 @@ OBSERVE
   "$manager" stop
   ip link show opera0 >/dev/null
   ip link del opera0
+  ip addr add 172.16.0.3/32 dev br-lan
+  "$manager" start EU
+  "$manager" status | jq -e '.running and .mode=="local_proxy"' >/dev/null
+  ip addr show dev br-lan | grep -Fq 'inet 172.16.0.3/32'
+  "$manager" stop
+  ip addr del 172.16.0.3/32 dev br-lan
   # No link from HEV. Its SOCKS listener must be replaced with real HTTP.
   "$manager" start EU
   "$manager" status | jq -e '.running and .mode=="local_proxy" and (.tun_up|not)' >/dev/null
@@ -242,6 +261,19 @@ OBSERVE
     check_route usque0
   }
 
+  # A failed firewall transaction must leave a previously working WARP
+  # path selected and both newly started proxy children stopped.
+  mock_tun
+  touch "$FSR_RUN/reject-once"
+  if "$manager" start EU; then exit 1; fi
+  wait "$mock_id"
+  [ ! -e "$FSR_RUN/reject-once" ] && [ ! -e "$FSR_RUN/opera-tun.pid" ] &&
+    [ ! -e "$FSR_RUN/opera-proxy.pid" ] || exit 1
+  ip link del opera0
+  check_route usque0
+  nft list table inet fsr_masque | grep -q 'oifname "usque0".*masquerade'
+  echo 'PASS: conflicting HEV address and manual switch failure preserve WARP'
+
   # Manual mode must win over a recovered WARP and its delayed callbacks.
   mock_tun
   cgi POST opera_enable '{"enable":1,"region":"EU"}'
@@ -250,6 +282,9 @@ OBSERVE
   check_tun
   cgi GET status
   jq -e '.active_tunnel=="opera0" and .opera.rules_count==4 and .usque.rules_count==0 and .usque.health!="ok"' "$box/json" >/dev/null
+  ip route del default dev opera0 metric 19900 table 199
+  cgi GET status
+  jq -e '.active_tunnel=="none" and .opera.tun_up and .usque.rules_count==0' "$box/json" >/dev/null
   for action in up fw connect disconnect reconcile; do "$routes" "$action"; done
   "$routes" down usque0
   touch "$FSR_RUN/usque-failopen" "$FSR_RUN/working"

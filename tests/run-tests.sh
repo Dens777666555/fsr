@@ -477,11 +477,18 @@ if (
 if (
   FSR_RUN="$TMP_TEST/shared-lock"
   mkdir "$FSR_RUN" && fsr_update_lock || exit 1
-  for component in fsr usque smartdns; do
+  fsr_in_operation || exit 1
+  previous_receipt="$FSR_LOCK_RECEIPT"
+  for component in fsr usque smartdns opera; do
     rc=0; (fsr_update_run "$component") || rc=$?
     [ "$rc" = 3 ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
   done
   fsr_update_unlock
+  mkdir "$FSR_RUN/update.lock" || exit 1
+  FSR_LOCK_RECEIPT="$previous_receipt"
+  if fsr_in_operation; then exit 1; fi
+  fsr_update_unlock
+  rmdir "$FSR_RUN/update.lock" || exit 1
   : > "$FSR_RUN/arm.state"
   rc=0; (fsr_update_run fsr) || rc=$?
   [ "$rc" = 3 ] && [ ! -e "$FSR_RUN/update.lock" ]

@@ -27,6 +27,7 @@ case "$EVENT" in
       exit 0
     fi ;;
   reconcile) fsr_begin_operation || exit 1 ;;
+  up|sync|down|fw) fsr_in_operation || fsr_begin_operation || exit 1 ;;
 esac
 fsr_load_conf
 

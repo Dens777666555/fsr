@@ -2668,17 +2668,20 @@
         const missing = !op.installed;
         const pending = !!transportBusy || !!lastStatus.rollback_armed;
         const transparent = op.tun_up === true && op.mode === "transparent";
+        const routed = transparent && lastStatus.active_tunnel === "opera0";
         const local = !missing && !transparent && (op.running || op.tun_installed === false);
         $("operaMode").hidden = !transparent && !local;
-        $("operaMode").textContent = transparent ? t("operaTransparent") : local ? t("operaLocal") : "";
+        $("operaMode").textContent = transparent ? t(routed ? "operaTransparent" : "operaUnrouted") :
+          local ? t("operaLocal") : "";
         $("operaHint").textContent = t(transparent ? "operaTcpOnly" : local ? "operaLocalHint" : "operaHint");
         const state = transportBusy === "opera_install" ? "d2kInstalling" :
-          op.running ? (op.fallback_active ? "operaReserveLive" : "running") :
+          op.running ? (op.fallback_active && (!op.mode || routed) ? "operaReserveLive" : "running") :
           missing ? "operaMissing" : enabled || (auto && lastStatus.usque && lastStatus.usque.fail_open) ? "operaFailed" :
           auto ? "operaStandby" : "off";
         const badge = $("operaStatus");
         badge.textContent = t(state) + (op.running && op.active_region ? " · " + op.active_region : "");
-        badge.className = "pill-mini " + (op.running ? "ok-txt" : missing || state === "operaFailed" ? "warn-txt" : "muted");
+        badge.className = "pill-mini " + (transparent && !routed ? "warn-txt" : op.running ? "ok-txt" :
+          missing || state === "operaFailed" ? "warn-txt" : "muted");
         $("operaInstall").hidden = !missing && operaVerified !== false;
         $("operaInstall").textContent = missing ? t("operaInstall", isOpenWrt ? "/usr/bin/opera-proxy" : "/opt/sbin/opera-proxy") : t("operaNoHash");
         $("operaInstallButton").hidden = !missing;

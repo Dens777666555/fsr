@@ -333,6 +333,16 @@ external_pid="$(cat "$usqpid")"
 rm "$usqpid"
 reject_takeover /src/install.sh --takeover-usque
 echo "$external_pid" > "$usqpid"
+run_image /bin/sh /src/install.sh --takeover-usque --dry-run >/dev/null
+printf '%s\0' /opt/sbin/usque -c /opt/etc/usque/peer.json nativetun -n usque0 > "$root/proc/$external_pid/cmdline"
+reject_takeover /src/install.sh --takeover-usque
+kill -0 "$external_pid"
+printf '%s\0' /opt/sbin/usque --config=/opt/etc/usque/config.json nativetun --interface-name=usque0 \
+  --interface-name=another > "$root/proc/$external_pid/cmdline"
+reject_takeover /src/install.sh --takeover-usque
+kill -0 "$external_pid"
+printf '%s\0' /opt/sbin/usque --config=/opt/etc/usque/config.json nativetun --interface-name=usque0 \
+  > "$root/proc/$external_pid/cmdline"
 run_image /bin/sh /src/install.sh --takeover-usque
 wait "$external_child" || exit 1
 saved="$root$(cat "$root/opt/etc/fsr/backup/latest.path")"

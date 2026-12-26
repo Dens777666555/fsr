@@ -158,6 +158,7 @@
     operaChannel: ["Opera · {0} (opera0)", "Opera · {0} (opera0)", "Opera · {0} (opera0)", "Opera · {0} (نفق opera0)", "Opera · {0} (تونل opera0)"],
     operaTransparent: ["Прозрачный туннель (opera0) — для всей сети", "Transparent tunnel (opera0) for the whole network", "透明隧道 (opera0)，适用于整个网络", "نفق شفاف (opera0) للشبكة بأكملها", "تونل شفاف (opera0) برای کل شبکه"],
     operaLocal: ["Локальный прокси (127.0.0.1:18080)", "Local proxy (127.0.0.1:18080)", "本地代理 (127.0.0.1:18080)", "وكيل محلي (127.0.0.1:18080)", "پراکسی محلی (127.0.0.1:18080)"],
+    operaUnrouted: ["Туннель opera0 поднят, но активных маршрутов FSR через него нет.", "The opera0 tunnel is up, but no active FSR routes use it.", "opera0 隧道已启动，当前没有 FSR 路由使用它。", "نفق opera0 يعمل، لكن لا توجد مسارات FSR نشطة عبره.", "تونل opera0 برقرار است، اما هیچ مسیر فعال FSR از آن عبور نمی‌کند."],
     operaTcpOnly: ["Только TCP для выбранных сайтов. UDP и QUIC не поддерживаются.", "TCP only for selected sites. UDP and QUIC are unsupported.", "选定的网站仅支持 TCP，不支持 UDP 和 QUIC。", "للمواقع المحددة عبر TCP فقط. لا يتوفر دعم UDP أو QUIC.", "برای سایت‌های انتخابی فقط TCP فعال است. UDP و QUIC پشتیبانی نمی‌شوند."],
     operaLocalHint: ["HTTP-прокси для приложений на роутере. Маршруты устройств не меняются.", "HTTP proxy for apps on the router. Device routes stay unchanged.", "供路由器上的应用使用的 HTTP 代理。设备路由保持不变。", "وكيل HTTP لتطبيقات الموجّه. تبقى مسارات الأجهزة كما هي.", "پراکسی HTTP برای برنامه‌های روتر. مسیرهای دستگاه‌ها تغییر نمی‌کنند."],
     operaRegion: ["Регион", "Region", "地区", "المنطقة", "منطقه"],

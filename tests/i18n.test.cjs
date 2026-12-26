@@ -485,10 +485,12 @@ test("transparent manual and automatic Opera use the routed channel in all five 
     Object.assign(op, { auto_fallback: 1, mode: "transparent", tun_installed: true, tun_up: true,
       tun_iface: "opera0", rules_count: 7 });
     renderOpera();
-    assert.equal($("operaMode").textContent, t("operaTransparent"));
+    assert.equal($("operaMode").textContent, t("operaUnrouted"));
     assert.match($("operaHint").textContent, /TCP/);
     assert.equal(draw().viaOpera, false); // A live TUN alone does not prove a route.
     state.active_tunnel = "opera0";
+    renderOpera();
+    assert.equal($("operaMode").textContent, t("operaTransparent"));
     assert.equal(draw().viaOpera, true);
     assert.equal($("topTunnelTxt").textContent, t("operaBackupChannel", "EU"));
     assert.equal($("mp-youtube_iptv").textContent, t("operaChannel", "EU"));

@@ -46,6 +46,15 @@ if [ "${FSR_SELF_UPDATE:-0}" = 1 ]; then
     { [ -d "$FSR_RUN/update.lock" ] || [ -d "$FSR_RUN/updater.lock" ]; } ||
     die "Обновление панели требует действующей установки FSR и блокировки обновления."
   PANEL_UPDATE=1
+  # Older updaters already own the directory but do not pass a receipt.
+  # Borrow it only for this installer, leaving its release to the updater.
+  if [ "$DRY_RUN" = 0 ] && ! fsr_in_operation; then
+    held="$FSR_RUN/update.lock"
+    [ -d "$held" ] || held="$FSR_RUN/updater.lock"
+    [ ! -L "$held" ] && fsr_lock_receipt "$held" || die "Не удалось подтвердить блокировку обновления."
+    trap 'rm -f "$FSR_LOCK_RECEIPT"' 0
+    trap 'exit 1' HUP INT TERM
+  fi
 fi
 
 echo "=============================================="
@@ -197,7 +206,10 @@ takeover_check() (
     pid="$(cat "$USQ_PID")" || exit 1
     case "$pid" in ''|1|0*|*[!0-9]*) exit 1 ;; esac
     [ "${#pid}" -le 7 ] || exit 1
-    [ -d "/proc/$pid" ] || pid=""
+    if [ ! -d "/proc/$pid" ]; then
+      if kill -0 "$pid" 2>/dev/null; then exit 1; fi
+      pid=""
+    fi
   fi
   set +f
   for dir in /proc/[1-9]*; do
@@ -210,17 +222,30 @@ takeover_check() (
     echo stopped
     exit 0
   fi
-  [ "$(readlink "/proc/$pid/exe")" = "$FSR_USQUE_BIN" ] && kill -0 "$pid" 2>/dev/null || exit 1
+  exe="$(readlink -f "$FSR_USQUE_BIN")" || exit 1
+  [ -n "$exe" ] && [ "$(readlink "/proc/$pid/exe")" = "$exe" ] && kill -0 "$pid" 2>/dev/null || exit 1
   start="$(awk '{sub(/^.*\) /,""); if ($1!="Z") print $20}' "/proc/$pid/stat")" || exit 1
   case "$start" in ''|*[!0-9]*) exit 1 ;; esac
+  # Accept relative config.json only from the actual usque directory.
+  relative=0
+  cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
+  if [ -n "$cwd" ] && [ "$cwd" = "$(readlink -f "$FSR_USQUE_DIR")" ]; then relative=1; fi
   tr '\000' '\n' < "/proc/$pid/cmdline" | awk -v exe="$FSR_USQUE_BIN" -v dev="$USQUE_IFACE" \
-      -v cfg="$FSR_USQUE_DIR/config.json" -v run="$FSR_RUN/usque-profile.json" '
-    NR==1 {bin=($0==exe)}
-    $0=="nativetun" {tun=1}
-    prev=="-c" || prev=="--config" {profile=($0==cfg || $0==run)}
-    prev=="-n" || prev=="--name" {iface=($0==dev)}
-    {prev=$0}
-    END {exit !(bin && tun && profile && iface)}' || exit 1
+      -v cfg="$FSR_USQUE_DIR/config.json" -v run="$FSR_RUN/usque-profile.json" -v relative="$relative" '
+    function config(path) {
+      configs++
+      profile=(path==cfg || path==run || (relative && (path=="config.json" || path=="./config.json")))
+    }
+    NR==1 {bin=($0==exe); next}
+    $0=="nativetun" {tun++; next}
+    $0=="-c" || $0=="--config" {if ((getline path)!=1) bad=1; else config(path); next}
+    /^(-c|--config)=/ {config(substr($0,index($0,"=")+1)); next}
+    $0=="-n" || $0=="--interface-name" {if ((getline name)!=1) bad=1; else {names++; iface=(name==dev)}; next}
+    /^(-n|--interface-name)=/ {names++; iface=(substr($0,index($0,"=")+1)==dev); next}
+    END {
+      if (!configs && relative) config("config.json")
+      exit !(!bad && bin && tun==1 && configs==1 && profile && names==1 && iface)
+    }' || exit 1
   echo "$pid $start"
 )
 

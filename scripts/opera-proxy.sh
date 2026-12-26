@@ -134,9 +134,19 @@ YAML
   return 5
 }
 
+fsr_opera_tun_free() (
+  # Do not assign a duplicate router address or attach to an existing TUN.
+  if ip link show opera0 >/dev/null 2>&1; then exit 1; fi
+  addresses="$(ip -4 addr show 2>/dev/null)" || exit 1
+  printf '%s\n' "$addresses" | awk '$1=="inet" && $2 ~ /^172\.16\.0\.3(\/|$)/ {busy=1} END{exit busy+0}'
+)
+
 fsr_opera_supports_socks() (
   cd "$FSR_RUN/opera" || exit 1
-  timeout 3 env -i PATH="$PATH" HOME="$FSR_RUN/opera" "$_op_bin" -h </dev/null 2>&1 |
+  # Some firmware provides the applet without a standalone timeout symlink.
+  if command -v timeout >/dev/null 2>&1; then set -- timeout 3
+  else set -- busybox timeout 3; fi
+  "$@" env -i PATH="$PATH" HOME="$FSR_RUN/opera" "$_op_bin" -h </dev/null 2>&1 |
     awk '$1=="-socks-mode" {ok=1} END{exit !ok}'
 )
 
@@ -190,7 +200,14 @@ fsr_opera_stop() {
 fsr_opera_select() {
   if fsr_opera_tun_up; then
     if [ "$(fsr_route_iface)" = opera0 ] && fsr_route_active opera0; then return 0; fi
-    "$FSR_SCRIPTS/routes-sync.sh" up opera0 || return 6
+    _restore_warp=0
+    if [ "$_was_iface" = "$USQUE_IFACE" ] && fsr_route_active "$USQUE_IFACE"; then _restore_warp=1; fi
+    if ! "$FSR_SCRIPTS/routes-sync.sh" up opera0; then
+      if [ "$_restore_warp" = 1 ] && [ ! -f "$FSR_RUN/usque-failopen" ]; then
+        "$FSR_SCRIPTS/routes-sync.sh" up "$USQUE_IFACE" || fsr_log "Opera: could not restore WARP routes"
+      fi
+      return 6
+    fi
   elif [ "$_was_iface" = opera0 ] && [ ! -f "$FSR_RUN/usque-failopen" ] && fsr_warp_link_up "$USQUE_IFACE"; then
     "$FSR_SCRIPTS/routes-sync.sh" up "$USQUE_IFACE" || return 6
   fi
@@ -207,8 +224,8 @@ fsr_opera_start() {
     return 4
   fi
   [ ! -L "$FSR_RUN/opera" ] && mkdir -p "$FSR_RUN/opera" || return 5
-  if fsr_hev_binary && ! ip link show opera0 >/dev/null 2>&1 && fsr_opera_supports_socks; then
-    if fsr_opera_launch "$1" -socks-mode && fsr_hev_start; then return 0; fi
+  if fsr_hev_binary && fsr_opera_tun_free && fsr_opera_supports_socks; then
+    if fsr_opera_launch "$1" -socks-mode && fsr_opera_tun_free && fsr_hev_start; then return 0; fi
     fsr_opera_stop || return 6
     fsr_log "Opera: tunnel startup failed, falling back to local HTTP"
   fi
@@ -339,5 +356,11 @@ fsr_opera_main() {
 if [ "${0##*/}" = opera-proxy.sh ]; then
   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
   . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
-  fsr_opera_main "$@"
+  case "${1:-status}" in
+    status|install) fsr_opera_main "$@" ;;
+    *)
+      fsr_in_operation || fsr_begin_operation || exit 8
+      # Keep the manager's opera.lock trap separate from the caller's lock.
+      (fsr_opera_main "$@") ;;
+  esac
 fi
