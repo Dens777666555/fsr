@@ -588,12 +588,14 @@ EOF
   fi
   USQUE_MANAGED=false
   USQUE_EP=""
+  USQUE_ACTIVE_SNI=""
   WARP_PORT=""
   WARP_MODE=""
   if fsr_usque_managed; then
     USQUE_MANAGED=true
     fsr_warp_effective
     USQUE_EP="$WARP_IP"
+    USQUE_ACTIVE_SNI="$(fsr_warp_active_sni)" || USQUE_ACTIVE_SNI=""
   fi
   if [ -z "$USQUE_EP" ] && [ -f "$FSR_USQUE_DIR/config.json" ]; then
     USQUE_EP="$(jq -r --arg mode "$WARP_MODE" '
@@ -747,6 +749,7 @@ EOF
     "cpu": $CPU_JSON,
     "mem": $MEM_JSON
   },
+  "usque_sni": "$USQUE_SNI",
   "config": {
     "mod_telegram": $MOD_TELEGRAM,
     "mod_youtube_iptv": $MOD_YOUTUBE_IPTV,
@@ -764,6 +767,7 @@ EOF
     "log_verbose": ${FSR_LOG_VERBOSE:-0},
     "warp_auto_failover": ${WARP_AUTO_FAILOVER:-0},
     "usque_transport": "$USQUE_TRANSPORT",
+    "usque_sni": "$USQUE_SNI",
     "opera_auto_fallback": $OPERA_AUTO_FALLBACK,
     "gomemlimit_mb": $GOMEMLIMIT_MB,
     "route_table": $TABLE
@@ -771,6 +775,7 @@ EOF
   "usque": {
     "up": $USQUE_UP,
     "managed": $USQUE_MANAGED,
+    "active_sni": "$USQUE_ACTIVE_SNI",
     "health": "$WARP_HEALTH",
     "fail_open": $WARP_FAIL_OPEN,
     "transport": "$WARP_MODE",
@@ -827,10 +832,7 @@ tunnel_error() {
 }
 
 require_managed_tunnel() {
-  if ! fsr_usque_managed; then
-    printf '{"ok":false,"error":"WARP is not managed by FSR"}\n'
-    exit 0
-  fi
+  fsr_usque_managed || api_error "409 Conflict" unmanaged "WARP is not managed by FSR"
 }
 
 restart_tunnel() {
@@ -852,7 +854,7 @@ apply_list_routes() {
 authorize_action
 case "$ACTION" in
   backup|opera_status|opera_enable|opera_region|opera_auto_fallback|opera_install|\
-  warp_probe|warp_apply|warp_migrate_test|\
+  set_warp_sni|warp_probe|warp_apply|warp_migrate_test|\
   fsr_update_install|usque_update_install|smartdns_update_install|d2k_update_install) ;;
   *) DEFER_HEADERS=0; header_json ;;
 esac
@@ -878,17 +880,36 @@ case "$ACTION" in
       emit_status
     fi
     ;;
-  warp_probe|warp_apply|warp_migrate_test)
+  set_warp_sni|warp_probe|warp_apply|warp_migrate_test)
     if [ "$ACTION" = warp_migrate_test ] &&
        { [ ! -f "$FSR_SBIN/warp-cli" ] || [ ! -x "$FSR_SBIN/warp-cli" ]; }; then
       response_headers
       echo '{"ok":true,"installed":false}'
       exit 0
     fi
-    fsr_usque_managed || api_error "409 Conflict" unmanaged "WARP is not managed by FSR"
+    require_managed_tunnel
     [ ! -e "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
     . "$FSR_SCRIPTS/warp-probe.sh"
     case "$ACTION" in
+      set_warp_sni)
+        # Reject control bytes in jq before command substitution can discard
+        # a NUL or trailing newline and accidentally turn a bad value into reset.
+        SNI="$(read_post_body | jq -ser '
+          select(length==1) | .[0] | select(type=="object") | .sni |
+          select(type=="string" and length<=253 and
+            (explode | all(.==45 or .==46 or (.>=48 and .<=57) or (.>=97 and .<=122))))' 2>/dev/null)" ||
+          api_error "400 Bad Request" bad_sni "Enter a valid lowercase domain name"
+        if [ -n "$SNI" ] && ! fsr_valid_sni "$SNI"; then
+          api_error "400 Bad Request" bad_sni "Enter a valid lowercase domain name"
+        fi
+        require_checkpoint_and_arm "WARP SNI"
+        fsr_set_conf USQUE_SNI "$SNI" &&
+          rm -f "$FSR_RUN/usque-sni" "$FSR_RUN/usque-candidate" "$FSR_RUN/warp-probe.json" "$FSR_RUN/usque-fails" ||
+          api_error "500 Internal Server Error" save_failed "Cannot save FSR settings"
+        fsr_restart_usque >/dev/null 2>&1 ||
+          api_error "502 Bad Gateway" restart_failed "Cannot restart the managed WARP tunnel"
+        response_headers
+        printf '{"ok":true,"armed":true,"arm_token":"%s","usque_sni":"%s"}\n' "$_atok" "$SNI" ;;
       warp_probe)
         fsr_probe_cache || api_error "502 Bad Gateway" probe_failed "WARP endpoint check failed"
         response_headers

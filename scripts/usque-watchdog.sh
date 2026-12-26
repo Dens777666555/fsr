@@ -130,6 +130,17 @@ if [ "$USQUE_TRANSPORT" = auto ]; then
   if [ "$next" = h2 ]; then next=h3; else next=h2; fi
 fi
 rm -f "$FSR_RUN/usque-candidate" || exit 1
+# Rotate only the temporary name. Keep a working choice on recovery and
+# probe with the same SNI that will be passed to the next managed launch.
+if [ -z "$USQUE_SNI" ]; then
+  fsr_warp_sni || exit 1
+  rm -f "$FSR_RUN/warp-probe.json" || exit 1
+  case "$WARP_SNI" in
+    www.google.com) fsr_warp_state usque-sni ya.ru || exit 1 ;;
+    ya.ru) rm -f "$FSR_RUN/usque-sni" || exit 1 ;;
+    *) fsr_warp_state usque-sni www.google.com || exit 1 ;;
+  esac
+fi
 if [ "$fails" -ge 4 ]; then probe_again || fsr_log "watchdog: endpoint probe failed"; fi
 fsr_warp_state usque-mode "$next" || exit 1
 fsr_log "watchdog: reconnect $IFACE ($next)"

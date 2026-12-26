@@ -4,7 +4,8 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.4.3
+FSR_VERSION=0.4.4
+FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 
 fsr_ensure_run_dir() {
   [ ! -L "$FSR_RUN" ] || return 1
@@ -103,7 +104,7 @@ fsr_valid_conf_key() {
 # Only this fixed Cloudflare pool is eligible for an automatic override.
 fsr_warp_ip() {
   case "$1" in
-    162.159.198.[12]|162.159.197.[12]|162.159.195.1|162.159.193.1|162.159.192.1) return 0 ;;
+    162.159.198.[12]|162.159.199.[12]|162.159.197.[12]|162.159.195.1|162.159.193.1|162.159.192.1) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -111,6 +112,42 @@ fsr_warp_ip() {
 fsr_warp_pair() {
   fsr_warp_ip "$1" || return 1
   case "$2" in 443|8443|4443|500|1701|4500) return 0 ;; *) return 1 ;; esac
+}
+
+# Only DNS names are suitable for TLS SNI. Empty is a separate "reset" action.
+fsr_valid_sni() {
+  [ "${#1}" -le 253 ] || return 1
+  case "$1" in
+    ''|*[!abcdefghijklmnopqrstuvwxyz0123456789.-]*) return 1 ;;
+    *.*) ;;
+    *) return 1 ;;
+  esac
+  _sni_rest="$1"
+  while :; do
+    _sni_label="${_sni_rest%%.*}"
+    case "$_sni_label" in ''|-*|*-) return 1 ;; esac
+    [ "${#_sni_label}" -le 63 ] || return 1
+    [ "$_sni_rest" != "$_sni_label" ] || break
+    _sni_rest="${_sni_rest#*.}"
+  done
+  # An IP literal would change how curl interprets the URL and --resolve.
+  case "$_sni_label" in xn--?*) ;; *[!abcdefghijklmnopqrstuvwxyz]*) return 1 ;; esac
+}
+
+# Leave -s absent for the built-in default. Only accept one complete line
+# from the watchdog, including files without a final newline.
+fsr_warp_sni() {
+  WARP_SNI="$USQUE_SNI"
+  if [ -n "$WARP_SNI" ]; then fsr_valid_sni "$WARP_SNI"; return; fi
+  _sni_file="$FSR_RUN/usque-sni"
+  [ -f "$_sni_file" ] && [ ! -L "$_sni_file" ] || return 0
+  _sni_size="$(wc -c < "$_sni_file")" || return 1
+  [ "$_sni_size" -le 254 ] || return 0
+  _sni_line=""
+  if IFS= read -r _sni_line < "$_sni_file"; then _sni_size=$((_sni_size - 1)); fi
+  if [ "$_sni_size" -eq "${#_sni_line}" ] && fsr_valid_sni "$_sni_line"; then
+    WARP_SNI="$_sni_line"
+  fi
 }
 
 fsr_valid_port() {
@@ -217,9 +254,8 @@ fsr_load_conf() {
       USQUE_ENDPOINT)          if fsr_warp_ip "$_v"; then USQUE_ENDPOINT="$_v"; fi ;;
       USQUE_PORT)              if fsr_valid_port "$_v"; then USQUE_PORT="$_v"; fi ;;
       USQUE_SNI)
-        case "$_v" in ''|*[!a-zA-Z0-9.-]*|[-.]*|*[-.]|*..*|*.-*|*-.*) ;;
-          *) if [ "${#_v}" -le 253 ]; then USQUE_SNI="$_v"; fi ;;
-        esac ;;
+        case "$_v" in *[A-Z]*) _v="$(printf '%s' "$_v" | tr 'A-Z' 'a-z')" ;; esac
+        if [ -z "$_v" ] || fsr_valid_sni "$_v"; then USQUE_SNI="$_v"; fi ;;
       OPERA_AUTO_FALLBACK)     case "$_v" in 0|1) OPERA_AUTO_FALLBACK="$_v" ;; esac ;;
       WARP_DONOR_SOCKS)        if fsr_valid_donor "$_v"; then WARP_DONOR_SOCKS="$_v"; fi ;;
       GOMEMLIMIT_MB)           GOMEMLIMIT_MB="$_v" ;;
@@ -230,6 +266,7 @@ fsr_load_conf() {
 fsr_set_conf() (
   key="$1"
   fsr_valid_conf_key "$key" || exit 1
+  if [ "$key" = USQUE_SNI ] && [ -n "$2" ]; then fsr_valid_sni "$2" || exit 1; fi
   val="$(fsr_sanitize_conf_val "$2")" || exit 1
   umask 077
   mkdir -p "${FSR_CONF%/*}" || exit 1
@@ -240,7 +277,8 @@ fsr_set_conf() (
   if [ -f "$FSR_CONF" ]; then
     awk -v k="$key" -v v="$val" '
       BEGIN { found = 0 }
-      $0 ~ "^" k "=" { print k "=\"" v "\""; found = 1; next }
+      { name=$0; sub(/=.*/, "", name); gsub(/[ \t]/, "", name) }
+      name==k && index($0,"=") { if (!found) print k "=\"" v "\""; found = 1; next }
       { print }
       END { if (!found) print k "=\"" v "\"" }
     ' "$FSR_CONF" > "$tmp" || exit 1
@@ -555,7 +593,7 @@ fsr_owns_pid() {
   tr '\000' '\n' 2>/dev/null < "/proc/$1/cmdline" |
     awk -v kind="$2" -v etc="$FSR_ETC" -v run="$FSR_RUN" -v www="$FSR_WWW" \
         -v httpd="$FSR_HTTPD" -v wd="$FSR_SCRIPTS/usque-watchdog.sh" \
-        -v bin="$FSR_USQUE_BIN" -v dir="$FSR_USQUE_DIR" '
+        -v bin="$FSR_USQUE_BIN" -v dir="$FSR_USQUE_DIR" -v standard="$FSR_WARP_DEFAULT_SNI" '
       NR==1 { exe=$0; name=exe; sub(/^.*\//,"",name) }
       NR==2 { first=$0 }
       NR==3 { second=$0 }
@@ -566,12 +604,21 @@ fsr_owns_pid() {
       prev=="-c" && ($0==dir "/config.json" || $0==run "/usque-profile.json") {cfg=1}
       prev=="--on-connect" && $0==dir "/on-connect.sh" {hook=1}
       $0=="nativetun" {tun=1}
+      $0=="-s" {sni_flags++}
+      prev=="-s" {sni=$0; sni_values++}
       {prev=$0}
       END {
         if (kind=="panel") exit !(name==httpd && ((name=="lighttpd" && light) || (name=="uhttpd" && web)))
         if (kind=="watchdog") exit !((exe==wd && first=="loop") ||
           ((name=="sh" || name=="ash") && first==wd && second=="loop"))
-        if (kind=="usque") exit !(exe==bin && cfg && hook && tun)
+        if (kind=="usque" || kind=="usque_sni") {
+          if (!(exe==bin && cfg && hook && tun)) exit 1
+          if (kind=="usque_sni") {
+            if (sni_flags>1 || sni_flags!=sni_values) exit 1
+            print (sni_flags ? sni : standard)
+          }
+          exit 0
+        }
         if (kind=="smartdns") exit !(name=="smartdns" && dns && pid)
         exit 1
       }'
@@ -614,7 +661,7 @@ fsr_stop_pid() (
 # Runtime flags and probe candidates are private, atomic and never sourced.
 fsr_warp_state() (
   umask 077
-  case "$1" in usque-fails|usque-failopen|usque-mode|usque-candidate|usque-probe-time|opera-auto|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
+  case "$1" in usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
   [ ! -d "$FSR_RUN/$1" ] || exit 1
   tmp="$(mktemp "$FSR_RUN/$1.XXXXXX")" || exit 1
   trap 'rm -f "$tmp"' 0
@@ -708,15 +755,28 @@ fsr_exec_usque() {
     --on-connect "$FSR_USQUE_DIR/on-connect.sh" --on-disconnect "$FSR_USQUE_DIR/on-disconnect.sh"
   if [ "$WARP_MODE" = h2 ]; then set -- "$@" --http2; fi
   if [ -n "$WARP_PORT" ]; then set -- "$@" -P "$WARP_PORT"; fi
-  if [ -n "$USQUE_SNI" ]; then set -- "$@" -s "$USQUE_SNI"; fi
+  fsr_warp_sni || return 1
+  if [ -n "$WARP_SNI" ]; then set -- "$@" -s "$WARP_SNI"; fi
   cd "$FSR_USQUE_DIR" || return 1
   exec "$FSR_USQUE_BIN" "$@"
 }
 
+fsr_warp_pidfile() {
+  if [ "$FSR_PLATFORM" = openwrt ]; then _pidfile="$FSR_RUN/usque.pid"
+  else _pidfile=/opt/var/run/usque.pid; fi
+}
+
+# procd may still be restarting. Inspect the same owned process we check for
+# liveness, never advertise a requested name as observed on a stopped tunnel.
+fsr_warp_active_sni() (
+  fsr_warp_pidfile
+  sni="$(fsr_pid_running "$_pidfile" usque_sni)" || exit 1
+  fsr_valid_sni "$sni" && printf '%s\n' "$sni"
+)
+
 fsr_warp_running() {
   if [ "$1" = true ]; then
-    if [ "$FSR_PLATFORM" = openwrt ]; then _pidfile="$FSR_RUN/usque.pid"
-    else _pidfile=/opt/var/run/usque.pid; fi
+    fsr_warp_pidfile
     fsr_pid_running "$_pidfile" usque
   else
     # Read-only observation of an external tunnel never grants ownership.

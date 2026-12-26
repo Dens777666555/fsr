@@ -70,7 +70,8 @@ fi
 fsr_load_conf
 "$FSR_SCRIPTS/opera-proxy.sh" apply >/dev/null 2>&1 || ERR=1
 if fsr_usque_managed; then
-  rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/usque-mode" "$FSR_RUN/warp-probe.json" || ERR=1
+  rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/usque-mode" "$FSR_RUN/usque-sni" \
+    "$FSR_RUN/usque-fails" "$FSR_RUN/warp-probe.json" || ERR=1
   fsr_restart_usque >/dev/null 2>&1 || ERR=1
 fi
 if [ "$(fsr_route_iface)" = opera0 ] || ! fsr_usque_managed; then
