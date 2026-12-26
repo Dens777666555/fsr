@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const html = read("www/index.html");
 const source = read("www/i18n.js");
-const languages = ["ru", "en", "zh", "ar"];
+const languages = ["ru", "en", "zh", "ar", "fa"];
 
 function load(language, saved, blocked = false) {
   const root = {};
@@ -45,17 +45,48 @@ test("saved language, browser locale, fallback, direction and unavailable storag
   assert.equal(blocked.root.lang, "zh");
 });
 
+test("Persian locale, saved choices and bidirectional values survive language changes", () => {
+  const select = html.match(/<select id="langSelect"[\s\S]*?<\/select>/)[0];
+  assert.match(select, /<option value="fa" lang="fa">فارسی<\/option>/);
+  assert.doesNotMatch(html, /\[lang=["']ar["']\]/);
+  assert.equal(load("fa-IR", "en").root.dir, "ltr");
+  assert.equal(load("en", "fa").root.dir, "rtl");
+  for (const locale of ["fa", "fa-IR", "FA_ir"]) {
+    const panel = load(locale, "invalid", true);
+    assert.equal(panel.root.lang, "fa");
+    assert.equal(panel.root.dir, "rtl");
+    assert.equal(panel.t("language"), "زبان");
+    assert.equal(panel.t("autopilot"), "خودکار");
+  }
+  const panel = load("en");
+  for (const lang of ["fa", "ar", "zh", "fa", "ru", "en"]) {
+    panel.select(lang);
+    assert.equal(panel.storage.fsr_lang, lang);
+    const rtl = lang === "ar" || lang === "fa";
+    assert.equal(panel.root.dir, rtl ? "rtl" : "ltr");
+    const addr = "127.0.0.1:5354";
+    const detail = panel.t("help_dns_local", addr);
+    assert.ok(detail.includes(rtl ? "\u2068" + addr + "\u2069" : addr));
+    if (!rtl) assert.doesNotMatch(detail, /[\u2068\u2069]/);
+  }
+});
+
 test("offline script, installer, dictionary coverage and matching placeholders", () => {
   assert.match(html, /<script src="\/i18n\.js(?:\?[^"]*)?"><\/script>/);
   assert.doesNotMatch(html, /<(?:script|link)\b[^>]+(?:src|href)="(?:https?:)?\/\//i);
   assert.match(read("install.sh"), /cp .*"\$SRC_DIR\/www\/i18n\.js".*"\$FSR_WWW\/"/);
   const keys = new Set();
+  const persian = load("fa");
   const slots = s => (s.match(/\{\d+\}/g) || []).sort();
   for (const [, key, json] of source.matchAll(/^\s*(\w+): (\[".*"\]),$/gm)) {
     const row = JSON.parse(json);
     assert.ok(!keys.has(key), "duplicate key " + key);
     keys.add(key);
     assert.equal(row.length, languages.length, key);
+    assert.equal(persian.t(key), row[4], key);
+    if (!["tspu", "platformOpenWrt", "platformKeenetic", "settingState"].includes(key)) {
+      assert.match(row[4], /[\u0621-\u063a\u0641-\u0648پچژگکی۰-۹]/u, "missing Persian text for " + key);
+    }
     for (const value of row) {
       assert.ok(value.trim(), key);
       assert.deepEqual(slots(value), slots(row[0]), key);
@@ -91,7 +122,7 @@ test("every router check has a localized title and explanation selected by ID", 
   }
 });
 
-test("Opera Proxy, platform, CGI failures and uhttpd details in all four languages", () => {
+test("Opera Proxy, platform, CGI failures and uhttpd details in all five languages", () => {
   const raw = Array.from(read("www/cgi-bin/api.cgi").matchAll(/api_error "[^"]+" \w+ "([^"]+)"/g), m => m[1]);
   assert.ok(raw.length >= 8);
   const region = html.match(/<select id="operaRegion"[\s\S]*?<\/select>/)[0];
@@ -114,8 +145,10 @@ test("Opera Proxy, platform, CGI failures and uhttpd details in all four languag
   }
 });
 
+const updateCode = html.slice(html.indexOf("      const esc ="), html.indexOf("      function fmtBytes")) +
+  html.slice(html.indexOf("      const updateActions ="), html.indexOf("      window.checkAllUpdates ="));
+
 test("component updates use localized, delegated buttons only for real offers", () => {
-  const code = html.slice(html.indexOf("      const updateActions ="), html.indexOf("      async function installComponent"));
   const ids = ["fsr", "d2k", "usque", "smartdns"];
   const notes = [
     "Доступен релиз v1.2.3 на GitHub", "Не удалось проверить GitHub API", "Не удалось сравнить версии",
@@ -127,7 +160,7 @@ test("component updates use localized, delegated buttons only for real offers", 
   for (const lang of languages) {
     const { t, message } = load(lang);
     const fields = { updList: {}, updSummary: {} };
-    const render = vm.runInNewContext(code + "\nrenderUpdates", { t, message, esc: String, $: id => fields[id] });
+    const render = vm.runInNewContext(updateCode + "\nrenderUpdates", { t, message, $: id => fields[id] });
     const items = ids.map(id => ({ id, name: id, available: true, current: "1", latest: "2", note: notes[0] }));
     render({ items });
     const content = fields.updList.innerHTML;
@@ -137,7 +170,7 @@ test("component updates use localized, delegated buttons only for real offers", 
     render({items: [{...items[1], busy: true}]});
     assert.match(fields.updList.innerHTML, /data-v1="d2k"[^>]+disabled/);
     assert.match(html, /id="btnD2kInstallHero"[^>]+data-act="install_d2k"/);
-    assert.match(t("panelUpdating"), /8/);
+    assert.match(t("panelUpdating"), /[8۸]/);
     assert.match(t("componentUpdated", "SmartDNS"), /SmartDNS/);
     render({ items: [{...items[0], available: "true", failed: true}, {...items[1], available: false},
       {...items[2], available: 1}, {...items[3], id: "other"}] });
@@ -149,11 +182,87 @@ test("component updates use localized, delegated buttons only for real offers", 
   }
 });
 
+function updatePanel(lang) {
+  const { t, message } = load(lang);
+  const fields = { updList: {}, updSummary: {}, d2kTabUpdate: {}, d2kHeroUpdate: {} };
+  const buttons = Array.from({ length: 2 }, () => ({ dataset: {}, classList: { toggle() {} } }));
+  const items = [{ id: "d2k", name: "D2K", available: false }];
+  const actions = [];
+  const panel = vm.runInNewContext(updateCode + "\n({syncD2kUpdate, installComponent, d2kUpdateInfo})", {
+    t, message, lastUpdates: { items }, $: id => fields[id], document: { querySelectorAll: () => buttons },
+    confirm: () => true, poll: () => actions.push("poll"), toast: text => actions.push(text),
+    apiPost: async action => { actions.push(action); return { ok: true, started: true }; }
+  });
+  const views = () => [fields.updList, fields.d2kTabUpdate, fields.d2kHeroUpdate].map(el => el.innerHTML);
+  return { ...panel, t, fields, buttons, actions, views };
+}
+
+test("D2K notes and results are safe and consistent in the modal and both cards", () => {
+  for (const id of ["updTitle", "updSummary", "d2kHeroUpdate", "d2kTabUpdate"]) {
+    assert.equal(html.split('id="' + id + '"').length, 2, id);
+  }
+  const latest = { release_id: "r2", version: "v2.0", notes: '<img src="x"> &\n fixes' };
+  const initial = { current: "r1", latest, last_ok: false, last_utc: 0, last_message: "", install_seq: 0 };
+  const failed = { ...initial, last_utc: 10, last_message: "<script>bad()</script>" };
+  for (const lang of languages) {
+    const { t, syncD2kUpdate: sync, d2kUpdateInfo: info, views, buttons, fields } = updatePanel(lang);
+    sync(initial);
+    for (const view of views()) {
+      assert.ok(view.includes(t("d2kChanges")));
+      assert.ok(!view.includes(t("d2kInstallFailed")));
+      assert.match(view, /&lt;img src=&quot;x&quot;&gt; &amp; fixes/);
+    }
+    sync({ ...failed, busy: "installing", available: false });
+    assert.match(fields.updList.innerHTML, /data-v1="d2k"[^>]+disabled/);
+    assert.ok(fields.updList.innerHTML.includes(t("d2kInstalling")));
+    assert.ok(buttons.every(b => b.disabled && b.textContent === t("d2kInstalling")));
+    sync(failed);
+    for (const view of views()) {
+      assert.ok(view.includes(t("d2kInstallFailed")));
+      assert.doesNotMatch(view, /<(script|img)/i);
+      assert.match(view, /&lt;script&gt;bad\(\)&lt;\/script&gt;/);
+    }
+    assert.ok(buttons.every(b => !b.disabled));
+    const success = { current: "r2", latest, last_ok: true, available: true };
+    sync(success);
+    for (const view of views()) assert.ok(view.includes(t("d2kInstalled", "v2.0")));
+    assert.doesNotMatch(fields.updList.innerHTML, /<button/);
+    assert.equal(info({ ...success, latest: { release_id: "r2" } }).version, "r2");
+    for (const change of [{ current: "r1" }, { current: "" }, { latest: { version: "r2" } },
+      { last_ok: "true" }, { last_ok: false }, { latest: null, current: "" }]) {
+      assert.notEqual(info({ ...success, ...change }, "r2").phase, "installed");
+    }
+    assert.equal(info({ latest: { notes: ["first", "second"] } }).notes, "first second");
+    assert.equal(info({ latest: { notes: "💡".repeat(221) } }).notes, "💡".repeat(219) + "…");
+  }
+});
+
+test("D2K waits for fresh status, blocks duplicate posts and recognizes a fast retry", async () => {
+  const { t, syncD2kUpdate: sync, installComponent: install, actions, buttons, views } = updatePanel("fa");
+  const failure = { current: "a", latest: { release_id: "b" }, last_ok: false,
+    last_message: "offline", last_utc: 25, install_seq: 1 };
+  sync(failure);
+  await install("d2k");
+  sync(failure);
+  assert.ok(buttons.every(b => b.disabled && b.textContent === t("d2kWaiting")));
+  await install("d2k", true);
+  assert.deepEqual(actions, ["d2k_update_install", "poll"]);
+  sync({ ...failure, install_seq: 2 });
+  assert.ok(views().every(view => view.includes("offline")));
+  await install("d2k", true);
+  sync({ ...failure, busy: "installing" });
+  sync(null);
+  assert.ok(buttons.every(b => b.disabled));
+  sync({ ...failure, current: "b", last_ok: true, install_seq: 3 });
+  assert.ok(views().every(view => view.includes(t("d2kInstalled", "b")) && !view.includes("offline")));
+  assert.deepEqual(actions, ["d2k_update_install", "poll", "d2k_update_install", "poll"]);
+});
+
 test("CGI errors and probe details are translated for display without changing raw values", () => {
   const errors = Array.from(read("www/cgi-bin/api.cgi").matchAll(/"error":"([^"]+)"/g),
     m => m[1].replace("%s", "8080"));
   assert.ok(errors.length);
-  for (const lang of ["en", "zh", "ar"]) {
+  for (const lang of languages.slice(1)) {
     const { message, check } = load(lang);
     for (const raw of errors) {
       assert.doesNotMatch(message(raw), /[а-яё]/i, raw);
