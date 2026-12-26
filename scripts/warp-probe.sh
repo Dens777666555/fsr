@@ -26,7 +26,18 @@ fsr_probe_vn_reply() {
 fsr_probe_udp() {
   _start="$(awk '{print $1}' /proc/uptime 2>/dev/null)" || return 1
   # Record the first datagram, not nc's subsequent idle timeout.
-  timeout 2 nc -u -w 1 "$1" "$2" < "$_work/request" 2>/dev/null | (
+  (
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 2 nc -u -w 1 "$1" "$2" < "$_work/request" 2>/dev/null
+    else
+      nc -u -w 1 "$1" "$2" < "$_work/request" 2>/dev/null &
+      _ncp=$!
+      (sleep 2; kill "$_ncp" 2>/dev/null || true) &
+      _tkp=$!
+      wait "$_ncp" 2>/dev/null || true
+      kill "$_tkp" 2>/dev/null || true
+    fi
+  ) | (
     dd bs=512 count=1 of="$_work/$3.reply" 2>/dev/null || exit 1
     _finish="$(awk '{print $1}' /proc/uptime 2>/dev/null)" || exit 1
     fsr_probe_vn_reply "$_work/$3.reply" "$_dcid" "$_scid" || exit 1
@@ -83,7 +94,7 @@ fsr_probe_run() (
     "$FSR_USQUE_DIR/config.json" > "$_work/pub.pem" 2>/dev/null; then
     rm -f "$_work/pub.pem"
   fi
-  if [ "$_curl3" = false ] && command -v nc >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 &&
+  if [ "$_curl3" = false ] && command -v nc >/dev/null 2>&1 &&
      (command -v hexdump >/dev/null 2>&1 || command -v od >/dev/null 2>&1) && nc -h 2>&1 | grep -q -- '-u'; then
     _ids="$(head -c 16 /dev/urandom 2>/dev/null | sha256sum 2>/dev/null | awk '{print substr($1,1,16)}')"
     [ "${#_ids}" = 16 ] || _ids="$(od -An -tx1 -N 8 /dev/urandom 2>/dev/null | tr -d ' \n')"

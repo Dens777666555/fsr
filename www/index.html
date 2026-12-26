@@ -2193,6 +2193,31 @@
     </div>
   </div>
 
+  <!-- WARP Node Probe Modal -->
+  <div id="warpProbeModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="warpProbeTitle" onclick="if(event.target===this)closeWarpProbeModal()">
+    <div class="glass sc-card">
+      <div class="sc-head">
+        <div>
+          <h2 id="warpProbeTitle" class="sc-title" data-i18n="warpProbe">Подобрать рабочий узел WARP</h2>
+          <div id="warpProbeSub" class="sc-sub" data-i18n="checking">Проверка…</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span id="warpProbeBadge" class="sub-pill pill-mini muted" data-i18n="checking">Проверка…</span>
+          <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" onclick="closeWarpProbeModal()">✕</button>
+        </div>
+      </div>
+      <div id="warpProbeBest" class="sub-pill" style="padding:12px 14px;border-radius:16px;" hidden></div>
+      <div class="scroll-clip sub-pill no-fade">
+        <div id="warpProbeList" class="sc-list"></div>
+      </div>
+      <div class="sc-foot">
+        <button id="warpProbeBestApply" type="button" class="btn btn-green" data-act="warp_apply" hidden data-i18n="apply">Применить</button>
+        <button id="warpProbeRetry" type="button" class="btn btn-blue" data-act="warp_probe" data-i18n="repeatCheck">Повторить проверку</button>
+        <button type="button" class="btn" onclick="closeWarpProbeModal()" data-i18n="close">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Selfcheck Modal -->
   <div id="scModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="scTitle" onclick="if(event.target===this)closeSelfcheck()">
     <div class="glass sc-card">
@@ -2895,6 +2920,7 @@
           operaTask = { action, region, step: operaPendingStep(action, op, body, u) };
           $("operaLog").open = false;
         }
+        if (action === "warp_probe" && typeof openWarpProbeModal === "function") openWarpProbeModal(true);
         transportBusy = action;
         renderRecommendation();
         renderWarpControls();
@@ -2903,6 +2929,7 @@
           const result = await apiPost(action, body);
           if (!result || !result.ok) {
             if (action === "warp_apply") nodeTest = null;
+            if (action === "warp_probe" && typeof renderWarpProbeModal === "function") renderWarpProbeModal(null, requestError(result));
             if (isOpera) {
               if (result && result.opera) lastStatus.opera = result.opera;
               const why = result && result.opera && ["start_failed", "port_busy"].includes(result.code)
@@ -2914,8 +2941,10 @@
           if (result.armed) lastStatus.rollback_armed = true;
           if (action === "warp_probe") {
             nodeTest = result;
+            if (typeof renderWarpProbeModal === "function") renderWarpProbeModal(result);
           } else if (action === "warp_apply") {
             nodeTest = { applied: body };
+            if (typeof closeWarpProbeModal === "function") closeWarpProbeModal();
           } else if (action === "warp_migrate_test") {
             exitTest = result.installed ? result : null;
             if (lastStatus.usque) lastStatus.usque.warp_cli = result.installed;
@@ -4246,6 +4275,80 @@
       const SC_ICONS = { ok: "✓", warn: "!", fail: "✕", skip: "–" };
       const SC_LABELS = { ok: "pass", warn: "warn", fail: "errorLabel", skip: "skip" };
 
+      window.closeWarpProbeModal = function () {
+        const m = $("warpProbeModal");
+        if (m) m.classList.remove("open");
+      };
+      function openWarpProbeModal(loading) {
+        const m = $("warpProbeModal");
+        if (!m) return;
+        m.classList.add("open");
+        if (loading) {
+          $("warpProbeSub").textContent = t("checking");
+          $("warpProbeBadge").textContent = t("checking");
+          $("warpProbeBadge").className = "sub-pill pill-mini muted";
+          $("warpProbeBest").hidden = true;
+          $("warpProbeBestApply").hidden = true;
+          $("warpProbeRetry").disabled = true;
+          $("warpProbeList").innerHTML = `<div class="sc-row"><div class="sc-ico">…</div><div class="sc-body"><div class="sc-what">${esc(t("checking"))}</div><div class="sc-why">7 IP × 6 (42)</div></div></div>`;
+        }
+      }
+      function renderWarpProbeModal(res, errMsg) {
+        const m = $("warpProbeModal");
+        if (!m) return;
+        $("warpProbeRetry").disabled = false;
+        if (errMsg || !res) {
+          $("warpProbeSub").textContent = errMsg || t("connectionError");
+          $("warpProbeBadge").textContent = t("errorLabel");
+          $("warpProbeBadge").className = "sub-pill pill-mini bad-txt";
+          $("warpProbeBest").hidden = true;
+          $("warpProbeBestApply").hidden = true;
+          $("warpProbeList").innerHTML = `<div class="sc-row fail"><div class="sc-ico">✕</div><div class="sc-body"><div class="sc-what">${esc(errMsg || t("connectionError"))}</div></div></div>`;
+          return;
+        }
+        const nodes = Array.isArray(res.nodes) ? res.nodes.slice() : [];
+        const score = (n) => {
+          const vals = [Number(n.h3_ms) || 0, Number(n.h2_ms) || 0].filter((v) => v > 0);
+          return vals.length ? Math.min(...vals) : 999999;
+        };
+        nodes.sort((a, b) => score(a) - score(b));
+        const okNodes = nodes.filter((n) => score(n) < 999999);
+        const caps = res.capabilities || {};
+        const capInfo = "HTTP/3: " + (caps.h3 ? "OK" : "—") + " · HTTP/2: " + (caps.h2 ? "OK" : "—");
+        $("warpProbeSub").textContent = capInfo + " · " + okNodes.length + " / " + nodes.length;
+        $("warpProbeBadge").textContent = okNodes.length + " / " + nodes.length;
+        $("warpProbeBadge").className = "sub-pill pill-mini " + (okNodes.length ? "ok-txt" : "warn-txt");
+        if (res.best) {
+          const b = res.best;
+          const bProto = b.transport === "h2" ? "HTTP/2" : "HTTP/3";
+          $("warpProbeBest").hidden = false;
+          $("warpProbeBest").innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"><div><strong class="ok-txt" dir="ltr">${esc(b.endpoint)}:${esc(b.port)}</strong> <span class="muted">(${esc(bProto)} · ${esc(b.ms)} ms)</span></div></div>`;
+          $("warpProbeBestApply").hidden = false;
+          $("warpProbeBestApply").disabled = !!lastStatus.rollback_armed;
+        } else {
+          $("warpProbeBest").hidden = false;
+          $("warpProbeBest").innerHTML = `<div class="warn-txt" style="font-weight:700;">${esc(t("apiWarpProbe"))}</div>`;
+          $("warpProbeBestApply").hidden = true;
+        }
+        $("warpProbeList").innerHTML = nodes.map((n) => {
+          const h3 = Number(n.h3_ms) || 0, h2 = Number(n.h2_ms) || 0;
+          const ok = h3 > 0 || h2 > 0;
+          const bestMs = ok ? (h3 > 0 && (!h2 || h3 <= h2) ? h3 : h2) : 0;
+          const bestTr = ok ? (h3 > 0 && (!h2 || h3 <= h2) ? "h3" : "h2") : "";
+          const det = ok
+            ? ((h3 > 0 ? "H3 " + h3 + " ms" : "") + (h3 > 0 && h2 > 0 ? " · " : "") + (h2 > 0 ? "H2 " + h2 + " ms" : ""))
+            : "—";
+          return `<div class="sc-row ${ok ? "ok" : "skip"}">
+            <div class="sc-ico">${ok ? "✓" : "–"}</div>
+            <div class="sc-body">
+              <div class="sc-what" dir="ltr">${esc(n.endpoint)}:${esc(n.port)}</div>
+              <div class="sc-det" dir="ltr">${esc(det)}</div>
+            </div>
+            ${ok ? `<button type="button" class="btn btn-sm btn-green" data-act="warp_apply_pick" data-v1="${esc(n.endpoint)}" data-v2="${esc(n.port)}" data-v3="${esc(bestTr)}" data-v4="${esc(bestMs)}">${esc(t("apply"))}</button>` : ""}
+          </div>`;
+        }).join("");
+      }
+
       window.closeSelfcheck = function () {
         $("scModal").classList.remove("open");
       };
@@ -4253,6 +4356,7 @@
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
           window.closeSelfcheck();
+          window.closeWarpProbeModal();
           window.closeAddRuleModal();
           window.closeUpdModal();
           window.closeRollbackModal();
@@ -4652,6 +4756,11 @@
         const v4 = btn.getAttribute("data-v4") || "";
         if (["sc_opera_install", "sc_opera_enable", "sc_warp_probe"].includes(act)) {
           if (!btn.disabled) runRecommendation(act);
+        } else if (act === "warp_apply_pick") {
+          if (!btn.disabled && v1 && v2) {
+            nodeTest = Object.assign({}, nodeTest || {}, { best: { endpoint: v1, port: Number(v2), transport: v3 || "h3", ms: Number(v4) || 1 } });
+            transportAction("warp_apply");
+          }
         } else if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_migrate_test"].includes(act)) {
           if (!btn.disabled) transportAction(act);
         }
