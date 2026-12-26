@@ -169,7 +169,7 @@ fi
 echo "[4/5] Устанавливаю файлы FSR..."
 cp -f "$SRC_DIR/scripts/"*.sh /opt/share/fsr/scripts/
 chmod +x /opt/share/fsr/scripts/*.sh
-cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" /opt/share/fsr/www/
+cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/i18n.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" /opt/share/fsr/www/
 cp -f "$SRC_DIR/www/cgi-bin/api.cgi" /opt/share/fsr/www/cgi-bin/api.cgi
 chmod +x /opt/share/fsr/www/cgi-bin/api.cgi
 cp -f "$SRC_DIR/etc/lighttpd.conf.template" /opt/etc/fsr/lighttpd.conf.template
