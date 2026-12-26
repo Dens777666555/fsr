@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/i18n ]
   pull_request:
     branches: [ main ]
 
@@ -12,6 +12,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Offline panel translations
+        run: node --test tests/i18n.test.cjs
 
       - name: Install tools (shellcheck, jq, busybox-static)
         run: |
