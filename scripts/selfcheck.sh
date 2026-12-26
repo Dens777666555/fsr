@@ -57,9 +57,8 @@ else
 fi
 
 # 4. routes — Маршруты туннеля (table 199)
-rules_cnt="$(ip rule show 2>/dev/null | grep -c "lookup $TABLE" || echo 0)"
-rules_cnt="$(printf '%s' "$rules_cnt" | tr -d ' \t\r\n')"
-[ -n "$rules_cnt" ] || rules_cnt=0
+rules_cnt="$(ip rule show 2>/dev/null | awk -v t="lookup $TABLE" 'index($0, t) > 0 { n++ } END { print n + 0 }')"
+case "${rules_cnt:-}" in ''|*[!0-9]*) rules_cnt=0 ;; esac
 has_def=0
 ip route show table "$TABLE" 2>/dev/null | grep -q "default" && has_def=1
 if [ "$has_def" = "1" ] && [ "$rules_cnt" -gt 0 ] 2>/dev/null; then

@@ -130,7 +130,7 @@ sync_up() {
   fi
 
   fw_up || RULE_ERR=1
-  cnt="$(ip rule show | grep -c "lookup $TABLE" 2>/dev/null || echo 0)"
+  cnt="$(ip rule show 2>/dev/null | awk -v t="lookup $TABLE" 'index($0, t) > 0 { n++ } END { print n + 0 }')"
   fsr_log "routes-sync: table $TABLE synced ($cnt rules, lan=$LAN_NET, tg_backend=$TG_BACKEND, err=$RULE_ERR)"
   set +f
   return "$RULE_ERR"

@@ -72,7 +72,7 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.2.7 | Scope: $_scope"
+    echo "FSR Version: 0.2.8 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -322,8 +322,15 @@ EOF
   DISK_TEMP_C="$(fsr_read_disk_temp_c)"
   CT_CUR="$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo 0)"
   CT_MAX="$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)"
-  OPT_JSON="$(df -k /opt 2>/dev/null | awk 'NR==2 {printf "{\"used_mb\":%d,\"total_mb\":%d}", int($3/1024), int($2/1024)}')"
+  OPT_JSON="$(df -Pk /opt 2>/dev/null | awk 'NR==2 {printf "{\"used_mb\":%d,\"total_mb\":%d}", int($3/1024), int($2/1024)}')"
   [ -n "$OPT_JSON" ] || OPT_JSON='{"used_mb":0,"total_mb":0}'
+  [ -n "$MEM_JSON" ] || MEM_JSON='{"total_mb":0,"used_mb":0,"avail_mb":0,"proc_mb":0,"cache_mb":0}'
+  [ -n "$CPU_JSON" ] || CPU_JSON='{"total":0,"cores":[]}'
+  case "${CT_CUR:-}" in ''|*[!0-9]*) CT_CUR=0 ;; esac
+  case "${CT_MAX:-}" in ''|*[!0-9]*) CT_MAX=0 ;; esac
+  case "${UP_SEC:-}" in ''|*[!0-9]*) UP_SEC=0 ;; esac
+  case "${TEMP_C:-}" in ''|*[!0-9-]*) TEMP_C=0 ;; esac
+  case "${DISK_TEMP_C:-}" in ''|*[!0-9-]*) DISK_TEMP_C=0 ;; esac
 
   MODEL="$(fsr_detect_model)"
   ARCH="$(fsr_detect_arch)"
@@ -332,9 +339,8 @@ EOF
   LAN_IP="$(fsr_detect_lan_ip "$LAN_IFACE")"
   [ -n "$LAN_IP" ] || LAN_IP="192.168.1.1"
 
-  RULES_CNT="$(ip rule show 2>/dev/null | grep -c "lookup $TABLE" || echo 0)"
-  RULES_CNT="$(printf '%s' "$RULES_CNT" | tr -d ' \t\r\n')"
-  [ -n "$RULES_CNT" ] || RULES_CNT=0
+  RULES_CNT="$(ip rule show 2>/dev/null | awk -v t="lookup $TABLE" 'index($0, t) > 0 { n++ } END { print n + 0 }')"
+  case "${RULES_CNT:-}" in ''|*[!0-9]*) RULES_CNT=0 ;; esac
   FWD_PKTS="$(iptables -L FORWARD -v -n -x 2>/dev/null | awk '/usque-masque|fsr-masque/ { s += $1 } END { printf "%d", s + 0 }')"
   [ -n "$FWD_PKTS" ] || FWD_PKTS=0
 
@@ -353,7 +359,8 @@ EOF
     [ "$D2K_LIVE_AGE" -lt 0 ] 2>/dev/null && D2K_LIVE_AGE=0
   fi
 
-  D2K_JSON='{"present":false,"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
+  D2K_DEFAULT='{"present":false,"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
+  D2K_JSON="$D2K_DEFAULT"
   if [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
     UPD_ARG="null"
     if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
@@ -427,7 +434,8 @@ EOF
         }] | sort_by(-.targets)),
         update: $upd
       }
-    ' /tmp/d2k/live.json 2>/dev/null || echo "$D2K_JSON")"
+    ' /tmp/d2k/live.json 2>/dev/null || echo "$D2K_DEFAULT")"
+    [ -n "$D2K_JSON" ] || D2K_JSON="$D2K_DEFAULT"
   fi
 
   USQUE_COLO="HEL"
@@ -506,13 +514,20 @@ EOF
       | unique_by(.target)
       | .[0:12]
     ' /tmp/d2k/live.json 2>/dev/null || echo '[]')"
+    [ -n "$WARP_RECS" ] || WARP_RECS='[]'
   fi
 
-  MODEL_JSON="$(printf '%s' "$MODEL" | jq -Rs .)"
-  EP_JSON="$(printf '%s' "$USQUE_EP" | jq -Rs .)"
-  COLO_JSON="$(printf '%s' "$USQUE_COLO" | jq -Rs .)"
-  EXT_DNS_JSON="$(printf '%s' "$EXTERNAL_DNS_IP" | jq -Rs .)"
-  SDNS_PROV_JSON="$(printf '%s' "$SMARTDNS_AI_PROVIDER" | jq -Rs .)"
+  MODEL_JSON="$(printf '%s' "$MODEL" | jq -Rs . 2>/dev/null || echo '""')"
+  [ -n "$MODEL_JSON" ] || MODEL_JSON='""'
+  EP_JSON="$(printf '%s' "$USQUE_EP" | jq -Rs . 2>/dev/null || echo '""')"
+  [ -n "$EP_JSON" ] || EP_JSON='""'
+  COLO_JSON="$(printf '%s' "$USQUE_COLO" | jq -Rs . 2>/dev/null || echo '"HEL"')"
+  [ -n "$COLO_JSON" ] || COLO_JSON='"HEL"'
+  EXT_DNS_JSON="$(printf '%s' "$EXTERNAL_DNS_IP" | jq -Rs . 2>/dev/null || echo '""')"
+  [ -n "$EXT_DNS_JSON" ] || EXT_DNS_JSON='""'
+  SDNS_PROV_JSON="$(printf '%s' "$SMARTDNS_AI_PROVIDER" | jq -Rs . 2>/dev/null || echo '"comss"')"
+  [ -n "$SDNS_PROV_JSON" ] || SDNS_PROV_JSON='"comss"'
+  [ -n "$CSRF_JSON" ] || CSRF_JSON='""'
 
   DNS_ACTIVE_MODE="$SMARTDNS_MODE"
   if [ -n "$EXTERNAL_DNS_IP" ] && [ "$SMARTDNS_MODE" != "local" ] && [ "$SMARTDNS_MODE" != "system" ]; then
@@ -522,7 +537,7 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.2.7",
+  "version": "0.2.8",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -1564,7 +1579,7 @@ case "$ACTION" in
   check_all_updates)
     require_post_csrf
     # 1. FSR
-    FSR_CUR="0.2.7"
+    FSR_CUR="0.2.8"
     # 2. D2K
     D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
     D2K_AVAIL=false
@@ -1622,7 +1637,7 @@ case "$ACTION" in
         ok: true,
         ts: $ts,
         items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.2.7 (проверяйте новые релизы на GitHub)"},
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.2.8 (проверяйте новые релизы на GitHub)"},
           {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
           {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
           {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}

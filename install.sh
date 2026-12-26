@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR (Free Smart Router) hardened idempotent installer v0.2.7 for Keenetic / Netcraze Entware
+# FSR (Free Smart Router) hardened idempotent installer v0.2.8 for Keenetic / Netcraze Entware
 # Supports:
 #   sh install.sh            (smart inventory: skip up-to-date, update outdated, install missing)
 #   sh install.sh --adopt    (non-destructive adopt of already running S97usque + S99d2k + external DNS)
@@ -27,7 +27,7 @@ done
 . "$SRC_DIR/scripts/lib.sh"
 
 echo "=============================================="
-echo "  FSR v0.2.7 — Умный установщик (Keenetic/Entware)"
+echo "  FSR v0.2.8 — Умный установщик (Keenetic/Entware)"
 [ "$DRY_RUN" = "1" ] && echo "  РЕЖИМ: --dry-run (только опрос, без изменений)"
 echo "=============================================="
 
