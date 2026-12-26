@@ -20,7 +20,8 @@ done
 
 if [ -f /etc/openwrt_release ]; then
   PATH=/usr/sbin:/usr/bin:/sbin:/bin
-  if [ ! -f /usr/share/fsr/.installed ]; then
+  if [ -L /usr/share/fsr ] || [ -L /etc/fsr ] || [ -L /etc/init.d/fsr ] ||
+     ! grep -qx 'FSR OpenWrt' /usr/share/fsr/.installed 2>/dev/null; then
     echo "[FSR] Не найдена установка FSR для OpenWrt. Ничего не удалено." >&2
     exit 1
   fi

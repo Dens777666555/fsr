@@ -65,13 +65,23 @@ for binary in curl jq uhttpd iptables; do
 done
 chmod 755 "$root/usr/sbin/"* "$root/usr/bin/opkg" "$root/etc/rc.common"
 
+# Refuse to adopt a same-named file or a non-FSR installation.
+printf 'unrelated\n' > "$root/usr/bin/fsr"
+if run_image /bin/sh /src/install.sh --adopt --dry-run >/dev/null 2>&1; then exit 1; fi
+grep -qx unrelated "$root/usr/bin/fsr"
+rm "$root/usr/bin/fsr"
 run_image /bin/sh /src/install.sh --dry-run --adopt
 [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] || exit 1
 run_image /bin/sh /src/install.sh --adopt
-grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params"
-grep -q '^LAN_IFACE="br-lan"' "$root/etc/fsr/fsr.conf"
-grep -q '^ROUTE_TABLE="198"' "$root/etc/fsr/fsr.conf"
-grep -q '^OPERA_ENABLED="0"' "$root/etc/fsr/fsr.conf"
+echo 'Checking procd parameters and installed settings'
+cat "$root/tmp/params"
+grep -E '^(LAN_IFACE|FSR_PORT|ROUTE_TABLE|OPERA_ENABLED)=' "$root/etc/fsr/fsr.conf"
+grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params" ||
+  { echo 'bad panel command' >&2; exit 1; }
+for expected in 'LAN_IFACE="br-lan"' 'ROUTE_TABLE="198"' 'OPERA_ENABLED="0"'; do
+  grep -q "^$expected" "$root/etc/fsr/fsr.conf" || { echo "missing $expected" >&2; exit 1; }
+done
+echo 'Checking optional binaries, CGI permissions and static assets'
 [ ! -e "$root/usr/bin/opera-proxy" ] && [ ! -e "$root/usr/share/fsr/bin/usque" ] || exit 1
 [ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
 cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
@@ -79,6 +89,10 @@ printf 'owner\n' > "$root/usr/bin/opera-proxy"
 printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
 run_image /bin/sh /src/install.sh
 grep -q '192.0.2.78' "$root/etc/fsr/presets/custom.list"
+mv "$root/usr/share/fsr/.installed" "$root/tmp/installed"
+printf 'unknown\n' > "$root/usr/share/fsr/.installed"
+if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
+mv "$root/tmp/installed" "$root/usr/share/fsr/.installed"
 run_image /bin/sh /usr/share/fsr/uninstall.sh
 [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] && [ ! -e "$root/etc/init.d/fsr" ] || exit 1
 grep -q '^disable' "$root/tmp/params"

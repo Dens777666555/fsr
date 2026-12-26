@@ -61,10 +61,13 @@ inventory_openwrt() {
   command -v nft >/dev/null 2>&1 || die "Не найден nft (требуется fw4)."
   command -v opkg >/dev/null 2>&1 || die "Не найден opkg."
   fsr_valid_ipv4_or_cidr "$LAN_IP" && [ "$LAN_IP" != 0.0.0.0 ] || die "Нет LAN IPv4 на $LAN_IFACE."
+  for _dest in "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE" "$FSR_ETC"; do
+    [ ! -L "$_dest" ] || die "Символическая ссылка на месте установки: $_dest"
+    if [ -e "$_dest" ] && ! grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null; then
+      die "Путь уже занят: $_dest"
+    fi
+  done
   if [ ! -f "$FSR_SHARE/.installed" ]; then
-    for _dest in "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE" "$FSR_ETC"; do
-      if [ -e "$_dest" ] || [ -L "$_dest" ]; then die "Путь уже занят: $_dest"; fi
-    done
     if nft list table inet fsr_masque >/dev/null 2>&1; then
       die "Таблица inet fsr_masque уже занята."
     fi
