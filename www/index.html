@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=3"></script>
+  <script src="/i18n.js?v=4"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -662,6 +662,10 @@
     }
     .d2k-title { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
     .d2k-sub { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); }
+    .d2k-update { min-width: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+    .d2k-update > div + div { margin-block-start: 4px; }
+    #d2kTabUpdate:not([hidden]) { margin-block-start: 12px; }
+    #updList .d2k-update { font-size: 12px; margin-block-start: 3px; }
     .subsec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
     .subsec-head h3 { margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
     .subsec-head span { font-size: 12.5px; color: var(--muted); }
@@ -1089,7 +1093,7 @@
     .flow-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .flow-chip, .flow-d2k-tile { min-width: 0; overflow-wrap: anywhere; }
     .flow-d2k-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    [lang="ar"] .seg-btn, [lang="ar"] .card-head h2, [lang="ar"] .mod-name { line-height: 1.4; }
+    [dir="rtl"] .seg-btn, [dir="rtl"] .card-head h2, [dir="rtl"] .mod-name { line-height: 1.4; }
     [dir="rtl"] .tbl-wrap { box-shadow: inset 12px 0 12px -12px rgba(0,0,0,0.22); }
     [dir="rtl"] :is(input, textarea)::placeholder { direction: rtl; text-align: right; }
     [dir="rtl"] #addRuleBulkText::placeholder { direction: ltr; text-align: left; }
@@ -1195,6 +1199,7 @@
               <option value="en" lang="en">EN</option>
               <option value="zh" lang="zh">中文</option>
               <option value="ar" lang="ar">عربي</option>
+              <option value="fa" lang="fa">فارسی</option>
             </select>
             <button class="btn btn-icon" onclick="toggleTheme()" title="Сменить тему" data-i18n-title="theme"><span id="themeIcon">☾</span></button>
           </div>
@@ -1560,7 +1565,7 @@
               <button id="btnD2kPower" class="btn btn-red" onclick="stopD2k()" data-i18n="stopD2k">Остановить D2K</button>
             </div>
           </div>
-
+          <div id="d2kHeroUpdate" class="d2k-update" role="status" hidden></div>
           <!-- Live Searches (#8 fixed-height) -->
           <div>
             <div class="subsec-head">
@@ -1611,12 +1616,13 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-green" onclick="checkD2kUpdate()" data-i18n="checkUpdates">Проверить обновления</button>
-              <button class="btn btn-blue" data-act="install_d2k" data-i18n="installUpdate">Установить обновление</button>
+              <button class="btn btn-blue hidden" data-act="install_d2k" data-i18n="installUpdate">Установить обновление</button>
               <button class="btn btn-blue" onclick="restartD2k()" data-i18n="restart">Перезапуск</button>
               <button class="btn btn-amber" onclick="clearD2kFound()" data-i18n="clearPlans">Очистить подобранное</button>
               <button id="btnD2kPower2" class="btn btn-red" onclick="stopD2k()" data-i18n="stopD2k">Остановить D2K</button>
             </div>
           </div>
+          <div id="d2kTabUpdate" class="d2k-update" role="status" hidden></div>
         </div>
         <div class="grid-5 tabular">
           <div class="glass stat-tile"><div class="lbl" data-i18n="familyCount">Семейств</div><div id="dtFam" class="val indigo-txt">0</div></div>
@@ -2038,7 +2044,7 @@
       <div class="sc-head">
         <div>
           <h2 id="updTitle" class="sc-title" data-i18n="updates">Обновления компонентов</h2>
-          <div id="updSummary" class="sc-sub" data-i18n="versions">Проверка версий FSR, D2K, usque и SmartDNS</div>
+          <div id="updSummary" role="status" class="sc-sub" data-i18n="versions">Проверка версий FSR, D2K, usque и SmartDNS</div>
         </div>
         <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" data-act="close_updates">✕</button>
       </div>
@@ -2620,19 +2626,8 @@
         // D2K Hero
         $("d2kModeBadge").textContent = t("modeValue", modeName);
         $("d2kVerBadge").textContent = d2k.version || t("notFound");
-        const d2kUpd = d2k.update || null;
-        const d2kLatId = d2kUpd ? ((d2kUpd.latest && typeof d2kUpd.latest === "object") ? (d2kUpd.latest.release_id || d2kUpd.latest.version || "") : (d2kUpd.latest || d2kUpd.version || "")) : "";
-        const d2kBusy = !!(d2kUpd && d2kUpd.busy === "installing");
-        const d2kHasUpd = !!(d2kUpd && (d2kUpd.available || (d2kLatId && d2k.version && d2kLatId !== d2k.version)));
-        const btnInstHero = $("btnD2kInstallHero");
-        if (btnInstHero) {
-          btnInstHero.classList.toggle("hidden", !d2kHasUpd && !d2kBusy);
-          btnInstHero.textContent = d2kBusy ? t("updatingD2k") : t("installUpdate");
-        }
-        document.querySelectorAll('[data-act="install_d2k"]').forEach(button => {
-          button.dataset.busy = d2kBusy ? "1" : "0";
-          button.disabled = d2kBusy || updateBusy;
-        });
+        if (refresh && d2kView) showD2kUpdate(d2kView);
+        else syncD2kUpdate(d2k.update, d2k.version);
         const m = d2k.measurements || {};
         $("d2kHeroSub").textContent = d2k.present
           ? t("d2kSummary", d2k.queue, m.active, m.limit, m.queued, d2k.targets_count)
@@ -3526,35 +3521,148 @@
           .forEach(button => { button.disabled = busy || button.dataset.busy === "1"; });
       }
 
+      // The release ID identifies the build. A display version alone cannot prove installation.
+      function d2kUpdateInfo(update, fallback = "") {
+        const u = update || {};
+        const text = value => typeof value === "string" ? value.trim() : "";
+        const latest = u.latest && typeof u.latest === "object" ? u.latest : {};
+        const current = text(u.current) || text(fallback);
+        const release = text(latest.release_id);
+        const target = release || text(latest.version) || text(u.latest) || text(u.version);
+        const version = text(latest.version) || target;
+        const lines = Array.isArray(latest.notes) ? latest.notes.map(text).join("\n") : text(latest.notes);
+        const notes = Array.from(lines.replace(/\s+/g, " ").trim());
+        // D2K initializes last_ok=false before any attempt. The empty initial
+        // record has a zero timestamp and no result message.
+        const attempted = u.last_utc !== 0 || u.install_seq > 0 || text(u.last_message);
+        let phase = "idle";
+        if (u.busy === "installing") phase = "installing";
+        else if (u.last_ok === false && attempted) phase = "failed";
+        else if (u.last_ok === true && release && u.current === release) phase = "installed";
+        const offered = u.available === true || !!(target && current && target !== current);
+        return {current, version, target, phase, busy: phase === "installing",
+          sequence: u.install_seq, timestamp: u.last_utc,
+          available: offered && phase !== "installed" && phase !== "installing",
+          warning: phase === "failed" ? text(u.last_message) : "",
+          notes: notes.length > 220 ? notes.slice(0, 219).join("") + "…" : notes.join("")};
+      }
+
+      function d2kLabel(info) {
+        switch (info.phase) {
+          case "installing": return t("d2kInstalling");
+          case "waiting": return t("d2kWaiting");
+          case "unknown": return t("d2kUnknown");
+          case "installed": return t("d2kInstalled", info.version);
+          case "failed": return t("d2kInstallFailed");
+          default: return info.available ? t("newD2k", info.version || "—") : "";
+        }
+      }
+
+      // Only the labels are local. Release notes and failures are untrusted plain text.
+      function d2kDetails(info) {
+        const label = info.busy ? "" : d2kLabel(info);
+        const tone = info.phase === "installed" ? "ok-txt" :
+          info.phase === "failed" || info.phase === "unknown" ? "warn-txt" : "accent-txt";
+        const message = info.warning ? ` <bdi dir="auto">${esc(info.warning)}</bdi>` : "";
+        const status = label ? `<div class="${tone}"><strong>${esc(label)}</strong>${message}</div>` : "";
+        const notes = info.notes ? `<div class="muted"><strong>${esc(t("d2kChanges"))}</strong> · <bdi dir="auto">${esc(info.notes)}</bdi></div>` : "";
+        return status + notes;
+      }
+
+      let d2kView = null;
+      let d2kRequest = null;
+
+      function showD2kUpdate(info) {
+        d2kView = info;
+        const details = d2kDetails(info);
+        for (const id of ["d2kHeroUpdate", "d2kTabUpdate"]) {
+          const box = $(id);
+          box.innerHTML = details;
+          box.hidden = !details;
+        }
+        document.querySelectorAll('[data-act="install_d2k"]').forEach(button => {
+          button.classList.toggle("hidden", !info.available && !info.busy);
+          button.dataset.busy = info.busy ? "1" : "0";
+          button.disabled = info.busy || updateBusy;
+          button.textContent = info.busy ? d2kLabel(info) : t("installUpdate");
+        });
+        const item = lastUpdates && lastUpdates.items.find(it => it.id === "d2k");
+        if (item) {
+          item.info = info;
+          item.current = info.current;
+          item.latest = info.version;
+          item.busy = info.busy;
+          item.available = info.available && !item.failed;
+          renderUpdates(lastUpdates);
+        }
+      }
+
+      // Share the regular status poll with the modal, even while live.json is absent.
+      // An accepted command can precede D2K's first write. Ignore the previous result
+      // briefly and allow another attempt if no fresh status arrives.
+      function syncD2kUpdate(update, fallback, force = false) {
+        const info = d2kUpdateInfo(update, fallback);
+        if (!update && !d2kRequest && d2kView && d2kView.busy) {
+          d2kRequest = { previous: d2kView, until: Date.now() + 12000 };
+        }
+        if (d2kRequest) {
+          const prev = d2kRequest.previous;
+          // install_seq changes even when two attempts finish in the same second.
+          const fresh = !prev || info.sequence !== prev.sequence || info.timestamp !== prev.timestamp ||
+            info.current !== prev.current || info.phase !== prev.phase || info.warning !== prev.warning;
+          if (info.busy || (fresh && info.phase !== "idle")) {
+            d2kRequest = null;
+          } else {
+            info.busy = Date.now() < d2kRequest.until;
+            if (info.busy) info.available = false;
+            info.phase = info.busy ? "waiting" : "unknown";
+            info.warning = "";
+          }
+        }
+        if (force || JSON.stringify(d2kView) !== JSON.stringify(info)) showD2kUpdate(info);
+      }
+
       function renderUpdates(r) {
         const summary = [];
-        if (r.items.some(canUpdate)) summary.push(t("available"));
+        const d2k = r.items.find(it => it.id === "d2k");
+        if (d2k && d2k.busy) summary.push(d2k.info ? d2kLabel(d2k.info) : t("d2kWorking"));
+        if (d2k && d2k.info && ["failed", "unknown"].includes(d2k.info.phase)) summary.push(d2kLabel(d2k.info));
+        if (r.items.some(it => !it.busy && canUpdate(it))) summary.push(t("available"));
         if (r.items.some(it => it.failed)) summary.push(t("partialCheck"));
         if (!summary.length) summary.push(t(r.items.some(it => it.result) ? "checkAgain" : "upToDate"));
         $("updSummary").textContent = [...summary, r.ts].filter(Boolean).join(" • ");
         $("updList").innerHTML = r.items.map(it => {
           const available = canUpdate(it);
-          const flag = it.failed ? "fail" : available ? "warn" : "ok";
-          const note = it.result ? t(it.result, it.name) : message(it.note);
+          const info = it.info;
+          const warning = info && (info.phase === "failed" || info.phase === "unknown");
+          const flag = it.failed ? "fail" : warning || it.busy || available ? "warn" : "ok";
+          const icon = it.failed || warning ? "!" : it.busy ? "…" : available ? "↑" : "✓";
+          const label = it.busy ? (info ? d2kLabel(info) : t("d2kInstalling")) : t("componentUpdate");
+          const note = info && !it.failed ? t(info.current && info.target ? "currentVersion" : "noData") :
+            it.result ? t(it.result, it.name) : message(it.note);
+          const details = info ? d2kDetails(info) : "";
+          const showNote = it.failed || !info || (!d2kLabel(info) && !info.notes);
           return `<div class="sc-row ${flag}">
-            <span class="sc-ico ${flag}">${it.failed ? "!" : available ? "↑" : "✓"}</span>
+            <span class="sc-ico ${flag}">${icon}</span>
             <div class="sc-body">
               <div class="sc-line1">
                 <span class="sc-name">${esc(message(it.name))}</span>
-                <span class="sc-detail" dir="ltr">${esc(message(it.current))}${available ? ' → ' + esc(message(it.latest)) : ''}</span>
+                <span class="sc-detail" dir="ltr">${esc(message(it.current))}${available && it.latest ? ' → ' + esc(message(it.latest)) : ''}</span>
               </div>
-              <div class="sc-what">${esc(note)}</div>
+              ${showNote ? `<div class="sc-what">${esc(note)}</div>` : ""}
+              ${details ? `<div class="d2k-update">${details}</div>` : ""}
             </div>
-            ${available ? `<button class="btn btn-sm btn-green" data-act="update_component" data-v1="${it.id}" data-busy="${it.busy ? "1" : "0"}" ${updateBusy || it.busy ? "disabled" : ""}>${t("componentUpdate")}</button>` : ""}
+            ${available || (it.id === "d2k" && it.busy) ? `<button class="btn btn-sm btn-green" data-act="update_component" data-v1="${it.id}" data-busy="${it.busy ? "1" : "0"}" ${updateBusy || it.busy ? "disabled" : ""}>${esc(label)}</button>` : ""}
           </div>`;
         }).join("");
       }
 
       async function installComponent(id, standalone = false) {
-        if (updateBusy) return;
+        if (updateBusy || (id === "d2k" && d2kView && d2kView.busy)) return;
         const item = lastUpdates && lastUpdates.items.find(it => it.id === id);
         if (standalone ? id !== "d2k" : !item || item.busy || !canUpdate(item)) return;
         if (!confirm(id === "d2k" ? t("askUpdateD2k") : t("askComponentUpdate", message(item.name)))) return;
+        const previous = d2kView;
         setUpdateBusy(true);
         let reloading = false;
         try {
@@ -3566,8 +3674,15 @@
             setTimeout(() => window.location.reload(), 8000);
             return;
           }
-          const result = id === "d2k" ? "updatingD2k" : "componentUpdated";
-          toast(t(result, item && item.name));
+          if (id === "d2k") {
+            if (!r.started) return toast(t("d2kUnknown"));
+            d2kRequest = { previous, until: Date.now() + 12000 };
+            showD2kUpdate({ ...previous, phase: "waiting", busy: true, available: false, warning: "" });
+            poll();
+            return;
+          }
+          const result = "componentUpdated";
+          toast(t(result, item.name));
           if (item) {
             item.available = false;
             item.result = result;
@@ -3591,7 +3706,9 @@
           const r = await apiPost("check_all_updates");
           if (!r || !r.ok || !Array.isArray(r.items)) throw new Error("bad");
           lastUpdates = r;
-          renderUpdates(r);
+          const d2k = r.items.find(it => it.id === "d2k");
+          if (d2k && d2k.update) syncD2kUpdate(d2k.update, d2k.current, true);
+          else renderUpdates(r);
         } catch (_) {
           $("updSummary").textContent = t("checkError");
           $("updList").innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">${t("updateCheckError")}</div></div></div>`;
@@ -3905,14 +4022,9 @@
         try {
           const r = await apiPost("d2k_update_check");
           if (!r.ok) { toast(requestError(r, "updatesError")); return; }
-          const u = r.update || null;
-          const cur = (lastStatus && lastStatus.d2k && lastStatus.d2k.version) || (u && u.current) || "";
-          const latId = u ? ((u.latest && typeof u.latest === "object") ? (u.latest.release_id || u.latest.version || "") : (u.latest || u.version || "")) : "";
-          const latLbl = u && u.latest && typeof u.latest === "object" ? (u.latest.version || u.latest.release_id || latId) : latId;
-          const avail = !!(u && (u.available || (latId && cur && latId !== cur)));
-          if (avail) toast(t("newD2k", latLbl || "—"));
-          else toast(t("currentD2k", cur || "OK"));
-          poll();
+          const fallback = r.version || (lastStatus && lastStatus.d2k && lastStatus.d2k.version);
+          syncD2kUpdate(r.update, fallback, true);
+          toast(d2kLabel(d2kView) || t("currentD2k", d2kView.current || "—"));
         } catch (_) { toast(t("updatesError")); }
       };
 

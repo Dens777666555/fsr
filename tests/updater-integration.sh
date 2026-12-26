@@ -204,3 +204,50 @@ done
 
 [ -z "$(find "$FSR_RUN" "$FSR_SHARE/bin" -name 'update.*' -o -name '*.update.*' -o -name updater.lock)" ]
 echo 'PASS: SmartDNS package and service isolation, stale PID and failed opkg index'
+
+# Use private D2K state and a recording stub. A restart may temporarily remove live.json.
+TEST_PLATFORM=keenetic_entware
+token=fixture-token
+bearer=""
+mkdir -p "$box/d2k/state" "$box/traffic"
+sed "s|/opt/d2k/|$box/d2k/|g;s|/tmp/d2k/|$box/traffic/|g;s|/opt/etc/init.d/S99d2k|$box/fake-init|g" \
+  "$ROOT/www/cgi-bin/api.cgi" > "$FSR_WWW/cgi-bin/api.cgi"
+printf '#!/bin/sh\necho "$*" >> "$FSR_RUN/d2k.calls"\n' > "$box/d2k/d2k-update.sh"
+cp "$box/d2k/d2k-update.sh" "$box/fake-init"
+chmod 755 "$box/d2k/d2k-update.sh" "$box/fake-init" "$FSR_WWW/cgi-bin/api.cgi"
+printf 'r1\n' > "$box/d2k/release-id"
+upd="$box/d2k/state/update.json"
+cat > "$upd" <<'UPD'
+{"current":"r1","latest":{"release_id":"r2","version":"v2","notes":"<img>"},"busy":"installing","last_ok":false,"last_utc":0,"install_seq":0}
+UPD
+cgi GET status
+jq -e '.d2k | .present==false and .version=="r1" and .update.last_ok==false and
+  .update.busy=="installing" and .update.latest.notes=="<img>"' "$box/json" >/dev/null
+cgi POST check_all_updates
+jq -e '.items[1] | .id=="d2k" and .busy and .latest=="r2" and .update.latest.notes=="<img>"' "$box/json" >/dev/null
+cgi POST d2k_update_check
+jq -e '.ok and .update.busy=="installing"' "$box/json" >/dev/null
+cgi POST d2k_update_install
+jq -e '.ok==false and (.error|length)>0' "$box/json" >/dev/null
+[ ! -e "$FSR_RUN/d2k.calls" ]
+
+printf 'broken\n' > "$box/traffic/live.json"
+jq '.busy="" | .last_utc=15 | .install_seq=1 | .last_message="<retry>"' "$upd" > "$box/failed"
+cp "$box/failed" "$upd"
+cgi GET status
+jq -e '.d2k | .present==false and .update.last_ok==false and .update.last_message=="<retry>"' "$box/json" >/dev/null
+cgi POST check_all_updates
+jq -e '.items[1] | .available and (.busy|not) and .update.install_seq==1 and .update.last_message=="<retry>"' "$box/json" >/dev/null
+printf '{}\n' > "$box/traffic/live.json"
+jq '.current="r2" | .last_ok=true | .install_seq=2 | .latest.notes=["one","two"]' "$box/failed" > "$upd"
+cgi GET status
+jq -e '.d2k.present and (.d2k.update | .last_ok and .current==.latest.release_id and .latest.notes=="one\ntwo")' "$box/json" >/dev/null
+TEST_PLATFORM=openwrt
+cgi GET status
+jq -e '.d2k.present==false and .d2k.update==null' "$box/json" >/dev/null
+TEST_PLATFORM=keenetic_entware
+printf '{}\n{}\n' > "$upd"
+cgi GET status
+jq -e '.d2k.present and .d2k.update==null' "$box/json" >/dev/null
+[ "$(cat "$FSR_RUN/d2k.calls")" = check ]
+echo 'PASS: D2K update status independent of live traffic, busy guard and explicit checks only'

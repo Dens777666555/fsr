@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater ]
+    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui ]
   pull_request:
     branches: [ main ]
 

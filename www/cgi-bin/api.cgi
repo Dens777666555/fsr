@@ -269,6 +269,46 @@ list_entries_json() {
   ' "$file" | jq -Rs 'split("\n") | map(select(length > 0) | split("\t") | {ip: .[0], comment: (.[1] // "")})' 2>/dev/null || echo '[]'
 }
 
+# The updater keeps its own state while the D2K traffic engine restarts.
+# Read one complete object. Do not coalesce last_ok with // (false is meaningful).
+read_d2k_update() {
+  D2K_VER=""
+  D2K_UPDATE=null
+  [ "$FSR_PLATFORM" != openwrt ] || return 0
+  D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n')"
+  [ -r /opt/d2k/state/update.json ] || return 0
+  D2K_UPDATE="$(jq -cse '
+    select(length==1) | .[0] | select(type=="object")
+    | if (.latest | type)=="object" then
+        .latest.notes |= (
+          if type=="array" then map(select(type=="string")) | join("\n")
+          elif type=="string" then . else "" end | .[:512])
+      else . end
+    | if (.last_message | type)=="string" then .last_message |= .[:2048] else . end
+    | select((tojson | utf8bytelength) < 65536)
+  ' /opt/d2k/state/update.json 2>/dev/null)" || D2K_UPDATE=null
+}
+
+d2k_installing() {
+  [ "$D2K_UPDATE" != null ] &&
+    printf '%s' "$D2K_UPDATE" | jq -e '.busy=="installing"' >/dev/null 2>&1
+}
+
+# Only explicit user checks can contact D2K. Never compete with an installation.
+check_d2k_update() {
+  read_d2k_update
+  D2K_SUPPORTED=false
+  D2K_FAILED=false
+  if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/d2k/d2k-update.sh ]; then
+    D2K_SUPPORTED=true
+    if ! d2k_installing; then
+      /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || D2K_FAILED=true
+      read_d2k_update
+      [ "$D2K_UPDATE" != null ] || D2K_FAILED=true
+    fi
+  fi
+}
+
 emit_status() {
   IFACE="${USQUE_IFACE:-usque0}"
   TABLE="${ROUTE_TABLE:-199}"
@@ -388,13 +428,13 @@ EOF
   fi
   [ -n "$FWD_PKTS" ] || FWD_PKTS=0
 
+  read_d2k_update
   if [ "$FSR_PLATFORM" = openwrt ]; then
     PROCS_JSON="[$(proc_info_json usque),$(proc_info_json "$FSR_HTTPD" fsr-none),$(proc_info_json smartdns)]"
-    D2K_VER=""; D2K_MODE=off; D2K_QUEUE=2000
+    D2K_MODE=off; D2K_QUEUE=2000
   else
     PROCS_JSON="[$(proc_info_json usque),$(proc_info_json d2kd),$(proc_info_json d2kc),$(proc_info_json d2ktg),$(proc_info_json lighttpd fsr-none),$(proc_info_json smartdns)]"
-
-    D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
+    # Traffic configuration is independent of update.json.
     D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
     D2K_QUEUE="$(awk -F= '/^QUEUE_NUM=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo '2000')"
   fi
@@ -409,13 +449,9 @@ EOF
   fi
 
   D2K_DEFAULT='{"present":false,"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
-  D2K_JSON="$D2K_DEFAULT"
+  D2K_JSON=""
   if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
-    UPD_ARG="null"
-    if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
-      UPD_ARG="$(jq -c . /opt/d2k/state/update.json 2>/dev/null || echo null)"
-    fi
-    D2K_JSON="$(jq -c --arg ver "$D2K_VER" --arg mode "$D2K_MODE" --argjson qnum "${D2K_QUEUE:-2000}" --argjson age "${D2K_LIVE_AGE:--1}" --argjson upd "$UPD_ARG" '
+    D2K_JSON="$(jq -cse --arg ver "$D2K_VER" --arg mode "$D2K_MODE" --argjson qnum "${D2K_QUEUE:-2000}" --argjson age "${D2K_LIVE_AGE:--1}" --argjson upd "$D2K_UPDATE" '
       def phase_step($p):
         (($p // "") | ascii_downcase) as $s |
         if ($s | contains("подтвержден")) then 6
@@ -436,7 +472,7 @@ EOF
         elif $tr == 6 then "TCP"
         else "TCP" end;
 
-      {
+      select(length==1) | .[0] | select(type=="object") | {
         present: true,
         version: $ver,
         mode: $mode,
@@ -483,9 +519,13 @@ EOF
         }] | sort_by(-.targets)),
         update: $upd
       }
-    ' /tmp/d2k/live.json 2>/dev/null || echo "$D2K_DEFAULT")"
-    [ -n "$D2K_JSON" ] || D2K_JSON="$D2K_DEFAULT"
+    ' /tmp/d2k/live.json 2>/dev/null)" || D2K_JSON=""
   fi
+  if [ -z "$D2K_JSON" ] && { [ -n "$D2K_VER" ] || [ "$D2K_UPDATE" != null ]; }; then
+    D2K_JSON="$(printf '%s' "$D2K_DEFAULT" | jq -c --arg ver "$D2K_VER" --argjson upd "$D2K_UPDATE" \
+      '.version=$ver | .update=$upd' 2>/dev/null)" || D2K_JSON=""
+  fi
+  [ -n "$D2K_JSON" ] || D2K_JSON="$D2K_DEFAULT"
 
   fsr_warp_location "$IFACE" "$USQUE_UP"
   if [ "$USQUE_UP" = true ] && [ -z "$USQUE_COLO" ] && [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/usque.log ]; then
@@ -1411,21 +1451,22 @@ case "$ACTION" in
     ;;
   d2k_update_check)
     require_post_csrf
-    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/d2k/d2k-update.sh ]; then
-      /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || true
-      fsr_log "d2k update-check executed"
-      if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
-        printf '{"ok":true,"update":%s}\n' "$(jq -c . /opt/d2k/state/update.json)"
-      else
-        printf '{"ok":true,"update":null,"version":%s}\n' "$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' | jq -Rs .)"
-      fi
-    else
+    check_d2k_update
+    if [ "$D2K_SUPPORTED" != true ]; then
       printf '{"ok":false,"error":"d2k-update.sh not found"}\n'
+    elif [ "$D2K_FAILED" = true ]; then
+      printf '{"ok":false,"error":"Не удалось проверить обновления D2K"}\n'
+    else
+      jq -cn --arg version "$D2K_VER" --argjson update "$D2K_UPDATE" \
+        '{ok:true,version:$version,update:$update}'
     fi
     ;;
   d2k_update_install)
     require_post_csrf
-    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
+    read_d2k_update
+    if d2k_installing; then
+      printf '{"ok":false,"error":"Идёт установка обновления D2K..."}\n'
+    elif [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
       /opt/etc/init.d/S99d2k update-install >/dev/null 2>&1 &
       fsr_log "d2k update-install triggered"
       printf '{"ok":true,"started":true}\n'
@@ -1760,48 +1801,29 @@ case "$ACTION" in
     require_post_csrf
     . "$FSR_SCRIPTS/updater.sh"
     FSR_ITEM="$(fsr_update_github_item fsr)"
-    # 2. D2K
-    D2K_CUR=""
-    if [ "$FSR_PLATFORM" != openwrt ]; then
-      D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
-    fi
-    D2K_AVAIL=false
-    D2K_FAILED=false
-    D2K_BUSY=false
-    D2K_LAT="$D2K_CUR"
-    D2K_NOTE="Ночное автообновление D2K (03:00–05:00) активно"
-    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/d2k/d2k-update.sh ]; then
-      if /opt/d2k/d2k-update.sh check >/dev/null 2>&1 &&
-         [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
-        _da="$(jq -r '.available // false' /opt/d2k/state/update.json 2>/dev/null)"
-        _dl="$(jq -r 'if (.latest | type) == "object" then (.latest.release_id // .latest.version // "") else (.latest // .version // "") end' /opt/d2k/state/update.json 2>/dev/null)"
-        _db="$(jq -r '.busy // ""' /opt/d2k/state/update.json 2>/dev/null)"
-        [ -n "$_dl" ] && D2K_LAT="$_dl"
-        if [ "$_da" = "true" ] || { [ -n "$_dl" ] && [ -n "$D2K_CUR" ] && [ "$_dl" != "$D2K_CUR" ]; }; then
-          D2K_AVAIL=true
-          D2K_NOTE="Доступно обновление D2K ($D2K_LAT)"
-        fi
-        if [ "$_db" = "installing" ]; then
-          D2K_BUSY=true
-          D2K_NOTE="Идёт установка обновления D2K..."
-        fi
-      else
-        D2K_FAILED=true
-        D2K_NOTE="Не удалось проверить обновления D2K"
-      fi
-    else
-      D2K_NOTE="D2K не установлен"
-    fi
+    check_d2k_update
     USQ_ITEM="$(fsr_update_github_item usque)"
     SD_ITEM="$(fsr_update_dns_item)"
     jq -cn --arg ts "$(date '+%H:%M:%S')" \
       --argjson panel "$FSR_ITEM" --argjson usque "$USQ_ITEM" --argjson dns "$SD_ITEM" \
-      --arg d2k_cur "$D2K_CUR" --arg d2k_lat "$D2K_LAT" --argjson d2k_av "$D2K_AVAIL" \
-      --argjson d2k_busy "$D2K_BUSY" \
-      --arg d2k_note "$D2K_NOTE" --argjson d2k_failed "$D2K_FAILED" \
-      '{ok:true,ts:$ts,items:[$panel,
-        {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat,
-          available:$d2k_av, busy:$d2k_busy, note:$d2k_note, failed:$d2k_failed},
+      --arg ver "$D2K_VER" --argjson upd "$D2K_UPDATE" \
+      --argjson supported "$D2K_SUPPORTED" --argjson failed "$D2K_FAILED" '
+      def text: if type=="string" then . else "" end;
+      ($upd.current | text) as $cur |
+      (if $cur!="" then $cur else $ver end) as $current |
+      (if ($upd.latest|type)=="object" then ($upd.latest.release_id // $upd.latest.version)
+       else ($upd.latest // $upd.version) end | text) as $latest |
+      ($upd.busy=="installing") as $busy |
+      ($supported and ($failed|not) and
+        ($upd.available==true or ($latest!="" and $current!="" and $latest!=$current))) as $offer |
+      {ok:true,ts:$ts,items:[$panel,
+        {id:"d2k", name:"D2K (DPI)", current:$current, latest:(if $latest!="" then $latest else $current end),
+          update:$upd, available:$offer, busy:$busy, failed:$failed,
+          note:(if $busy then "Идёт установка обновления D2K..."
+                elif $failed then "Не удалось проверить обновления D2K"
+                elif ($supported|not) then "D2K не установлен"
+                elif $offer then "Доступно обновление D2K (\($latest))"
+                else "Ночное автообновление D2K (03:00–05:00) активно" end)},
         $usque,$dns]}'
     ;;
   presets)
