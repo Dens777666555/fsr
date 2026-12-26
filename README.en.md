@@ -1,0 +1,79 @@
+# FSR — Free Smart Router (DPI · DNS · WARP)
+
+<p align="center">
+  <a href="README.md">Русский</a> ·
+  <strong>English</strong> ·
+  <a href="README.zh.md">简体中文</a> ·
+  <a href="README.ar.md">العربية</a> ·
+  <a href="README.fa.md">فارسی</a>
+</p>
+
+> [!IMPORTANT]
+> **Disclaimer:** **FSR** is provided "AS IS" under the MIT License strictly for educational, research, and local network administration purposes on your own router hardware. You are solely responsible for complying with applicable laws, backing up your router configuration, and any changes made to your device. The author is not responsible for connectivity loss or third-party components (`D2K`, `usque`, `SmartDNS`, `opera-proxy`).
+
+**FSR (Free Smart Router)** is a free, zero-Python offline web panel and orchestrator for **Keenetic / Netcraze (Entware)** and **OpenWrt 23.05 / 24.10 (`opkg`, experimental)** routers.
+
+It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **Opera Proxy** fallback, live network diagnostics, per-service and per-device routing, backups, and a 60-second auto-rollback directly on your router — with no paid subscriptions and no external VPS required.
+
+- **Zero Python, low RAM:** `lighttpd` (or `uhttpd` on OpenWrt) + POSIX `sh` + `jq` (~1.5–2 MB RAM).
+- **Offline 5-language UI (with RTL):** Russian, English, Simplified Chinese, Arabic, and Persian.
+- **FSR `v0.4.0`:** honest 3-state WARP health indicator, endpoint/port prober, 1-click Opera Proxy install & auto-fallback, experimental `warp-cli` exit region check, and 44/44 automated POSIX + BusyBox tests. Always run `sh install.sh --dry-run` before installing.
+
+### Interface Preview (Light & Dark Themes)
+
+| Light Theme | Dark Theme |
+| :---: | :---: |
+| ![FSR Autopilot — Light](docs/screenshots/autopilot-light.png) | ![FSR Autopilot — Dark](docs/screenshots/autopilot-dark.png) |
+
+---
+
+## Key Features
+
+1. **Selective Routing via Cloudflare WARP (`usque`):** route YouTube, IPTV, Telegram, or custom subnet lists through free WARP MASQUE. Watchdog monitors real tunnel traffic, drops routes on failure (*Fail-Open*), toggles HTTP/3 ↔ HTTP/2 in `auto` mode, and probes alternative endpoints/ports.
+2. **Direct DPI Bypass (`D2K` on Keenetic):** keeps regular traffic off the tunnel with live search progress, clickable domain families, and 3D TSPU crates.
+3. **DNS & Isolated SmartDNS:** respects existing external DNS (such as AdGuard Home) without modifying it, or runs an isolated local SmartDNS instance on `127.0.0.1:5354` without touching foreign SmartDNS configs.
+4. **Optional Opera Proxy Fallback (`EU / AM / AS`):** 1-click installation from official releases with ELF/SHA-256 verification and optional automatic fallback when WARP enters Fail-Open (`http://127.0.0.1:18080` on the router).
+5. **Experimental WARP Exit Region (`tools/warp-cli`):** test temporary UDP SOCKS5 donor QUIC migration and verify actual `loc`, `colo`, and `warp` via Cloudflare trace.
+6. **Safety First:** `--dry-run` pre-checks, 60-second Dead-Man's Switch auto-rollback (`arm_token`), manual restore points, dynamic CSRF protection, and sanitized privacy-safe diagnostics.
+
+---
+
+## Installation (Keenetic / Netcraze Entware)
+
+### Option A: GitHub Clone (SSH port `222`)
+```sh
+opkg update && opkg install git-http ca-bundle
+rm -rf /tmp/fsr-src && git clone --branch v0.4.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+sh /tmp/fsr-src/install.sh --dry-run   # safe check, no changes
+sh /tmp/fsr-src/install.sh             # install
+```
+
+### Option B: Release Tarball with SHA-256 Verification
+Download **`fsr-v0.4.0.tar.gz`** and **`SHA256SUMS`** from [Release v0.4.0](https://github.com/Dens777666555/fsr/releases/tag/v0.4.0), copy to `/tmp/`, and run:
+```sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.0.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+```
+
+Open the panel inside your trusted LAN (never expose port `8095` to WAN):
+```text
+http://192.168.1.1:8095
+```
+
+## OpenWrt 23.05 / 24.10 (Experimental)
+
+Experimental support covers `opkg`-based **OpenWrt 23.05 and 24.10** with `procd` and `fw4` (`nftables`). **OpenWrt 25.12 (`apk`) is not yet supported.** FSR creates an isolated `inet fsr_masque` table without modifying LuCI, `dnsmasq`, or existing `fw4` chains.
+
+```sh
+sh install.sh --dry-run
+sh install.sh
+fsr status
+fsr selfcheck
+```
+
+## Uninstall
+```sh
+sh /opt/share/fsr/uninstall.sh   # Keenetic / Entware
+sh /usr/share/fsr/uninstall.sh   # OpenWrt
+```
+
+See the full Russian documentation in [README.md](README.md), security policy in [SECURITY.md](SECURITY.md), and release history in [CHANGELOG.md](CHANGELOG.md).

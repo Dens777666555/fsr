@@ -706,12 +706,28 @@
     .count-pill-search { background: var(--sub-bg); border: 1px solid var(--sub-border); color: var(--muted); font-size: 12px; font-weight: 700; padding: 2px 10px; }
     .count-pill-search.active { background: var(--btn-amber-bg); border-color: var(--btn-amber-bd); color: var(--btn-amber-fg); }
 
-    /* Fixed-height Sliding Liquid Glass 7-step track (3 full search rows, compact for 3 crate rows below) */
+    /* Fixed-height 7-step progress track (3 full search rows, compact for 3 crate rows below) */
     .searches-box {
       padding: 8px; display: flex; flex-direction: column; gap: 6px;
       height: 222px; min-height: 222px; max-height: 222px;
       overflow-y: auto; border-radius: 0;
     }
+    .group-ico-ok { background: var(--health-bg) !important; color: var(--health-fg) !important; }
+    .group-ico-warn { background: var(--btn-amber-bg) !important; color: var(--btn-amber-fg) !important; }
+    .group-ico-fail { background: var(--btn-red-bg) !important; color: var(--btn-red-fg) !important; }
+    .search-timer { font-size: 11px; font-weight: 700; padding: 1px 7px; font-variant-numeric: tabular-nums; }
+    .lg-track-wrap[data-step="0"] .lg-track-fill { background: linear-gradient(90deg, rgba(71,85,105,0.22), rgba(100,116,139,0.40)); }
+    .lg-track-wrap[data-step="1"] .lg-track-fill { background: linear-gradient(90deg, rgba(30,64,175,0.20), rgba(59,130,246,0.38)); }
+    .lg-track-wrap[data-step="2"] .lg-track-fill { background: linear-gradient(90deg, rgba(67,56,202,0.20), rgba(99,102,241,0.38)); }
+    .lg-track-wrap[data-step="3"] .lg-track-fill { background: linear-gradient(90deg, rgba(180,83,9,0.20), rgba(245,158,11,0.38)); }
+    .lg-track-wrap[data-step="4"] .lg-track-fill { background: linear-gradient(90deg, rgba(217,119,6,0.22), rgba(251,191,36,0.40)); }
+    .lg-track-wrap[data-step="5"] .lg-track-fill { background: linear-gradient(90deg, rgba(13,148,136,0.22), rgba(20,184,166,0.40)); }
+    .lg-track-wrap[data-step="6"] .lg-track-fill { background: linear-gradient(90deg, rgba(21,128,61,0.24), rgba(34,197,94,0.44)); }
+    .lg-track-wrap[data-step="0"] .lg-track-lens { box-shadow: 0 4px 12px -2px rgba(71,85,105,0.34), inset 0 1.5px 1px rgba(255,255,255,0.85); }
+    .lg-track-wrap[data-step="3"] .lg-track-lens,
+    .lg-track-wrap[data-step="4"] .lg-track-lens { box-shadow: 0 4px 14px -2px rgba(245,158,11,0.36), inset 0 1.5px 1px rgba(255,255,255,0.88); }
+    .lg-track-wrap[data-step="5"] .lg-track-lens { box-shadow: 0 4px 14px -2px rgba(20,184,166,0.36), inset 0 1.5px 1px rgba(255,255,255,0.9); }
+    .lg-track-wrap[data-step="6"] .lg-track-lens { border-color: rgba(34,197,94,0.55); box-shadow: 0 4px 14px -2px rgba(34,197,94,0.42), inset 0 1.5px 1px rgba(255,255,255,0.92); }
     .searches-empty {
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
       text-align: center; gap: 6px; padding: 12px;
@@ -1524,19 +1540,19 @@
             </div>
             <div class="group-list tabular">
               <div class="sub-pill group-row">
-                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--health-bg);color:var(--health-fg);"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="8,5 19,12 8,19"/></svg></span><strong>YouTube MASQUE</strong></div>
+                <div style="display:flex;align-items:center;gap:8px;"><span id="hlYtIco" class="group-ico group-ico-ok"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="8,5 19,12 8,19"/></svg></span><strong>YouTube MASQUE</strong></div>
                 <span id="hlYt" class="health-txt" style="font-weight:700;">—</span>
               </div>
               <div class="sub-pill group-row">
-                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--health-bg);color:var(--health-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><strong data-i18n="directWan">Прямой WAN</strong></div>
+                <div style="display:flex;align-items:center;gap:8px;"><span id="hlWanIco" class="group-ico group-ico-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><strong data-i18n="directWan">Прямой WAN</strong></div>
                 <span id="hlWan" class="health-txt" style="font-weight:700;" data-i18n="failOpen">Fail-Open</span>
               </div>
               <div class="sub-pill group-row">
-                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--health-bg);color:var(--health-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9.5 4.5-1 8-4.5 8-9.5V7l-8-4Z"/></svg></span><strong data-i18n="dnsWarp">DNS и WARP</strong></div>
+                <div style="display:flex;align-items:center;gap:8px;"><span id="hlDnsIco" class="group-ico group-ico-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9.5 4.5-1 8-4.5 8-9.5V7l-8-4Z"/></svg></span><strong data-i18n="dnsWarp">DNS и WARP</strong></div>
                 <span id="hlDns" style="font-weight:700;">—</span>
               </div>
               <div class="sub-pill group-row">
-                <div style="display:flex;align-items:center;gap:8px;"><span class="group-ico" style="background:var(--health-bg);color:var(--health-fg);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><strong>D2K live.json</strong></div>
+                <div style="display:flex;align-items:center;gap:8px;"><span id="hlD2kIco" class="group-ico group-ico-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><strong>D2K live.json</strong></div>
                 <span id="hlD2k" class="health-txt" style="font-weight:700;">—</span>
               </div>
             </div>
@@ -2831,14 +2847,24 @@
           kpi.className = "health-kpi " + (live ? "health-kpi-ok" : "btn-amber");
           $("healthSub").textContent = t("fullCheck");
         }
+        const setHealthRow = (txtId, icoId, state) => {
+          const txtEl = $(txtId), icoEl = $(icoId);
+          if (txtEl) txtEl.className = state === "fail" ? "bad-txt" : (state === "warn" ? "warn-txt" : "health-txt");
+          if (icoEl) icoEl.className = "group-ico " + (state === "fail" ? "group-ico-fail" : (state === "warn" ? "group-ico-warn" : "group-ico-ok"));
+        };
+        const ytState = (scMap.youtube && scMap.youtube.status === "fail") ? "fail" : (!live ? (u.fail_open ? "warn" : "fail") : "ok");
         $("hlYt").textContent = !live ? t("disconnected") : scMap.youtube ? message(scMap.youtube.detail) : t("masqueActive");
-        $("hlYt").className = live && scMap.youtube && scMap.youtube.status === "fail" ? "warn-txt" : "health-txt";
+        setHealthRow("hlYt", "hlYtIco", ytState);
+        const wanState = (scMap.wan_direct && scMap.wan_direct.status === "fail") ? "fail" : (u.fail_open ? "warn" : "ok");
         $("hlWan").textContent = u.fail_open ? t("failOpenActive") : scMap.wan_direct ? message(scMap.wan_direct.detail) : "—";
-        $("hlWan").className = u.fail_open || (scMap.wan_direct && scMap.wan_direct.status === "fail") ? "warn-txt" : "health-txt";
+        setHealthRow("hlWan", "hlWanIco", wanState);
+        const dnsState = ((scMap.dns && scMap.dns.status === "fail") || (scMap.warp && scMap.warp.status === "fail")) ? "fail" : ((!live || u.fail_open) ? "warn" : "ok");
         $("hlDns").textContent = (cfg.external_dns_ip ? cfg.external_dns_ip : (dnsName(cfg.smartdns_mode) || "NDM")) + " · " + (exitLabel || "—");
+        setHealthRow("hlDns", "hlDnsIco", dnsState);
         const age = typeof d2k.live_age_sec === "number" ? d2k.live_age_sec : -1;
+        const d2kState = age < 0 ? "fail" : (age < 60 ? "ok" : "warn");
         $("hlD2k").textContent = age >= 0 ? t("fresh", age, modeName) : t("noData");
-        $("hlD2k").className = age >= 0 && age < 60 ? "health-txt" : "warn-txt";
+        setHealthRow("hlD2k", "hlD2kIco", d2kState);
 
         // Top Trio: Card 3 (SmartDNS & AI Quick Controls)
         const sdModeLabel = cfg.smartdns_mode === "external"
@@ -2862,29 +2888,54 @@
           ? t("d2kSummary", d2k.queue, m.active, m.limit, m.queued, d2k.targets_count)
           : t("missingLive");
 
-        // Searches (#8 fixed-height + centered empty state)
+        // Searches (#8 fixed-height + centered empty state + live elapsed timer & 7-step color progress)
         const searches = d2k.searches || [];
         const sLbl = $("searchCountLbl");
         sLbl.textContent = t("activeN", searches.length);
         sLbl.className = "count-pill count-pill-search" + (searches.length ? " active" : "");
+        const serverOffsetMs = typeof data.ts === "number" ? (data.ts * 1000 - Date.now()) : 0;
+        window.__fsrServerOffsetMs = serverOffsetMs;
+        const fmtSearchAge = (iso) => {
+          const started = iso ? Date.parse(iso) : NaN;
+          if (!Number.isFinite(started)) return "";
+          const sec = Math.max(0, Math.floor((Date.now() + (window.__fsrServerOffsetMs || 0) - started) / 1000));
+          const m = Math.floor(sec / 60), r = sec % 60;
+          return m + ":" + (r < 10 ? "0" : "") + r;
+        };
+        if (!window.__fsrSearchTimerInit) {
+          window.__fsrSearchTimerInit = true;
+          setInterval(() => {
+            document.querySelectorAll(".search-timer[data-since]").forEach((el) => {
+              const txt = fmtSearchAge(el.getAttribute("data-since"));
+              if (txt) el.textContent = txt;
+            });
+          }, 1000);
+        }
         $("d2kSearchesBox").innerHTML = searches.length
-          ? searches.map((s) => `
+          ? searches.map((s) => {
+            const st = Math.max(0, Math.min(6, Number(s.step) || 0));
+            const elapsed = fmtSearchAge(s.since);
+            return `
             <div class="search-row">
               <div class="search-top">
                 <div style="display:flex;align-items:center;gap:7px;min-width:0;">
-                  <span class="dot ${s.step === 6 ? 'dot-ok' : 'dot-warn'}"></span>
+                  <span class="dot ${st === 6 ? 'dot-ok' : 'dot-warn'}"></span>
                   <strong>${esc(s.target)}</strong>
                   <span class="sub-pill pill-mini muted">${esc(message(s.proto))}</span>
                   <span class="sub-pill pill-mini muted">${esc(s.family)}</span>
                 </div>
-                <span class="muted" style="font-size:11.5px;">${esc(document.documentElement.lang === "ru" && s.phase ? s.phase : t(STEP_NAMES[s.step] || "queue"))}</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="muted" style="font-size:11.5px;">${esc(document.documentElement.lang === "ru" && s.phase ? s.phase : t(STEP_NAMES[st] || "queue"))}</span>
+                  ${elapsed ? `<span class="search-timer sub-pill pill-mini muted tabular" dir="ltr" data-since="${esc(s.since)}">${elapsed}</span>` : ""}
+                </div>
               </div>
-              <div class="lg-track-wrap">
-                <div class="lg-track-fill" style="width:calc((100% - 8px) * ${s.step + 0.5} / 7 + 4px);"></div>
-                <div class="lg-track-lens" style="transform:translateX(${s.step * (document.documentElement.dir === "rtl" ? -100 : 100)}%);"></div>
-                ${STEP_NAMES.map((key, i) => `<div class="lg-track-step ${i === s.step ? 'active' : ''}">${t(key)}</div>`).join("")}
+              <div class="lg-track-wrap" data-step="${st}">
+                <div class="lg-track-fill" style="width:calc((100% - 8px) * ${st + 0.5} / 7 + 4px);"></div>
+                <div class="lg-track-lens" style="transform:translateX(${st * (document.documentElement.dir === "rtl" ? -100 : 100)}%);"></div>
+                ${STEP_NAMES.map((key, i) => `<div class="lg-track-step ${i === st ? 'active' : ''}">${t(key)}</div>`).join("")}
               </div>
-            </div>`).join("")
+            </div>`;
+          }).join("")
           : `<div class="searches-empty"><div class="searches-empty-title">${t("noSearches")}</div><div class="searches-empty-sub">${t("watching")}</div></div>`;
 
         // Families (clickable 3D chips!) — rebuild only when changed

@@ -1,0 +1,101 @@
+<div dir="rtl">
+
+# FSR — Free Smart Router (DPI · DNS · WARP)
+
+<p align="center" dir="ltr">
+  <a href="README.md">Русский</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.zh.md">简体中文</a> ·
+  <strong>العربية</strong> ·
+  <a href="README.fa.md">فارسی</a>
+</p>
+
+> [!IMPORTANT]
+> **إخلاء مسؤولية:** يُقدَّم برنامج **FSR** «كما هو» (*AS IS*) بموجب رخصة MIT للأغراض التعليمية والبحثية وإدارة الشبكة المحلية على جهاز التوجيه الخاص بك فقط. يتحمل المستخدم وحده كامل المسؤولية عن الامتثال للقوانين المعمول بها وعمل نسخ احتياطية وأي تعديلات على إعدادات الراوتر. لا يتحمل المؤلف أي مسؤولية عن انقطاع الاتصال أو عمل المكونات الخارجية (`D2K`، `usque`، `SmartDNS`، `opera-proxy`).
+
+**FSR (Free Smart Router)** هي لوحة تحكم ويب مجانية تعمل محلياً دون إنترنت ودون Python لإدارة أدوات الشبكة على راوترات **Keenetic / Netcraze (Entware)** و**OpenWrt 23.05 / 24.10 (`opkg`، دعم تجريبي)**.
+
+تجمع اللوحة إدارة **D2K** و**Cloudflare WARP MASQUE (`usque`)** و**DNS / SmartDNS** ووكيل **Opera Proxy** الاحتياطي وتشخيص الشبكة والتوجيه الانتقائي للخدمات والأجهزة والنسخ الاحتياطي والتراجع التلقائي خلال 60 ثانية — مباشرة على الراوتر دون اشتراكات مدفوعة أو VPS خارجي.
+
+- **خفيفة جداً دون Python:** `lighttpd` (أو `uhttpd` على OpenWrt) + POSIX `sh` + `jq` (حوالي 1.5–2 ميجابايت RAM).
+- **واجهة محلية بـ 5 لغات (مع دعم RTL الكامل):** الروسية، الإنجليزية، الصينية، العربية، والفارسية.
+- **الإصدار `v0.4.0`:** مؤشر حالة WARP بثلاث حالات واضحة، فحص واختيار تلقائي لعقد/منافذ WARP، تثبيت Opera Proxy بنقرة واحدة مع تفعيل احتياطي تلقائي، اختبار تجريبي لدولة الخروج عبر `warp-cli`، و44/44 اختباراً آلياً. شغّل دائماً `sh install.sh --dry-run` قبل التثبيت.
+
+---
+
+## أبرز المزايا
+
+1. **توجيه انتقائي عبر Cloudflare WARP (`usque`):** توجيه YouTube وIPTV وTelegram أو قوائمك الخاصة عبر نفق WARP المجاني مع مراقبة حية (`watchdog`)، تفعيل *Fail-Open* عند التعطل، التبديل بين HTTP/3 وHTTP/2، والبحث عن عقد ومنافذ عاملة.
+2. **تجاوز DPI المباشر (`D2K` على Keenetic):** يبقي المواقع العادية خارج النفق مع عرض حي لعمليات البحث والعائلات.
+3. **DNS وSmartDNS معزول:** يحترم خادم DNS الخارجي (مثل AdGuard Home) دون تعديله، أو يشغّل نسخة معزولة من SmartDNS على `127.0.0.1:5354`.
+4. **وكيل Opera Proxy احتياطي (`EU / AM / AS`):** تثبيت بنقرة واحدة مع تحقق ELF وSHA-256، وإمكانية التشغيل التلقائي عند دخول WARP في حالة Fail-Open (`http://127.0.0.1:18080`).
+5. **اختبار دولة الخروج لـ WARP (تجريبي — `tools/warp-cli`):** اختبار الهجرة عبر وسيط UDP SOCKS5 مؤقت والتحقق من `loc` و`colo` و`warp`.
+6. **أمان واسترجاع موثوق:** فحص مسبق `--dry-run`، تراجع تلقائي خلال 60 ثانية (`arm_token`)، نقاط استعادة يدوية، حماية CSRF ديناميكية، وتقارير تشخيص تخفي البيانات الحساسة تلقائياً.
+
+---
+
+## التثبيت على Keenetic / Netcraze (Entware)
+
+### الطريقة أ: عبر GitHub (منفذ SSH `222`)
+
+<div dir="ltr">
+
+```sh
+opkg update && opkg install git-http ca-bundle
+rm -rf /tmp/fsr-src && git clone --branch v0.4.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+sh /tmp/fsr-src/install.sh --dry-run
+sh /tmp/fsr-src/install.sh
+```
+
+</div>
+
+### الطريقة ب: من أرشيف الإصدار مع التحقق من SHA-256
+نزّل **`fsr-v0.4.0.tar.gz`** و**`SHA256SUMS`** من [صفحة الإصدار v0.4.0](https://github.com/Dens777666555/fsr/releases/tag/v0.4.0)، انسخهما إلى `/tmp/` ثم نفّذ:
+
+<div dir="ltr">
+
+```sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.0.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+```
+
+</div>
+
+افتح اللوحة داخل شبكتك المحلية فقط (لا تفتح المنفذ `8095` للإنترنت):
+
+<div dir="ltr">
+
+```text
+http://192.168.1.1:8095
+```
+
+</div>
+
+## OpenWrt 23.05 / 24.10 (تجريبي)
+
+الدعم التجريبي يشمل **OpenWrt 23.05 و24.10** باستخدام `opkg` و`procd` و`fw4` (`nftables`). **لا يُدعم OpenWrt 25.12 (`apk`) حالياً.**
+
+<div dir="ltr">
+
+```sh
+sh install.sh --dry-run
+sh install.sh
+fsr status
+fsr selfcheck
+```
+
+</div>
+
+## إزالة التثبيت
+
+<div dir="ltr">
+
+```sh
+sh /opt/share/fsr/uninstall.sh   # Keenetic / Entware
+sh /usr/share/fsr/uninstall.sh   # OpenWrt
+```
+
+</div>
+
+للتفاصيل الكاملة راجع [README.md](README.md) و[SECURITY.md](SECURITY.md) و[CHANGELOG.md](CHANGELOG.md).
+
+</div>
