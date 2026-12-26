@@ -4,6 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
+FSR_VERSION=0.3.0
 
 fsr_ensure_run_dir() {
   [ ! -L "$FSR_RUN" ] || return 1
@@ -345,6 +346,19 @@ fsr_auto_checkpoint() {
     return 0
   fi
   return 1
+}
+
+# PID files can survive a crash and the kernel may reuse a process number.
+# Match both private arguments even when opkg replaced the executable on disk.
+fsr_owns_smartdns() {
+  case "$1" in ''|0*|1|*[!0-9]*) return 1 ;; esac
+  [ -r "/proc/$1/cmdline" ] || return 1
+  tr '\000' '\n' < "/proc/$1/cmdline" 2>/dev/null | awk -v c="$FSR_ETC/smartdns.conf" -v p="$FSR_RUN/smartdns.pid" '
+    NR==1 { sub(/^.*\//,""); exe=($0=="smartdns") }
+    prev=="-c" && $0==c {conf=1}
+    prev=="-p" && $0==p {pid=1}
+    {prev=$0}
+    END {exit !(exe && conf && pid)}'
 }
 
 # Keep only public exit metadata. Never store trace IP, headers or account data.

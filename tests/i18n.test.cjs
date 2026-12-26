@@ -92,7 +92,7 @@ test("every router check has a localized title and explanation selected by ID", 
 });
 
 test("Opera Proxy, platform, CGI failures and uhttpd details in all four languages", () => {
-  const raw = Array.from(read("www/cgi-bin/api.cgi").matchAll(/opera_error "[^"]+" \w+ "([^"]+)"/g), m => m[1]);
+  const raw = Array.from(read("www/cgi-bin/api.cgi").matchAll(/api_error "[^"]+" \w+ "([^"]+)"/g), m => m[1]);
   assert.ok(raw.length >= 8);
   const region = html.match(/<select id="operaRegion"[\s\S]*?<\/select>/)[0];
   for (const lang of languages) {
@@ -111,6 +111,41 @@ test("Opera Proxy, platform, CGI failures and uhttpd details in all four languag
     assert.match(panel.what, /uhttpd/);
     assert.match(panel.detail, /333.*8095/);
     if (lang !== "ru") assert.doesNotMatch(panel.detail, /порт/);
+  }
+});
+
+test("component updates use localized, delegated buttons only for real offers", () => {
+  const code = html.slice(html.indexOf("      const updateActions ="), html.indexOf("      async function installComponent"));
+  const ids = ["fsr", "d2k", "usque", "smartdns"];
+  const notes = [
+    "Доступен релиз v1.2.3 на GitHub", "Не удалось проверить GitHub API", "Не удалось сравнить версии",
+    "usque не установлен", "Нет совместимого архива usque с контрольной суммой",
+    "Не удалось проверить обновления opkg", "Доступно обновление через opkg",
+    "Доступно обновление D2K (release-a)", "Идёт установка обновления D2K...",
+    "Не удалось проверить обновления D2K", "Перед обновлением usque", "Перед обновлением SmartDNS"
+  ];
+  for (const lang of languages) {
+    const { t, message } = load(lang);
+    const fields = { updList: {}, updSummary: {} };
+    const render = vm.runInNewContext(code + "\nrenderUpdates", { t, message, esc: String, $: id => fields[id] });
+    const items = ids.map(id => ({ id, name: id, available: true, current: "1", latest: "2", note: notes[0] }));
+    render({ items });
+    const content = fields.updList.innerHTML;
+    assert.doesNotMatch(content, /onclick=/i);
+    assert.deepEqual(Array.from(content.matchAll(/data-act="update_component" data-v1="(\w+)"/g), m => m[1]), ids);
+    assert.equal(content.split(t("componentUpdate")).length, 5);
+    render({items: [{...items[1], busy: true}]});
+    assert.match(fields.updList.innerHTML, /data-v1="d2k"[^>]+disabled/);
+    assert.match(html, /id="btnD2kInstallHero"[^>]+data-act="install_d2k"/);
+    assert.match(t("panelUpdating"), /8/);
+    assert.match(t("componentUpdated", "SmartDNS"), /SmartDNS/);
+    render({ items: [{...items[0], available: "true", failed: true}, {...items[1], available: false},
+      {...items[2], available: 1}, {...items[3], id: "other"}] });
+    assert.doesNotMatch(fields.updList.innerHTML, /<button/);
+    assert.equal(fields.updSummary.textContent, t("partialCheck"));
+    if (lang !== "ru") {
+      for (const text of notes) assert.doesNotMatch(message(text), /[а-яё]/i, text);
+    }
   }
 });
 

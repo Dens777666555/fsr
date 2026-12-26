@@ -75,7 +75,7 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.3.0 | Scope: $_scope"
+    echo "FSR Version: $FSR_VERSION | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -135,9 +135,10 @@ build_diag_text() {
   } 2>&1 | sanitize_text
 }
 
-# For Opera actions delay the CGI header until we know the HTTP status.
+# Delay the CGI headers for actions with explicit HTTP error codes.
 case "$ACTION" in
-  opera_status|opera_enable|opera_region) DEFER_HEADERS=1 ;;
+  opera_status|opera_enable|opera_region|\
+  fsr_update_install|usque_update_install|smartdns_update_install) DEFER_HEADERS=1 ;;
   *) DEFER_HEADERS=0; header_json ;;
 esac
 
@@ -147,7 +148,7 @@ response_headers() {
   header_json
 }
 
-opera_error() {
+api_error() {
   response_headers "$1"
   jq -cn --arg code "$2" --arg error "$3" '{ok:false,code:$code,error:$error}'
   exit 0
@@ -589,7 +590,7 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.3.0",
+  "version": "$FSR_VERSION",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -719,7 +720,7 @@ case "$ACTION" in
     emit_status
     ;;
   opera_status)
-    [ "${REQUEST_METHOD:-GET}" = GET ] || opera_error "405 Method Not Allowed" method "GET required"
+    [ "${REQUEST_METHOD:-GET}" = GET ] || api_error "405 Method Not Allowed" method "GET required"
     response_headers
     printf '{"ok":true,"opera":%s}\n' "$(fsr_opera_status)"
     ;;
@@ -736,15 +737,15 @@ case "$ACTION" in
          else empty end) as $want
       | (if $action == "opera_enable" and (has("region") | not) then $region else .region end) as $r
       | select($r == "EU" or $r == "AM" or $r == "AS") | $want + " " + $r
-    ' 2>/dev/null)" || opera_error "400 Bad Request" bad_input "Invalid Opera Proxy settings"
+    ' 2>/dev/null)" || api_error "400 Bad Request" bad_input "Invalid Opera Proxy settings"
     _want="${_change% *}"
     _region="${_change#* }"
     if [ "$_want" = 1 ] && { [ ! -f "$FSR_BIN/opera-proxy" ] || [ ! -x "$FSR_BIN/opera-proxy" ]; }; then
-      opera_error "503 Service Unavailable" missing "Opera Proxy binary not installed"
+      api_error "503 Service Unavailable" missing "Opera Proxy binary not installed"
     fi
     # Never replace another pending rollback token on a failed proxy operation.
     if [ -f "$FSR_RUN/arm.state" ] || ! mkdir "$FSR_RUN/opera-api.lock" 2>/dev/null; then
-      opera_error "409 Conflict" busy "Network change pending"
+      api_error "409 Conflict" busy "Network change pending"
     fi
     trap 'rmdir "$FSR_RUN/opera-api.lock" 2>/dev/null || true' 0
     require_checkpoint_and_arm "Opera Proxy ($_region)"
@@ -756,14 +757,14 @@ case "$ACTION" in
         2|3|4|5|7|8) "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
       esac
       case "$_rc" in
-        2) opera_error "400 Bad Request" bad_input "Invalid Opera Proxy settings" ;;
-        3) opera_error "503 Service Unavailable" missing "Opera Proxy binary not installed" ;;
-        4) opera_error "409 Conflict" port_busy "Opera Proxy port is busy" ;;
-        5) opera_error "502 Bad Gateway" start_failed "Opera Proxy did not start" ;;
-        6) opera_error "500 Internal Server Error" stop_failed "Opera Proxy could not stop or recover" ;;
-        7) opera_error "500 Internal Server Error" save_failed "Cannot save Opera Proxy settings" ;;
-        8) opera_error "409 Conflict" busy "Network change pending" ;;
-        *) opera_error "500 Internal Server Error" manager_failed "Opera Proxy manager failed" ;;
+        2) api_error "400 Bad Request" bad_input "Invalid Opera Proxy settings" ;;
+        3) api_error "503 Service Unavailable" missing "Opera Proxy binary not installed" ;;
+        4) api_error "409 Conflict" port_busy "Opera Proxy port is busy" ;;
+        5) api_error "502 Bad Gateway" start_failed "Opera Proxy did not start" ;;
+        6) api_error "500 Internal Server Error" stop_failed "Opera Proxy could not stop or recover" ;;
+        7) api_error "500 Internal Server Error" save_failed "Cannot save Opera Proxy settings" ;;
+        8) api_error "409 Conflict" busy "Network change pending" ;;
+        *) api_error "500 Internal Server Error" manager_failed "Opera Proxy manager failed" ;;
       esac
     fi
     fsr_load_conf
@@ -1709,36 +1710,69 @@ case "$ACTION" in
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
     printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
     ;;
+  fsr_update_install|usque_update_install|smartdns_update_install)
+    require_post_csrf
+    [ -x "$FSR_SCRIPTS/updater.sh" ] || api_error "503 Service Unavailable" updater_missing "Updater is not installed"
+    . "$FSR_SCRIPTS/updater.sh"
+    fsr_update_checkpoint() {
+      [ ! -f "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
+      require_checkpoint_and_arm "$1"
+    }
+    _component="${ACTION%_update_install}"
+    _atok=""
+    _rc=0
+    fsr_update_run "$_component" || _rc=$?
+    if [ "$_rc" != 0 ]; then
+      # A failure before mutation, or a fully restored binary, needs no delayed restart.
+      case "$_component:$_rc" in
+        *:9|usque:11|smartdns:14|smartdns:15)
+          [ -z "$_atok" ] || "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
+      esac
+      case "$_rc" in
+        3) api_error "409 Conflict" updater_busy "An update or network change is in progress" ;;
+        4) api_error "502 Bad Gateway" download_failed "Could not download the release or its checksums" ;;
+        5) api_error "409 Conflict" unsupported "Component missing, unmanaged or unsupported on this device" ;;
+        6) api_error "422 Unprocessable Entity" integrity_failed "SHA-256 verification failed" ;;
+        7) api_error "422 Unprocessable Entity" unsafe_archive "Unsafe or invalid update archive" ;;
+        9) api_error "500 Internal Server Error" write_failed "Could not stage or replace update files" ;;
+        10) api_error "409 Conflict" no_update "No newer compatible release" ;;
+        11) api_error "500 Internal Server Error" restart_failed "Could not restart the updated service" ;;
+        12|15) api_error "502 Bad Gateway" opkg_failed "SmartDNS package update failed" ;;
+        13) api_error "500 Internal Server Error" recovery_failed "Could not restore usque automatically" ;;
+        14) api_error "409 Conflict" foreign_dns "System SmartDNS is active. Update the package manually." ;;
+        *) api_error "500 Internal Server Error" update_failed "Component update failed" ;;
+      esac
+    fi
+    if [ "$_component" = fsr ]; then
+      response_headers "202 Accepted"
+      printf '{"ok":true,"started":true,"component":"fsr","armed":true,"arm_token":"%s"}\n' "$_atok"
+    else
+      response_headers
+      printf '{"ok":true,"updated":true,"component":"%s","armed":true,"arm_token":"%s"}\n' "$_component" "$_atok"
+    fi
+    ;;
   smartdns_update_check)
     require_post_csrf
-    SD_VER="$(opkg status smartdns 2>/dev/null | awk -F': ' '/^Version:/ {print $2; exit}')"
-    if [ -z "$SD_VER" ]; then
-      printf '{"ok":true,"installed":false,"version":"","available":false,"note":"Локальный SmartDNS не установлен (активен режим: %s)"}\n' "$SMARTDNS_MODE"
-    else
-      opkg update >/dev/null 2>&1 || true
-      UPG="$(opkg list-upgradable 2>/dev/null | awk '$1=="smartdns" {print $5; exit}')"
-      if [ -n "$UPG" ]; then
-        printf '{"ok":true,"installed":true,"version":%s,"latest":%s,"available":true}\n' "$(printf '%s' "$SD_VER" | jq -Rs .)" "$(printf '%s' "$UPG" | jq -Rs .)"
-      else
-        printf '{"ok":true,"installed":true,"version":%s,"latest":%s,"available":false}\n' "$(printf '%s' "$SD_VER" | jq -Rs .)" "$(printf '%s' "$SD_VER" | jq -Rs .)"
-      fi
-    fi
+    . "$FSR_SCRIPTS/updater.sh"
+    fsr_update_dns_item | jq -c '. + {ok:(.failed|not)}'
     ;;
   check_all_updates)
     require_post_csrf
-    # 1. FSR
-    FSR_CUR="0.3.0"
+    . "$FSR_SCRIPTS/updater.sh"
+    FSR_ITEM="$(fsr_update_github_item fsr)"
     # 2. D2K
     D2K_CUR=""
     if [ "$FSR_PLATFORM" != openwrt ]; then
       D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
     fi
     D2K_AVAIL=false
+    D2K_FAILED=false
+    D2K_BUSY=false
     D2K_LAT="$D2K_CUR"
     D2K_NOTE="Ночное автообновление D2K (03:00–05:00) активно"
     if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/d2k/d2k-update.sh ]; then
-      /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || true
-      if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
+      if /opt/d2k/d2k-update.sh check >/dev/null 2>&1 &&
+         [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
         _da="$(jq -r '.available // false' /opt/d2k/state/update.json 2>/dev/null)"
         _dl="$(jq -r 'if (.latest | type) == "object" then (.latest.release_id // .latest.version // "") else (.latest // .version // "") end' /opt/d2k/state/update.json 2>/dev/null)"
         _db="$(jq -r '.busy // ""' /opt/d2k/state/update.json 2>/dev/null)"
@@ -1747,58 +1781,28 @@ case "$ACTION" in
           D2K_AVAIL=true
           D2K_NOTE="Доступно обновление D2K ($D2K_LAT)"
         fi
-        [ "$_db" = "installing" ] && D2K_NOTE="Идёт установка обновления D2K..."
+        if [ "$_db" = "installing" ]; then
+          D2K_BUSY=true
+          D2K_NOTE="Идёт установка обновления D2K..."
+        fi
+      else
+        D2K_FAILED=true
+        D2K_NOTE="Не удалось проверить обновления D2K"
       fi
     else
       D2K_NOTE="D2K не установлен"
     fi
-    # 3. usque
-    USQ_CUR="$("$FSR_USQUE_BIN" version 2>/dev/null | awk 'NR==1 {print $NF; exit}' | tr -d '\r\n')"
-    [ -n "$USQ_CUR" ] || USQ_CUR="не найден"
-    USQ_LAT="$USQ_CUR"
-    USQ_AVAIL=false
-    USQ_NOTE="Актуальная версия"
-    if command -v curl >/dev/null 2>&1; then
-      _ul="$(curl -s -m 5 -H 'User-Agent: FSR-Router' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null)"
-      if [ -n "$_ul" ]; then
-        USQ_LAT="$_ul"
-        if [ "$USQ_CUR" != "$USQ_LAT" ] && [ "$USQ_CUR" != "не найден" ]; then
-          USQ_AVAIL=true
-          USQ_NOTE="Доступен релиз $USQ_LAT на GitHub"
-        fi
-      else
-        USQ_NOTE="Не удалось проверить GitHub API"
-      fi
-    fi
-    # 4. SmartDNS
-    SD_VER="$(opkg status smartdns 2>/dev/null | awk -F': ' '/^Version:/ {print $2; exit}')"
-    SD_AVAIL=false
-    SD_LAT="$SD_VER"
-    if [ -z "$SD_VER" ]; then
-      SD_VER="внешний"
-      SD_LAT="—"
-      SD_NOTE="Используется внешний DNS (${EXTERNAL_DNS_IP:-NDM}), локальный пакет не требуется"
-    else
-      SD_NOTE="Установлен из Entware"
-    fi
-    fsr_log "checked all updates (d2k=$D2K_CUR, usque=$USQ_CUR, smartdns=$SD_VER)"
-    _upd_ts="$(date '+%H:%M:%S' 2>/dev/null || echo '00:00:00')"
-    jq -cn \
-      --arg ts "$_upd_ts" \
-      --arg fsr_cur "$FSR_CUR" \
-      --arg d2k_cur "$D2K_CUR" --arg d2k_lat "$D2K_LAT" --argjson d2k_av "$D2K_AVAIL" --arg d2k_note "$D2K_NOTE" \
-      --arg usq_cur "$USQ_CUR" --arg usq_lat "$USQ_LAT" --argjson usq_av "$USQ_AVAIL" --arg usq_note "$USQ_NOTE" \
-      --arg sd_cur "$SD_VER" --arg sd_lat "$SD_LAT" --argjson sd_av "$SD_AVAIL" --arg sd_note "$SD_NOTE" \
-      '{
-        ok: true,
-        ts: $ts,
-        items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.3.0 (проверяйте новые релизы на GitHub)"},
-          {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
-          {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
-          {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}
-        ]
-      }'
+    USQ_ITEM="$(fsr_update_github_item usque)"
+    SD_ITEM="$(fsr_update_dns_item)"
+    jq -cn --arg ts "$(date '+%H:%M:%S')" \
+      --argjson panel "$FSR_ITEM" --argjson usque "$USQ_ITEM" --argjson dns "$SD_ITEM" \
+      --arg d2k_cur "$D2K_CUR" --arg d2k_lat "$D2K_LAT" --argjson d2k_av "$D2K_AVAIL" \
+      --argjson d2k_busy "$D2K_BUSY" \
+      --arg d2k_note "$D2K_NOTE" --argjson d2k_failed "$D2K_FAILED" \
+      '{ok:true,ts:$ts,items:[$panel,
+        {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat,
+          available:$d2k_av, busy:$d2k_busy, note:$d2k_note, failed:$d2k_failed},
+        $usque,$dns]}'
     ;;
   presets)
     if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then

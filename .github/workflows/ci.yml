@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main, feat/i18n, feat/v030-openwrt-opera ]
+    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater ]
   pull_request:
     branches: [ main ]
 
@@ -19,7 +19,7 @@ jobs:
       - name: Install tools (shellcheck, jq, busybox-static)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck jq busybox-static nftables iproute2 gcc
+          sudo apt-get install -y -qq shellcheck jq busybox-static nftables iproute2 gcc zip unzip
 
       - name: POSIX syntax check (sh -n)
         run: |

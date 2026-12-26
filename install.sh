@@ -27,6 +27,14 @@ done
 FSR_LIB="$SRC_DIR/scripts/lib.sh"
 . "$FSR_LIB"
 die() { echo "[FSR] $*" >&2; exit 1; }
+# A verified, panel-only update must preserve the existing tunnel owner and
+# DNS settings. The updater holds its lock and already took the checkpoint.
+PANEL_UPDATE=0
+if [ "${FSR_SELF_UPDATE:-0}" = 1 ]; then
+  [ "$ADOPT" = 1 ] && [ -s "$FSR_CONF" ] && [ -d "$FSR_RUN/updater.lock" ] ||
+    die "Обновление панели требует действующей установки FSR и блокировки обновления."
+  PANEL_UPDATE=1
+fi
 
 echo "=============================================="
 echo "  FSR — $FSR_PLATFORM"
@@ -157,7 +165,7 @@ inventory_entware() {
 
 if [ "$FSR_PLATFORM" = openwrt ]; then
   inventory_openwrt
-else
+elif [ "$PANEL_UPDATE" != 1 ]; then
   inventory_entware
 fi
 
@@ -182,10 +190,12 @@ if [ "$FSR_PLATFORM" = openwrt ]; then
 else
   mkdir -p /opt/var/run
 fi
-if [ ! -d "$FSR_BACKUP/initial" ]; then
-  fsr_backup_create initial "Исходное состояние до установки FSR" >/dev/null || true
-else
-  fsr_auto_checkpoint "Перед обновлением FSR" >/dev/null || true
+if [ "$PANEL_UPDATE" = 0 ]; then
+  if [ ! -d "$FSR_BACKUP/initial" ]; then
+    fsr_backup_create initial "Исходное состояние до установки FSR" >/dev/null || true
+  else
+    fsr_auto_checkpoint "Перед обновлением FSR" >/dev/null || true
+  fi
 fi
 
 if [ "$FSR_PLATFORM" != openwrt ]; then
@@ -199,6 +209,7 @@ fi
 echo "[4/5] Устанавливаю файлы FSR..."
 cp -f "$SRC_DIR/scripts/"*.sh "$FSR_SCRIPTS/"
 chmod 755 "$FSR_SCRIPTS/"*.sh
+[ -x "$FSR_SCRIPTS/updater.sh" ] || die "Скрипт updater.sh не установлен."
 cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/i18n.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" "$FSR_WWW/"
 cp -f "$SRC_DIR/www/cgi-bin/api.cgi" "$FSR_WWW/cgi-bin/api.cgi"
 chmod 755 "$FSR_WWW/cgi-bin/api.cgi"
@@ -245,7 +256,7 @@ if [ ! -f "$FSR_CONF" ]; then
 fi
 
 echo "[5/5] Применяю конфигурацию компонентов..."
-if [ -n "$EXT_DNS" ] && { [ "$FSR_PLATFORM" != openwrt ] || [ "$NEW_CONF" = 1 ]; }; then
+if [ "$PANEL_UPDATE" = 0 ] && [ -n "$EXT_DNS" ] && { [ "$FSR_PLATFORM" != openwrt ] || [ "$NEW_CONF" = 1 ]; }; then
   fsr_set_conf SMARTDNS_MODE "external"
   fsr_set_conf EXTERNAL_DNS_IP "$EXT_DNS"
 fi
@@ -342,7 +353,9 @@ install_usque() {
   fi
 }
 
-if [ "$FSR_PLATFORM" = openwrt ]; then
+if [ "$PANEL_UPDATE" = 1 ]; then
+  echo "      Сохраняю настройки сети и управление внешними службами."
+elif [ "$FSR_PLATFORM" = openwrt ]; then
   if [ "$ADOPT" = 1 ]; then
     : > "$FSR_ETC/adopt"
   else
