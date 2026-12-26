@@ -138,4 +138,9 @@ if ip -4 rule show | grep -q 'lookup 199'; then exit 1; fi
 [ "$peer" = "$(nft list table inet fsr_test_peer)" ]
 [ ! -e "$FSR_RUN/usque-loc" ]
 echo 'PASS: isolated nftables, policy routes, CGI/CSRF and Opera lifecycle'
-sh tests/install-smoke.sh
+# BusyBox ash can run its own ip applet before a mock in PATH. Seed an actual
+# competing route and verify that neither installer nor uninstaller changes it.
+ip route add 203.0.113.0/24 dev br-lan table 199
+sh tests/install-smoke.sh "$1"
+ip route show table 199 | grep -Fq '203.0.113.0/24 dev br-lan'
+[ "$peer" = "$(nft list table inet fsr_test_peer)" ]

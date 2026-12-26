@@ -1,13 +1,14 @@
 #!/bin/sh
 # Offline chroot smoke test. No mounts or host services used. Requires busybox-static.
 set -eu
+[ "$(readlink /proc/self/ns/net)" != "${1:?run via tests/linux-netns.sh}" ] || exit 1
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' 0
 mkdir -p "$root/bin" "$root/sbin" "$root/usr/bin" "$root/usr/sbin" "$root/etc/init.d" \
   "$root/etc/config" "$root/etc/ssl/certs" "$root/lib/functions" "$root/tmp" "$root/dev" "$root/src"
 cp "$(command -v busybox)" "$root/bin/busybox"
 for app in sh cat chmod basename cp date dirname grep sort head tail cut awk sed ls \
-           mv rm tr ln mkdir rmdir sha256sum uname wc sleep touch readlink; do
+           ip mv rm tr ln mkdir rmdir sha256sum uname wc sleep touch readlink; do
   ln -s busybox "$root/bin/$app"
 done
 cp -R scripts etc bin www install.sh uninstall.sh "$root/src/"
@@ -40,17 +41,7 @@ case "$2" in
   *) exit 1 ;;
 esac
 RC
-cat > "$root/usr/sbin/ip" <<'IP'
-#!/bin/sh
-printf '%s\n' "$*" >> /tmp/ip-calls
-case "$*" in
-  '-4 addr show br-lan') echo 'inet 192.0.2.1/24 scope global br-lan' ;;
-  '-4 route show dev br-lan proto kernel scope link') echo '192.0.2.0/24 dev br-lan' ;;
-  'route show table 199') echo 'default via 192.0.2.254' ;;
-  'route show table '*|'rule show') exit 0 ;;
-  *) exit 1 ;;
-esac
-IP
+
 cat > "$root/usr/sbin/nft" <<'NFT'
 #!/bin/sh
 [ "$*" = 'list tables' ]
@@ -73,12 +64,9 @@ grep -qx unrelated "$root/usr/bin/fsr"
 rm "$root/usr/bin/fsr"
 run_image /bin/sh /src/install.sh --dry-run --adopt
 [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] || exit 1
-run_image /bin/sh /src/install.sh --adopt || { cat "$root/tmp/ip-calls"; exit 1; }
-grep -Fx 'route show table 199' "$root/tmp/ip-calls"
-grep -Fx 'route show table 198' "$root/tmp/ip-calls" || { cat "$root/tmp/ip-calls"; exit 1; }
+run_image /bin/sh -c 'ip route show table 199' | grep -F '203.0.113.0/24 dev br-lan'
+run_image /bin/sh /src/install.sh --adopt
 echo 'Checking procd parameters and installed settings'
-cat "$root/tmp/params"
-grep -E '^(LAN_IFACE|FSR_PORT|ROUTE_TABLE|OPERA_ENABLED)=' "$root/etc/fsr/fsr.conf"
 grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params" ||
   { echo 'bad panel command' >&2; exit 1; }
 for expected in 'LAN_IFACE="br-lan"' 'ROUTE_TABLE="198"' 'OPERA_ENABLED="0"'; do
