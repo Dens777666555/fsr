@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR (Free Smart Router) hardened idempotent installer v0.2.5 for Keenetic / Netcraze Entware
+# FSR (Free Smart Router) hardened idempotent installer v0.2.7 for Keenetic / Netcraze Entware
 # Supports:
 #   sh install.sh            (smart inventory: skip up-to-date, update outdated, install missing)
 #   sh install.sh --adopt    (non-destructive adopt of already running S97usque + S99d2k + external DNS)
@@ -27,7 +27,7 @@ done
 . "$SRC_DIR/scripts/lib.sh"
 
 echo "=============================================="
-echo "  FSR v0.2.5 — Умный установщик (Keenetic/Entware)"
+echo "  FSR v0.2.7 — Умный установщик (Keenetic/Entware)"
 [ "$DRY_RUN" = "1" ] && echo "  РЕЖИМ: --dry-run (только опрос, без изменений)"
 echo "=============================================="
 
@@ -293,9 +293,29 @@ else
       mkdir -p /opt/etc/usque
       chmod 700 /opt/etc/usque 2>/dev/null || true
       if [ -x /opt/sbin/usque ] && [ ! -f /opt/etc/usque/config.json ]; then
-        echo "      Регистрирую бесплатный профиль Cloudflare WARP MASQUE..."
-        (cd /opt/etc/usque && /opt/sbin/usque register >"$FSR_RUN/usque-reg.log" 2>&1 || true)
-        [ -f /opt/etc/usque/config.json ] && chmod 600 /opt/etc/usque/config.json 2>/dev/null || true
+        echo "      Регистрирую бесплатный профиль Cloudflare WARP MASQUE (до 25 сек)..."
+        (
+          cd /opt/etc/usque || exit 1
+          /opt/sbin/usque register -a </dev/null >"$FSR_RUN/usque-reg.log" 2>&1 &
+          _rpid=$!
+          _w=0
+          while kill -0 "$_rpid" 2>/dev/null && [ "$_w" -lt 25 ]; do
+            sleep 1
+            _w=$((_w + 1))
+          done
+          if kill -0 "$_rpid" 2>/dev/null; then
+            kill "$_rpid" 2>/dev/null || true
+            sleep 1
+            kill -9 "$_rpid" 2>/dev/null || true
+          fi
+          wait "$_rpid" 2>/dev/null || true
+        )
+        if [ -f /opt/etc/usque/config.json ]; then
+          chmod 600 /opt/etc/usque/config.json 2>/dev/null || true
+          echo "      Профиль WARP успешно зарегистрирован."
+        else
+          echo "      ВНИМАНИЕ: не удалось зарегистрировать WARP (см. $FSR_RUN/usque-reg.log). Продолжаю установку панели..."
+        fi
       fi
     fi
   fi
