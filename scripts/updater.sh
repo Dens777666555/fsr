@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shared by the three CLI commands and api.cgi. No caller-supplied URLs or paths.
+# Shared by the component commands and api.cgi. No caller-supplied URLs or paths.
 # Exit codes: 0 newer, 1 equal/older, 2 malformed. Compare decimal strings without
 # converting version components to floating point. Ignore SemVer build metadata.
 fsr_update_newer() {
@@ -45,9 +45,10 @@ fsr_update_release() {
   case "$1" in
     fsr) UPD_REPO=Dens777666555/fsr ;;
     usque) UPD_REPO=Diniboy1123/usque ;;
+    opera) UPD_REPO=Alexey71/opera-proxy ;;
     *) return 2 ;;
   esac
-  UPD_RELEASE="$(curl -q -fsSL --proto '=https' --proto-redir '=https' -m 5 \
+  UPD_RELEASE="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --max-filesize 1048576 -m 5 \
     -H 'User-Agent: FSR-Router' "https://api.github.com/repos/$UPD_REPO/releases/latest" 2>/dev/null)" || return 4
   UPD_TAG="$(printf '%s' "$UPD_RELEASE" | jq -ser '
     select(length==1) | .[0] | select(.draft!=true and .prerelease!=true)
@@ -514,8 +515,88 @@ fsr_update_smartdns() {
   fsr_log "updater: SmartDNS upgraded from $_before to $_after"
 }
 
+# Validate the target architecture before making an unexecuted raw asset
+# available. ELF class, endianness, type, e_machine and e_version must agree.
+fsr_opera_elf() {
+  case "$2" in arm64|armv7|mipsle|mips) ;; *) return 1 ;; esac
+  od -An -v -tu1 -N 24 "$1" 2>/dev/null | awk -v arch="$2" '
+    {for (i=1; i<=NF; i++) b[++n]=$i}
+    END {
+      if (n!=24 || b[1]!=127 || b[2]!=69 || b[3]!=76 || b[4]!=70 || b[7]!=1) exit 1
+      if (b[5]!=(arch=="arm64"?2:1) || b[6]!=(arch=="mips"?2:1)) exit 1
+      if (arch=="mips") {
+        if (b[17]!=0 || (b[18]!=2 && b[18]!=3) || b[19]!=0 || b[20]!=8 ||
+            b[21]+b[22]+b[23]!=0 || b[24]!=1) exit 1
+      } else {
+        machine=(arch=="arm64"?183:(arch=="armv7"?40:8))
+        if ((b[17]!=2 && b[17]!=3) || b[18]!=0 || b[19]!=machine || b[20]!=0 ||
+            b[21]!=1 || b[22]+b[23]+b[24]!=0) exit 1
+      }
+    }'
+}
+
+fsr_opera_checksum() {
+  # Prefer the release asset digest. Do not accept malformed or mismatched
+  # published checksums as an excuse to fall back to size and ELF alone.
+  OPERA_VERIFIED=false
+  _digest="$(printf '%s' "$_meta" | jq -er '
+    if .digest==null then "-" else .digest |
+      select(type=="string" and startswith("sha256:") and length==71 and
+        (explode|all(.>=33 and .<=126))) end')" || return 6
+  if [ "$_digest" != - ]; then
+    printf '%s  %s\n' "${_digest#sha256:}" "$_asset" > "$UPD_WORK/digest" || return 9
+    fsr_update_verify "$_asset" digest || return 6
+    OPERA_VERIFIED=true
+  fi
+  _sum="$(printf '%s' "$UPD_RELEASE" | jq -er --arg file "$_asset" '
+    [.assets[].name | select(.=="SHA256SUMS" or .=="SHA256SUMS.txt" or .=="checksums.txt" or
+      .=="sha256sums.txt" or .==($file+".sha256") or .==($file+".sha256sum"))] |
+    if length==0 then "-" elif length==1 then .[0] else empty end')" || return 6
+  if [ "$_sum" != - ]; then
+    fsr_update_download "$_sum" 1048576 10 || return 4
+    case "$_sum" in
+      "$_asset".sha256|"$_asset".sha256sum)
+        awk -v file="$_asset" 'NF==1 {print $1 "  " file; next} {print}' "$UPD_WORK/$_sum" > "$UPD_WORK/sum" || return 6
+        _sum=sum ;;
+    esac
+    fsr_update_verify "$_asset" "$_sum" || return 6
+    OPERA_VERIFIED=true
+  fi
+}
+
+fsr_update_opera() {
+  case "$FSR_PLATFORM" in openwrt|keenetic_entware) ;; *) return 5 ;; esac
+  _target="$FSR_SBIN/opera-proxy"
+  for _existing in "$_target" "$FSR_BIN/opera-proxy"; do
+    [ ! -e "$_existing" ] && [ ! -L "$_existing" ] || return 19
+  done
+  _arch="$(fsr_detect_arch)"
+  case "$_arch" in armv7) _suffix=arm ;; arm64|mipsle|mips) _suffix="$_arch" ;; *) return 5 ;; esac
+  _asset="opera-proxy.linux-$_suffix"
+  fsr_update_release opera || return 4
+  # Construct downloads from a fixed repo and a validated tag. Never use an
+  # arbitrary browser_download_url or accept two assets with the same name.
+  _meta="$(printf '%s' "$UPD_RELEASE" | jq -ec --arg name "$_asset" --arg url "$UPD_URL/$_asset" '
+    [.assets[] | select(.name==$name)] | select(length==1) | .[0] |
+    select(.state=="uploaded" and .browser_download_url==$url and
+      (.size|type)=="number" and .size==(.size|floor) and .size>=65536 and .size<=16777216)
+  ' 2>/dev/null)" || return 20
+  _size="$(printf '%s' "$_meta" | jq -r .size)" || return 20
+  fsr_update_download "$_asset" "$_size" 35 || return 4
+  _file="$UPD_WORK/$_asset"
+  [ "$(wc -c < "$_file" | tr -d ' ')" = "$_size" ] && fsr_opera_elf "$_file" "$_arch" || return 20
+  fsr_opera_checksum || return $?
+  fsr_update_checkpoint "Перед установкой Opera Proxy" || return 8
+  # UPD_WORK is a private directory on the target filesystem. A hard link
+  # publishes the complete file atomically and never replaces an existing file.
+  chmod 755 "$_file" || return 9
+  [ ! -e "$_target" ] && [ ! -L "$_target" ] || return 19
+  ln "$_file" "$_target" && [ -f "$_target" ] || return 9
+  fsr_log "Opera Proxy $UPD_TAG installed ($_arch, SHA-256 verified=$OPERA_VERIFIED)"
+}
+
 fsr_update_run() {
-  case "${1:-}" in fsr|usque|smartdns) ;; *) return 2 ;; esac
+  case "${1:-}" in fsr|usque|smartdns|opera) ;; *) return 2 ;; esac
   fsr_ensure_run_dir || return 9
   fsr_update_lock || return 3
   fsr_update_locked "$1"
@@ -535,22 +616,29 @@ fsr_update_locked() {
   if fsr_d2k_busy; then return 3; fi
   fsr_load_conf
   if [ "$1" != smartdns ]; then
-    UPD_WORK="$(mktemp -d "$FSR_RUN/update.XXXXXX")" || return 9
+    if [ "$1" = opera ]; then
+      [ -d "$FSR_SBIN" ] && [ ! -L "$FSR_SBIN" ] || return 9
+      UPD_WORK="$(mktemp -d "$FSR_SBIN/.opera.XXXXXX")" || return 9
+    else
+      UPD_WORK="$(mktemp -d "$FSR_RUN/update.XXXXXX")" || return 9
+    fi
     command -v sha256sum >/dev/null 2>&1 || return 6
   fi
   case "$1" in
     fsr) fsr_update_panel ;;
     usque) fsr_update_usque ;;
     smartdns) fsr_update_smartdns ;;
+    opera) fsr_update_opera ;;
   esac
 }
 
 if [ "${0##*/}" = updater.sh ]; then
   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
   . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
-  if [ "$#" != 1 ]; then echo "Usage: $0 {fsr|usque|smartdns}" >&2; exit 2; fi
+  if [ "$#" != 1 ]; then echo "Usage: $0 {fsr|usque|smartdns|opera}" >&2; exit 2; fi
   if fsr_update_run "$1"; then
     if [ "$1" = fsr ]; then echo "FSR update started. See $FSR_RUN/updater.log"; fi
+    if [ "$1" = opera ]; then echo "Opera Proxy installed, SHA-256 verified=$OPERA_VERIFIED"; fi
   else
     _rc=$?
     echo "FSR updater: $1 failed (code $_rc)" >&2

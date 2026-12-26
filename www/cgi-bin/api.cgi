@@ -193,6 +193,20 @@ require_post_csrf() {
       "Bearer "*) HTTP_X_FSR_TOKEN="${HTTP_AUTHORIZATION#Bearer }" ;;
     esac
   fi
+  # sendBeacon cannot set custom headers. Only confirm_net accepts a
+  # JSON beacon with BOTH the CSRF token and the per-change token.
+  if [ "$ACTION" = confirm_net ]; then
+    CONFIRM_BODY="$(read_post_body)"
+    if [ -z "${HTTP_X_FSR_TOKEN:-}" ] && [ -z "${HTTP_AUTHORIZATION:-}" ]; then
+      case "${CONTENT_TYPE:-}" in
+        application/json|application/json\;*)
+          HTTP_X_FSR_TOKEN="$(printf '%s' "$CONFIRM_BODY" | jq -ser '
+            select(length==1) | .[0] | select(type=="object" and .beacon==true) |
+            .csrf_token | select(type=="string" and length>0 and length<129 and
+              (explode|all(.>=33 and .<=126)))' 2>/dev/null)" || HTTP_X_FSR_TOKEN="" ;;
+      esac
+    fi
+  fi
   _expected="$(fsr_ensure_csrf_token)"
   if [ -z "${HTTP_X_FSR_TOKEN:-}" ] || [ "$HTTP_X_FSR_TOKEN" != "$_expected" ]; then
     response_headers "403 Forbidden"
@@ -348,7 +362,7 @@ emit_status() {
 
   RX_NOW=0; TX_NOW=0
   USQUE_UP=false
-  if ip link show "$IFACE" 2>/dev/null | grep -q 'UP'; then
+  if fsr_warp_link_up "$IFACE"; then
     USQUE_UP=true
     [ -r "/sys/class/net/$IFACE/statistics/rx_bytes" ] && RX_NOW="$(cat "/sys/class/net/$IFACE/statistics/rx_bytes" 2>/dev/null || echo 0)"
     [ -r "/sys/class/net/$IFACE/statistics/tx_bytes" ] && TX_NOW="$(cat "/sys/class/net/$IFACE/statistics/tx_bytes" 2>/dev/null || echo 0)"
@@ -447,7 +461,11 @@ EOF
   LAN_IP="$(fsr_detect_lan_ip "$LAN_IFACE")"
   [ -n "$LAN_IP" ] || LAN_IP="192.168.1.1"
 
-  RULES_CNT="$(ip rule show 2>/dev/null | awk -v t="lookup $TABLE" 'index($0, t) > 0 { n++ } END { print n + 0 }')"
+  # Ignore unrelated rules and partial table matches (e.g. 199 vs 1990).
+  RULES_CNT="$(ip rule show 2>/dev/null | awk -v tab="$TABLE" '
+    $1=="1500:" || $1=="1510:" {
+      for(i=2;i<NF;i++) if(($i=="lookup" || $i=="table") && $(i+1)==tab) {n++; break}
+    } END {print n+0}')"
   case "${RULES_CNT:-}" in ''|*[!0-9]*) RULES_CNT=0 ;; esac
   if [ "$FSR_PLATFORM" = openwrt ]; then
     FWD_PKTS="$(nft list chain inet fsr_masque fsr_forward 2>/dev/null | awk '
@@ -558,15 +576,29 @@ EOF
   [ -n "$D2K_JSON" ] || D2K_JSON="$D2K_DEFAULT"
 
   fsr_warp_location "$IFACE" "$USQUE_UP"
-  if [ "$USQUE_UP" = true ] && [ -z "$USQUE_COLO" ] && [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/usque.log ]; then
+  if [ "$RX_NOW" != 0 ] && [ "$USQUE_UP" = true ] && [ -z "$USQUE_COLO" ] && [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/usque.log ]; then
     c="$(tail -n 60 /tmp/usque.log 2>/dev/null | awk '/colo=/ { for (i=1;i<=NF;i++) if ($i ~ /^colo=/) { v=$i; break } } END { print v }' | cut -d= -f2 | tr -d '",;')"
     case "$c" in [A-Z][A-Z][A-Z]) USQUE_COLO="$c" ;; esac
   fi
-  if [ -r "$FSR_USQUE_DIR/config.json" ]; then
-    USQUE_EP="$(jq -r '.endpoint_v4 // .endpoint // ""' "$FSR_USQUE_DIR/config.json" 2>/dev/null || echo '')"
-  else
-    USQUE_EP=""
+  USQUE_MANAGED=false
+  USQUE_EP=""
+  WARP_PORT=""
+  WARP_MODE=""
+  if fsr_usque_managed; then
+    USQUE_MANAGED=true
+    fsr_warp_effective
+    USQUE_EP="$WARP_IP"
   fi
+  if [ -z "$USQUE_EP" ] && [ -f "$FSR_USQUE_DIR/config.json" ]; then
+    USQUE_EP="$(jq -r --arg mode "$WARP_MODE" '
+      if $mode=="h2" then (.endpoint_h2_v4 // "162.159.198.2")
+      else (.endpoint_v4 // .endpoint // "") end' "$FSR_USQUE_DIR/config.json" 2>/dev/null || echo '')"
+  fi
+  WARP_FAIL_OPEN=false; WARP_CLI=false; WARP_DONOR=false
+  [ ! -f "$FSR_RUN/usque-failopen" ] || WARP_FAIL_OPEN=true
+  if [ -x "$FSR_SBIN/warp-cli" ] && [ -f "$FSR_SBIN/warp-cli" ]; then WARP_CLI=true; fi
+  [ -z "$WARP_DONOR_SOCKS" ] || WARP_DONOR=true
+  WARP_HEALTH="$(fsr_warp_health "$USQUE_UP" "$USQUE_MANAGED" "$RULES_CNT" "$RX_NOW" "$USQUE_COLO$USQUE_LOC" "$NOW_TS")"
 
   CNT_TG="$(fsr_clean_list "$FSR_PRESETS/telegram.list" | wc -l | tr -d ' ')"
   CNT_YT="$(fsr_clean_list "$FSR_PRESETS/youtube.list" | wc -l | tr -d ' ')"
@@ -649,8 +681,7 @@ EOF
   EP_JSON="$(printf '%s' "$USQUE_EP" | jq -Rs . 2>/dev/null || echo '""')"
   [ -n "$EP_JSON" ] || EP_JSON='""'
   OPERA_JSON="$(fsr_opera_status)"
-  USQUE_MANAGED=false
-  fsr_usque_managed && USQUE_MANAGED=true
+
   EXT_DNS_JSON="$(printf '%s' "$EXTERNAL_DNS_IP" | jq -Rs . 2>/dev/null || echo '""')"
   [ -n "$EXT_DNS_JSON" ] || EXT_DNS_JSON='""'
   SDNS_PROV_JSON="$(printf '%s' "$SMARTDNS_AI_PROVIDER" | jq -Rs . 2>/dev/null || echo '"comss"')"
@@ -705,12 +736,19 @@ EOF
     "log_verbose": ${FSR_LOG_VERBOSE:-0},
     "warp_auto_failover": ${WARP_AUTO_FAILOVER:-0},
     "usque_transport": "$USQUE_TRANSPORT",
+    "opera_auto_fallback": $OPERA_AUTO_FALLBACK,
     "gomemlimit_mb": $GOMEMLIMIT_MB,
     "route_table": $TABLE
   },
   "usque": {
     "up": $USQUE_UP,
     "managed": $USQUE_MANAGED,
+    "health": "$WARP_HEALTH",
+    "fail_open": $WARP_FAIL_OPEN,
+    "transport": "$WARP_MODE",
+    "port": ${WARP_PORT:-443},
+    "warp_cli": $WARP_CLI,
+    "donor_configured": $WARP_DONOR,
     "iface": "$IFACE",
     "colo": "$USQUE_COLO",
     "loc": "$USQUE_LOC",
@@ -785,7 +823,8 @@ apply_list_routes() {
 
 authorize_action
 case "$ACTION" in
-  backup|opera_status|opera_enable|opera_region|\
+  backup|opera_status|opera_enable|opera_region|opera_auto_fallback|opera_install|\
+  warp_probe|warp_apply|warp_migrate_test|\
   fsr_update_install|usque_update_install|smartdns_update_install|d2k_update_install) ;;
   *) DEFER_HEADERS=0; header_json ;;
 esac
@@ -801,29 +840,87 @@ fi
 
 case "$ACTION" in
   status)
-    emit_status
+    if [ "$(query_param confirm_probe)" = 1 ]; then
+      # Do not wait for WARP or DNS while confirming panel reachability.
+      _pending=false
+      [ ! -f "$FSR_RUN/arm.state" ] || _pending=true
+      fsr_ensure_csrf_token | jq -Rsc --argjson pending "$_pending" \
+        '{ok:true,csrf_token:.,rollback_armed:$pending}'
+    else
+      emit_status
+    fi
+    ;;
+  warp_probe|warp_apply|warp_migrate_test)
+    if [ "$ACTION" = warp_migrate_test ] &&
+       { [ ! -f "$FSR_SBIN/warp-cli" ] || [ ! -x "$FSR_SBIN/warp-cli" ]; }; then
+      response_headers
+      echo '{"ok":true,"installed":false}'
+      exit 0
+    fi
+    fsr_usque_managed || api_error "409 Conflict" unmanaged "WARP is not managed by FSR"
+    [ ! -e "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
+    . "$FSR_SCRIPTS/warp-probe.sh"
+    case "$ACTION" in
+      warp_probe)
+        fsr_probe_cache || api_error "502 Bad Gateway" probe_failed "WARP endpoint check failed"
+        response_headers
+        cat "$FSR_RUN/warp-probe.json" ;;
+      warp_apply)
+        _request="$(read_post_body)"
+        fsr_probe_requested <<EOF || api_error "409 Conflict" stale_pick "Check WARP endpoints again before applying"
+$_request
+EOF
+        require_checkpoint_and_arm "WARP ($PICK_IP:$PICK_PORT)"
+        fsr_warp_save_pick || api_error "500 Internal Server Error" save_failed "Cannot save FSR settings"
+        fsr_restart_usque >/dev/null 2>&1 ||
+          api_error "502 Bad Gateway" restart_failed "Cannot restart the managed WARP tunnel"
+        response_headers
+        printf '{"ok":true,"armed":true,"arm_token":"%s","endpoint":"%s","port":%s,"transport":"%s"}\n' \
+          "$_atok" "$PICK_IP" "$PICK_PORT" "$PICK_MODE" ;;
+      warp_migrate_test)
+        _donor="$(read_post_body | jq -ser '
+          select(length==1) | .[0] | select(type=="object") |
+          if has("donor") then .donor | select(type=="string" and length<=21 and
+            (explode | all(.==46 or .==58 or (.>=48 and .<=57))))
+          else "default" end' 2>/dev/null)" ||
+          api_error "400 Bad Request" bad_donor "Enter an IPv4 address and port for UDP SOCKS5"
+        if [ "$_donor" = default ]; then _donor="$WARP_DONOR_SOCKS"; fi
+        [ -z "$_donor" ] || fsr_valid_donor "$_donor" ||
+          api_error "400 Bad Request" bad_donor "Enter an IPv4 address and port for UDP SOCKS5"
+        _trace="$(fsr_warp_test "$_donor")" ||
+          api_error "502 Bad Gateway" migration_failed "WARP exit or migration could not be verified"
+        response_headers
+        printf '%s\n' "$_trace" ;;
+    esac
     ;;
   opera_status)
     [ "${REQUEST_METHOD:-GET}" = GET ] || api_error "405 Method Not Allowed" method "GET required"
     response_headers
     printf '{"ok":true,"opera":%s}\n' "$(fsr_opera_status)"
     ;;
-  opera_enable|opera_region)
+  opera_enable|opera_region|opera_auto_fallback)
     # Slurp to reject empty input and multiple JSON documents. Only emit
     # allowlisted values so shell parsing never normalises arbitrary user input.
     _change="$(read_post_body | jq -ser --arg action "$ACTION" \
-        --arg region "$OPERA_REGION" --arg enabled "$OPERA_ENABLED" '
+        --arg region "$OPERA_REGION" --arg enabled "$OPERA_ENABLED" --arg auto "$OPERA_AUTO_FALLBACK" '
       if length != 1 or (.[0] | type) != "object" then empty else .[0] end
       | (if $action == "opera_region" then $enabled
          elif .enable == true or .enable == 1 then "1"
          elif .enable == false or .enable == 0 then "0"
-         else empty end) as $want
-      | (if $action == "opera_enable" and (has("region") | not) then $region else .region end) as $r
-      | select($r == "EU" or $r == "AM" or $r == "AS") | $want + " " + $r
+         else empty end) as $inputFlag
+      | (if $action=="opera_region" or has("region") then .region else $region end) as $r
+      | select($r=="EU" or $r=="AM" or $r=="AS")
+      | if $action=="opera_auto_fallback" then $enabled+" "+$r+" "+$inputFlag
+        else $inputFlag+" "+$r+" "+$auto end
     ' 2>/dev/null)" || api_error "400 Bad Request" bad_input "Invalid Opera Proxy settings"
-    _want="${_change% *}"
-    _region="${_change#* }"
-    if [ "$_want" = 1 ] && { [ ! -f "$FSR_BIN/opera-proxy" ] || [ ! -x "$FSR_BIN/opera-proxy" ]; }; then
+    read -r _want _region _auto <<EOF
+$_change
+EOF
+    if [ "$ACTION" = opera_auto_fallback ] && [ "$_auto" = 1 ]; then
+      fsr_usque_managed || api_error "409 Conflict" unmanaged "WARP is not managed by FSR"
+      [ "$WARP_WATCHDOG" = 1 ] || api_error "409 Conflict" watchdog_disabled "Enable the WARP watchdog first"
+    fi
+    if { [ "$_want" = 1 ] || [ "$_auto" = 1 ]; } && ! fsr_opera_binary; then
       api_error "503 Service Unavailable" missing "Opera Proxy binary not installed"
     fi
     # Never replace another pending rollback token on a failed proxy operation.
@@ -832,7 +929,7 @@ case "$ACTION" in
     fi
     require_checkpoint_and_arm "Opera Proxy ($_region)"
     _rc=0
-    "$FSR_SCRIPTS/opera-proxy.sh" configure "$_want" "$_region" >/dev/null 2>&1 || _rc=$?
+    "$FSR_SCRIPTS/opera-proxy.sh" configure "$_want" "$_region" "$_auto" >/dev/null 2>&1 || _rc=$?
     if [ "$_rc" != 0 ]; then
       # For these failures the manager has already preserved the old state.
       case "$_rc" in
@@ -854,8 +951,10 @@ case "$ACTION" in
     printf '{"ok":true,"armed":true,"arm_token":"%s","opera":%s}\n' "$_atok" "$(fsr_opera_status)"
     ;;
   confirm_net)
-    BODY="$(read_post_body)"
-    _atok="$(printf '%s' "$BODY" | jq -r '.token // ""' 2>/dev/null | tr -cd 'A-Za-z0-9_-')"
+    _atok="$(printf '%s' "$CONFIRM_BODY" | jq -ser '
+      select(length==1) | .[0].token | select(type=="string" and length>0 and length<=180 and
+        (explode|all((.>=48 and .<=57) or (.>=65 and .<=90) or (.>=97 and .<=122) or .==45 or .==95)))
+    ' 2>/dev/null)" || _atok=""
     if [ -n "$_atok" ] && "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1; then
       printf '{"ok":true,"confirmed":true}\n'
     else
@@ -1199,6 +1298,7 @@ case "$ACTION" in
         require_managed_tunnel
         require_checkpoint_and_arm "Перед сменой транспорта WARP ($TR)"
         fsr_set_conf USQUE_TRANSPORT "$TR" || config_error
+        rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/warp-probe.json" || config_error
         if [ "$TR" = "h2" ]; then echo "h2" > "$FSR_RUN/usque-mode" || config_error
         else echo "h3" > "$FSR_RUN/usque-mode" || config_error; fi
         fsr_restart_usque >/dev/null 2>&1 || tunnel_error
@@ -1746,14 +1846,20 @@ case "$ACTION" in
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
     printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
     ;;
-  fsr_update_install|usque_update_install|smartdns_update_install)
+  fsr_update_install|usque_update_install|smartdns_update_install|opera_install)
     [ -x "$FSR_SCRIPTS/updater.sh" ] || api_error "503 Service Unavailable" updater_missing "Updater is not installed"
     . "$FSR_SCRIPTS/updater.sh"
-    fsr_update_checkpoint() {
-      [ ! -f "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
-      require_checkpoint_and_arm "$1"
-    }
-    _component="${ACTION%_update_install}"
+    if [ "$ACTION" = opera_install ]; then
+      # This only places an inactive file. Enabling it or opting in to
+      # failover is a separate guarded operation with a rollback timer.
+      _component=opera
+    else
+      fsr_update_checkpoint() {
+        [ ! -f "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
+        require_checkpoint_and_arm "$1"
+      }
+      _component="${ACTION%_update_install}"
+    fi
     _atok=""
     _rc=0
     fsr_update_locked "$_component" || _rc=$?
@@ -1769,6 +1875,7 @@ case "$ACTION" in
         5) api_error "409 Conflict" unsupported "Component missing, unmanaged or unsupported on this device" ;;
         6) api_error "422 Unprocessable Entity" integrity_failed "SHA-256 verification failed" ;;
         7) api_error "422 Unprocessable Entity" unsafe_archive "Unsafe or invalid update archive" ;;
+        8) api_error "500 Internal Server Error" backup_failed "Could not create a restore point. Check free disk space. Change canceled." ;;
         9) api_error "500 Internal Server Error" write_failed "Could not stage or replace update files" ;;
         10) api_error "409 Conflict" no_update "No newer compatible release" ;;
         11) api_error "500 Internal Server Error" restart_failed "Could not restart the updated service" ;;
@@ -1778,12 +1885,17 @@ case "$ACTION" in
         16) api_error "409 Conflict" unchanged "SmartDNS version did not change after upgrade" ;;
         17) api_error "502 Bad Gateway" dns_socket "Local SmartDNS is not listening on its configured port" ;;
         18) api_error "502 Bad Gateway" version_unknown "Could not verify the installed SmartDNS version" ;;
+        19) api_error "409 Conflict" already_installed "An Opera Proxy file already exists" ;;
+        20) api_error "422 Unprocessable Entity" invalid_binary "Opera Proxy size or architecture is invalid" ;;
         *) api_error "500 Internal Server Error" update_failed "Component update failed" ;;
       esac
     fi
     if [ "$_component" = fsr ]; then
       response_headers "202 Accepted"
       printf '{"ok":true,"started":true,"component":"fsr","armed":true,"arm_token":"%s"}\n' "$_atok"
+    elif [ "$_component" = opera ]; then
+      response_headers
+      printf '{"ok":true,"verified":%s,"opera":%s}\n' "$OPERA_VERIFIED" "$(fsr_opera_status)"
     else
       response_headers
       printf '{"ok":true,"updated":true,"component":"%s","armed":true,"arm_token":"%s"}\n' "$_component" "$_atok"

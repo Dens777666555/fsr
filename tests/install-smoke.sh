@@ -120,6 +120,7 @@ echo 'Checking optional binaries, CGI permissions and static assets'
 [ ! -e "$root/usr/bin/opera-proxy" ] && [ ! -e "$root/usr/share/fsr/bin/usque" ] || exit 1
 [ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
 [ -x "$root/usr/share/fsr/scripts/updater.sh" ]
+[ -x "$root/usr/share/fsr/scripts/warp-probe.sh" ]
 cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
 printf 'owner\n' > "$root/usr/bin/opera-proxy"
 printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
@@ -173,6 +174,8 @@ run_image /bin/sh /src/install.sh --adopt
 grep -q '^LAN_IFACE="br0"' "$root/opt/etc/fsr/fsr.conf"
 cmp www/i18n.js "$root/opt/share/fsr/www/i18n.js"
 [ -x "$root/opt/share/fsr/scripts/updater.sh" ]
+[ -x "$root/opt/share/fsr/scripts/warp-probe.sh" ]
+[ ! -e "$root/opt/sbin/opera-proxy" ]
 mkdir -p "$root/tmp/fsr-run/update.lock"
 cp "$root/opt/etc/fsr/fsr.conf" "$root/tmp/before"
 run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'

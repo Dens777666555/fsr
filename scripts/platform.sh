@@ -22,6 +22,7 @@ fsr_platform_init() {
       FSR_LAN_DEFAULT=br-lan
       FSR_HTTPD=uhttpd
       FSR_USQUE_BIN="$FSR_SHARE/bin/usque"
+      FSR_SBIN="$FSR_BIN"
       FSR_USQUE_DIR="$FSR_ETC/usque"
       FSR_DISK=/
       ;;
@@ -34,6 +35,7 @@ fsr_platform_init() {
       FSR_LAN_DEFAULT=br0
       FSR_HTTPD=lighttpd
       FSR_USQUE_BIN=/opt/sbin/usque
+      FSR_SBIN=/opt/sbin
       FSR_USQUE_DIR=/opt/etc/usque
       FSR_DISK=/opt
       ;;

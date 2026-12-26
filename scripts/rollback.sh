@@ -70,6 +70,7 @@ fi
 fsr_load_conf
 "$FSR_SCRIPTS/opera-proxy.sh" apply >/dev/null 2>&1 || ERR=1
 if fsr_usque_managed; then
+  rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/usque-mode" "$FSR_RUN/warp-probe.json" || ERR=1
   fsr_restart_usque >/dev/null 2>&1 || ERR=1
 elif ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
   "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1 || ERR=1
