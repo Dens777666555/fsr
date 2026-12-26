@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.3.2
+FSR_VERSION=0.3.3
 
 fsr_ensure_run_dir() {
   [ ! -L "$FSR_RUN" ] || return 1
@@ -13,7 +13,7 @@ fsr_ensure_run_dir() {
   fi
 }
 
-# Reserve the same slot while arming a network change and while installing.
+# Serialize CGI writes, network rollback and component installation.
 # A running 0.3.1 updater may still hold its old lock during handover.
 fsr_update_lock() {
   [ ! -d "$FSR_RUN/updater.lock" ] &&

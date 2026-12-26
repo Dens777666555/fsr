@@ -277,7 +277,8 @@ fsr_update_cleanup() {
 # Only fixed state names and a validated release tag reach the status endpoint.
 fsr_update_panel_status() {
   jq -cn --arg state "$1" --arg version "$UPD_TAG" --arg error "${2:-}" \
-    '{state:$state,version:$version,error:(if $error=="" then null else $error end)}' \
+    --argjson ts "$(date +%s)" \
+    '{state:$state,version:$version,ts:$ts,error:(if $error=="" then null else $error end)}' \
     > "$FSR_RUN/updater.status.$$" &&
     mv -f "$FSR_RUN/updater.status.$$" "$FSR_RUN/updater.status"
 }
@@ -333,32 +334,40 @@ fsr_update_restore_panel() (
   "$FSR_INIT" restart
 )
 
-fsr_update_panel_ready() {
-  case "$FSR_PORT" in ''|*[!0-9]*) return 1 ;; esac
+fsr_update_panel_ready() (
+  case "$FSR_PORT" in ''|*[!0-9]*) exit 1 ;; esac
+  umask 077
+  _body="$(mktemp "$FSR_RUN/health.XXXXXX")" || exit 1
+  trap 'rm -f "$_body"' 0
   _url="http://127.0.0.1:$FSR_PORT/cgi-bin/api.cgi?action=status&lite=1"
   _deadline=$(( $(date +%s) + 10 ))
-  # Bound both individual attempts and the entire retry window. A redirect
-  # or a 200 from an HTTP proxy must not count as a healthy local panel.
+  # Require exactly one status document. During recovery the previous
+  # release may have a different version, but it must still report success.
   for _try in 1 2 3 4 5 6 7 8 9 10; do
     _left=$(( _deadline - $(date +%s) ))
     [ "$_left" -gt 0 ] || break
     [ "$_left" -le 3 ] || _left=3
-    if _code="$(curl -q -sS --noproxy '*' -m "$_left" -o /dev/null -w '%{http_code}' "$_url")" &&
-       [ "$_code" = 200 ]; then return 0; fi
+    : > "$_body" || exit 1
+    if _code="$(curl -q -sS --noproxy '*' -m "$_left" -o "$_body" -w '%{http_code}' "$_url")" &&
+       [ "$_code" = 200 ] && jq -se --arg v "${1:-}" '
+         length == 1 and (.[0] | type == "object" and .ok == true and ($v == "" or .version == $v))
+       ' < "$_body" >/dev/null 2>&1; then
+      exit 0
+    fi
     [ "$(date +%s)" -lt "$_deadline" ] || break
     sleep 1
   done
-  return 1
-}
+  exit 1
+)
 
 fsr_update_recover_panel() {
   trap '' INT TERM
   echo "FSR $UPD_TAG: $1, restoring the previous installation"
-  if fsr_update_restore_panel; then
+  if fsr_update_restore_panel && fsr_update_panel_ready; then
     UPD_DISCARD_PREV=1
     fsr_update_panel_status rolled_back "$1"
     fsr_log "updater: FSR $UPD_TAG failed ($1), previous program restored"
-    echo "FSR: previous program restored and restarted"
+    echo "FSR: previous program restored and verified"
   else
     fsr_update_panel_status recovery_failed "$1"
     fsr_log "updater: FSR $UPD_TAG failed ($1), manual recovery required from $UPD_PREV"
@@ -396,11 +405,11 @@ fsr_update_panel() {
     if ! (cd "$UPD_WORK/panel" && umask 022 && FSR_SELF_UPDATE=1 sh install.sh --adopt); then
       fsr_update_recover_panel install_failed
     fi
-    fsr_update_panel_ready || fsr_update_recover_panel http_failed
+    fsr_update_panel_ready "${UPD_TAG#v}" || fsr_update_recover_panel http_failed
     trap '' INT TERM
     UPD_DISCARD_PREV=1
     fsr_update_panel_status installed
-    fsr_log "updater: FSR $UPD_TAG installed, HTTP 200"
+    fsr_log "updater: FSR $UPD_TAG installed, panel version verified"
   ) </dev/null >> "$FSR_RUN/updater.log" 2>&1 &
   trap - 0 HUP INT TERM
 }
@@ -480,10 +489,15 @@ fsr_update_smartdns() {
 
 fsr_update_run() {
   case "${1:-}" in fsr|usque|smartdns) ;; *) return 2 ;; esac
-  umask 077
-  unset TAR_OPTIONS UNZIP UNZIPOPT ZIPINFO ZIPINFOOPT
   fsr_ensure_run_dir || return 9
   fsr_update_lock || return 3
+  fsr_update_locked "$1"
+}
+
+# Both the CLI and the CGI dispatcher already own update.lock here.
+fsr_update_locked() {
+  umask 077
+  unset TAR_OPTIONS UNZIP UNZIPOPT ZIPINFO ZIPINFOOPT
   UPD_PREV="$FSR_RUN/prev-fsr"
   UPD_DISCARD_PREV=0
   UPD_WORK=""

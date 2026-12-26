@@ -26,21 +26,26 @@ case "${1:-status}" in
       [ -n "$prev_bid" ] && orig_bid="$prev_bid"
     fi
     token="${bid}-$(date +%s 2>/dev/null || echo 1)-$$"
-    printf '%s %s\n' "$token" "$orig_bid" > "$ARM_FILE" 2>/dev/null || exit 1
-    [ -s "$ARM_FILE" ] || exit 1
-    chmod 600 "$ARM_FILE" 2>/dev/null || true
+    (umask 077; printf '%s %s\n' "$token" "$orig_bid" > "$ARM_FILE.$$") &&
+      mv -f "$ARM_FILE.$$" "$ARM_FILE" || exit 1
     (
       sleep "$sec"
-      if [ -f "$ARM_FILE" ]; then
-        cur_tok="$(awk '{print $1}' "$ARM_FILE" 2>/dev/null || echo '')"
-        cur_bid="$(awk '{print $2}' "$ARM_FILE" 2>/dev/null || echo '')"
-        if [ "$cur_tok" = "$token" ] && [ -n "$cur_bid" ]; then
-          rm -f "$ARM_FILE"
-          fsr_log "AUTO-ROLLBACK: браузер не подтвердил связь за ${sec}с -> откат к $cur_bid"
-          "$SCRIPT_DIR/rollback.sh" "$cur_bid" >/dev/null 2>&1 || true
+      # A confirmation or a newer timer can cancel this one while an update
+      # owns the lock. Re-read the token after acquiring it, before rollback.
+      while read -r cur_tok cur_bid < "$ARM_FILE" && [ "$cur_tok" = "$token" ]; do
+        if fsr_update_lock; then
+          trap 'fsr_update_unlock' 0
+          trap 'exit 1' HUP INT TERM
+          if read -r cur_tok cur_bid < "$ARM_FILE" && [ "$cur_tok" = "$token" ] &&
+             [ -n "$cur_bid" ] && rm "$ARM_FILE"; then
+            fsr_log "AUTO-ROLLBACK: браузер не подтвердил связь за ${sec}с -> откат к $cur_bid"
+            "$SCRIPT_DIR/rollback.sh" "$cur_bid" || exit 1
+          fi
+          exit 0
         fi
-      fi
-    ) >/dev/null 2>&1 &
+        sleep 1
+      done
+    ) </dev/null >/dev/null 2>&1 &
     printf '%s\n' "$token"
     ;;
   confirm)
@@ -49,7 +54,7 @@ case "${1:-status}" in
     if [ -f "$ARM_FILE" ]; then
       cur_tok="$(awk '{print $1}' "$ARM_FILE" 2>/dev/null || echo '')"
       if [ "$cur_tok" = "$req_tok" ]; then
-        rm -f "$ARM_FILE"
+        rm "$ARM_FILE" 2>/dev/null || exit 2
         fsr_log "network change confirmed by initiating browser ($req_tok)"
         exit 0
       else
