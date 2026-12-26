@@ -167,30 +167,11 @@ if [ "$DRY_RUN" = "1" ]; then
 fi
 
 # Pre-flight route table conflict check BEFORE creating any config or files!
-CHOSEN_RT=199
 NEW_CONF=0
 if [ ! -f "$FSR_CONF" ]; then
   NEW_CONF=1
-  _rt=199
-  _rt_found=0
-  while [ "$_rt" -ge 190 ]; do
-    _rdef="$(ip route show table "$_rt" 2>/dev/null || true)"
-    if [ "$FSR_PLATFORM" = openwrt ]; then
-      if ip rule show | awk -v t="$_rt" '{for(i=1;i<NF;i++) if($i=="lookup" && $(i+1)==t) used=1} END{exit !used}'; then
-        _rdef=used
-      fi
-    fi
-    if [ -z "$_rdef" ] || { [ "$FSR_PLATFORM" != openwrt ] && printf '%s' "$_rdef" | grep -q 'usque0'; }; then
-      _rt_found=1
-      CHOSEN_RT="$_rt"
-      break
-    fi
-    _rt=$((_rt - 1))
-  done
-  if [ "$_rt_found" = "0" ]; then
-    echo "[FSR] ОШИБКА: все таблицы маршрутов 190-199 заняты сторонними правилами. Освободите одну из них; установка остановлена до изменения файлов." >&2
-    exit 1
-  fi
+  CHOSEN_RT="$(fsr_choose_route_table)" || die "Не удалось найти свободную таблицу маршрутов в диапазоне 190–199."
+  echo "[FSR] Таблица маршрутизации: $CHOSEN_RT"
 fi
 
 # 3. Create initial backup BEFORE touching any system state!
@@ -256,6 +237,10 @@ if [ ! -f "$FSR_CONF" ]; then
   elif [ "$PROFILE" = lite ] || [ "$PROFILE" = standard ]; then
     fsr_set_conf TG_BACKEND usque
     fsr_set_conf MOD_D2K 1
+  fi
+  fsr_load_conf
+  if [ "$ROUTE_TABLE" != "$CHOSEN_RT" ]; then
+    die "Не удалось сохранить номер таблицы $CHOSEN_RT в $FSR_CONF."
   fi
 fi
 
@@ -414,9 +399,12 @@ case "\$1" in
   start)
     [ -f "\$PIDFILE" ] && kill -0 "\$(cat "\$PIDFILE")" 2>/dev/null && exit 0
     FSR_LIB=/opt/share/fsr/scripts/lib.sh
-    . "\$FSR_LIB"
-    fsr_load_conf
-    _tr="\$USQUE_TRANSPORT"
+    _tr=auto
+    if [ -r "\$FSR_LIB" ]; then
+      . "\$FSR_LIB"
+      fsr_load_conf
+      _tr="\$USQUE_TRANSPORT"
+    fi
     _extra=""
     if [ "\$_tr" = "h2" ] || { [ "\$_tr" = "auto" ] && [ "\$(cat /tmp/fsr-run/usque-mode 2>/dev/null || echo h3)" = "h2" ]; }; then
       _extra="--http2"

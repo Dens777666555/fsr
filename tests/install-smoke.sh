@@ -42,6 +42,7 @@ esac
 RC
 cat > "$root/usr/sbin/ip" <<'IP'
 #!/bin/sh
+printf '%s\n' "$*" >> /tmp/ip-calls
 case "$*" in
   '-4 addr show br-lan') echo 'inet 192.0.2.1/24 scope global br-lan' ;;
   '-4 route show dev br-lan proto kernel scope link') echo '192.0.2.0/24 dev br-lan' ;;
@@ -72,7 +73,9 @@ grep -qx unrelated "$root/usr/bin/fsr"
 rm "$root/usr/bin/fsr"
 run_image /bin/sh /src/install.sh --dry-run --adopt
 [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] || exit 1
-run_image /bin/sh /src/install.sh --adopt
+run_image /bin/sh /src/install.sh --adopt || { cat "$root/tmp/ip-calls"; exit 1; }
+grep -Fx 'route show table 199' "$root/tmp/ip-calls"
+grep -Fx 'route show table 198' "$root/tmp/ip-calls" || { cat "$root/tmp/ip-calls"; exit 1; }
 echo 'Checking procd parameters and installed settings'
 cat "$root/tmp/params"
 grep -E '^(LAN_IFACE|FSR_PORT|ROUTE_TABLE|OPERA_ENABLED)=' "$root/etc/fsr/fsr.conf"
@@ -101,3 +104,36 @@ for foreign in etc/config/uhttpd etc/config/firewall usr/bin/opera-proxy; do
 done
 if [ -e "$root/tmp/unexpected" ]; then cat "$root/tmp/unexpected"; exit 1; fi
 echo 'PASS: offline OpenWrt install, procd arguments, adoption, upgrade and uninstall'
+
+# Reuse the same BusyBox image with Entware instead. No network or real daemons.
+rm -f "$root/usr/sbin/iptables" "$root/etc/openwrt_release" "$root/usr/sbin/curl" "$root/usr/sbin/jq"
+printf '#!/bin/sh\necho "$*" >> /tmp/iptables-calls\nexit 1\n' > "$root/usr/sbin/iptables"
+chmod 755 "$root/usr/sbin/iptables"
+mkdir -p "$root/opt/etc/init.d" "$root/opt/sbin" "$root/opt/bin"
+cat > "$root/opt/bin/opkg" <<'OPKG'
+#!/bin/sh
+case "$1" in
+  print-architecture) echo 'arch mipsel_24kc 10' ;;
+  list-installed) for p in lighttpd lighttpd-mod-cgi jq curl ca-bundle; do echo "$p - 1"; done ;;
+  status) exit 0 ;;
+  *) echo "unexpected opkg: $*" >> /tmp/unexpected; exit 1 ;;
+esac
+OPKG
+cat > "$root/opt/sbin/lighttpd" <<'LIGHTTPD'
+#!/bin/sh
+[ "$1" = -f ] && [ "$2" = /opt/etc/fsr/lighttpd.conf ] || exit 1
+sleep 60 </dev/null >/dev/null 2>&1 &
+echo $! > /opt/var/run/fsr-lighttpd.pid
+LIGHTTPD
+chmod 755 "$root/opt/bin/opkg" "$root/opt/sbin/lighttpd"
+run_image /bin/sh /src/install.sh --adopt
+[ -x "$root/opt/etc/init.d/S96fsr" ] && [ -x "$root/opt/bin/fsr" ] || exit 1
+grep -q '^LAN_IFACE="br0"' "$root/opt/etc/fsr/fsr.conf"
+cmp www/i18n.js "$root/opt/share/fsr/www/i18n.js"
+[ ! -e "$root/opt/bin/opera-proxy" ]
+run_image /bin/sh /opt/share/fsr/uninstall.sh
+[ ! -e "$root/opt/etc/fsr" ] && [ ! -e "$root/opt/share/fsr" ] || exit 1
+[ -x "$root/opt/sbin/lighttpd" ]
+grep -q 'fsr-masque' "$root/tmp/iptables-calls"
+if [ -e "$root/tmp/unexpected" ]; then cat "$root/tmp/unexpected"; exit 1; fi
+echo 'PASS: offline Entware panel install, paths and uninstall'

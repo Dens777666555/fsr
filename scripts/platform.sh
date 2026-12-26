@@ -53,6 +53,32 @@ fsr_platform_init() {
   fi
 }
 
+# A policy rule may reference a table even when it has no routes yet.
+# On Entware preserve the existing rule that a usque0 table may be adopted.
+fsr_choose_route_table() {
+  _rt_rules=""
+  if [ "$FSR_PLATFORM" = openwrt ]; then
+    _rt_rules="$(ip rule show 2>/dev/null)" || return 1
+  fi
+  for _rt in 199 198 197 196 195 194 193 192 191 190; do
+    _rt_routes="$(ip route show table "$_rt" 2>/dev/null || true)"
+    if [ -n "$_rt_routes" ]; then
+      case "$FSR_PLATFORM:$_rt_routes" in
+        keenetic_entware:*usque0*) ;;
+        *) continue ;;
+      esac
+    fi
+    if printf '%s\n' "$_rt_rules" | awk -v table="$_rt" '
+      { for (i=1; i<NF; i++) if ($i=="lookup" && $(i+1)==table) used=1 }
+      END { exit !used }'; then
+      continue
+    fi
+    printf '%s\n' "$_rt"
+    return 0
+  done
+  return 1
+}
+
 fsr_usque_managed() {
   if [ "$FSR_PLATFORM" = openwrt ]; then
     [ -x "$FSR_USQUE_BIN" ] && [ -s "$FSR_USQUE_DIR/config.json" ] &&

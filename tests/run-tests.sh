@@ -171,12 +171,25 @@ else
   fail "S96fsr missing smartdns-sync.sh lifecycle hooks"
 fi
 
-# 15. install.sh refuses to proceed if all route tables 190-199 are busy
-if grep -q 'exit 1' "$ROOT_DIR/install.sh" && grep -q '_rt_found' "$ROOT_DIR/install.sh"; then
-  ok "install.sh aborts safely when route tables 190-199 are exhausted"
-else
-  fail "install.sh missing safe abort for exhausted route tables"
-fi
+# 15. Selection must skip both occupied tables and dangling rules.
+if (
+  ip() {
+    case "$*" in
+      'rule show') echo '1510: from all lookup 198' ;;
+      'route show table 199') echo 'default via 192.0.2.1' ;;
+      'route show table 197') echo 'default dev usque0' ;;
+      'route show table '*) [ "$full" = 0 ] || echo 'default dev wan' ;;
+      *) return 1 ;;
+    esac
+  }
+  full=0
+  FSR_PLATFORM=openwrt
+  [ "$(fsr_choose_route_table)" = 196 ] || exit 1
+  full=1
+  if fsr_choose_route_table; then exit 1; fi
+  FSR_PLATFORM=keenetic_entware
+  [ "$(fsr_choose_route_table)" = 197 ]
+); then ok "Free policy table, exhausted range and Entware adoption"; else fail "Route table selection"; fi
 
 # 16. fsr_auto_checkpoint fails cleanly when backup dir is unwritable
 _OLD_BK="$FSR_BACKUP"
