@@ -750,6 +750,7 @@
       max-height: none;
       height: 100%;
       overflow-y: auto;
+      overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
       flex: 1;
     }
@@ -984,8 +985,9 @@
     .sc-title { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.015em; }
     .sc-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
     .sc-list {
-      max-height: 52vh; overflow-y: auto; padding: 6px;
+      max-height: 52vh; max-height: 52dvh; overflow-y: auto; padding: 6px;
       display: flex; flex-direction: column; gap: 6px;
+      overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
     }
     .sc-list::-webkit-scrollbar { width: 6px; }
     .sc-list::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
@@ -1087,7 +1089,7 @@
       .lg-track-step { font-size: 9.5px; padding: 4px 1px; }
       .toast { bottom: 82px; max-width: 92vw; text-align: center; }
       .tbl-wrap { -webkit-overflow-scrolling: touch; box-shadow: inset -12px 0 12px -12px rgba(0,0,0,0.22); }
-      .sc-card { max-height: 88vh; padding: 14px 15px; }
+      .sc-card { max-height: 86dvh; padding: 14px 15px; }
       .sc-foot { justify-content: stretch; }
       .sc-foot .btn { flex: 1; text-align: center; }
     }
