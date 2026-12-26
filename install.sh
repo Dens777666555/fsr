@@ -178,13 +178,19 @@ if [ ! -f /opt/etc/fsr/fsr.conf ]; then
   fsr_set_conf LAN_SUBNET "$LAN_SUB"
   fsr_set_conf SMARTDNS_PORT "5354"
   _rt=199
+  _rt_found=0
   while [ "$_rt" -ge 190 ]; do
     _rdef="$(ip route show table "$_rt" 2>/dev/null || true)"
     if [ -z "$_rdef" ] || printf '%s' "$_rdef" | grep -q 'usque0'; then
+      _rt_found=1
       break
     fi
     _rt=$((_rt - 1))
   done
+  if [ "$_rt_found" = "0" ]; then
+    echo "[FSR] ВНИМАНИЕ: таблицы маршрутов 190-199 заняты; оставляю 199 (проверьте ROUTE_TABLE в /opt/etc/fsr/fsr.conf)."
+    _rt=199
+  fi
   fsr_set_conf ROUTE_TABLE "$_rt"
   if [ "$PROFILE" = "lite" ] || [ "$PROFILE" = "standard" ]; then
     fsr_set_conf TG_BACKEND "usque"

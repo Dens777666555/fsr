@@ -13,10 +13,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install tools (shellcheck, jq)
+      - name: Install tools (shellcheck, jq, busybox-static)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck jq
+          sudo apt-get install -y -qq shellcheck jq busybox-static
 
       - name: POSIX syntax check (sh -n)
         run: |
@@ -38,5 +38,7 @@ jobs:
           fi
           echo "Secret scan passed."
 
-      - name: Run unit & security tests
-        run: sh tests/run-tests.sh
+      - name: Run unit & security tests (POSIX sh + BusyBox sh)
+        run: |
+          sh tests/run-tests.sh
+          busybox sh tests/run-tests.sh

@@ -53,11 +53,11 @@ sanitize_text() {
           line = substr(line, 1, pos - 1) "<WAN_IP>" substr(line, pos + length(wan));
         }
       }
-      # Mask MAC addresses xx:xx:xx:xx:xx:xx
-      gsub(/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/, "XX:XX:XX:XX:XX:XX", line);
-      # Mask real IPv6 addresses (compressed with :: or 4+ hex groups — never HH:MM:SS!)
-      gsub(/([0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}/, "<IPv6>", line);
-      gsub(/[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{0,4}:?){1,6}/, "<IPv6>", line);
+      # Mask MAC addresses xx:xx:xx:xx:xx:xx (mawk-safe, no {m,n})
+      gsub(/[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]/, "XX:XX:XX:XX:XX:XX", line);
+      # Mask real IPv6 addresses (mawk/gawk/BusyBox safe: :: or 4+ hex groups — never HH:MM:SS!)
+      gsub(/[0-9A-Fa-f:]*::[0-9A-Fa-f:]*/, "<IPv6>", line);
+      gsub(/[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f:]+/, "<IPv6>", line);
       print line;
     }
   '
@@ -72,7 +72,7 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.2.1 | Scope: $_scope"
+    echo "FSR Version: 0.2.2 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -143,6 +143,13 @@ read_post_body() {
 require_post_csrf() {
   if [ "${REQUEST_METHOD:-GET}" != "POST" ]; then
     printf '{"ok":false,"error":"POST required"}\n'
+    exit 0
+  fi
+  # Check payload size cap in main process (outside subshell!)
+  _clen="${CONTENT_LENGTH:-0}"
+  case "$_clen" in ''|*[!0-9]*) _clen=0 ;; esac
+  if [ "$_clen" -gt 16384 ]; then
+    printf '{"ok":false,"error":"Payload too large (max 16KB)"}\n'
     exit 0
   fi
   # Validate Origin header against Host if present (blocks cross-site requests from external web pages)
@@ -501,7 +508,7 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -696,8 +703,11 @@ case "$ACTION" in
     require_post_csrf
     BODY="$(read_post_body)"
     BID="$(printf '%s' "$BODY" | jq -r '.id // ""' 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
-    out="$(/opt/share/fsr/scripts/rollback.sh "$BID" 2>&1)"
-    printf '{"ok":true,"message":%s}\n' "$(printf '%s' "$out" | jq -Rs .)"
+    if out="$(/opt/share/fsr/scripts/rollback.sh "$BID" 2>&1)"; then
+      printf '{"ok":true,"message":%s}\n' "$(printf '%s' "$out" | jq -Rs .)"
+    else
+      printf '{"ok":false,"error":%s}\n' "$(printf '%s' "${out:-Откат завершился с ошибкой}" | jq -Rs .)"
+    fi
     ;;
   lan_devices)
     EXCL_SET="$(fsr_clean_list "$FSR_PRESETS/exclude_clients.list" | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
@@ -867,7 +877,7 @@ case "$ACTION" in
       _code="$(printf '%s' "$_res" | awk '{print $1}')"
       _ms="$(printf '%s' "$_res" | awk '{printf "%d", ($2 + 0) * 1000}')"
       _ok=0
-      case "$_code" in 200|400|415) _ok=1 ;; esac
+      [ "$_code" = "200" ] && _ok=1
       printf '%s\t%s\t%s\t%d\t%d\n' "$_id" "$_nm" "$_code" "$_ms" "$_ok" >> "$_tmp_p"
     done
     jq -Rs '
@@ -1489,7 +1499,12 @@ case "$ACTION" in
       comss|dns-ai|geohide-eu|astracat|magicdns|dagami) fsr_set_conf SMARTDNS_AI_PROVIDER "$AI_PROV" ;;
     esac
     fsr_load_conf
-    [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
+    if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
+      if ! /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1; then
+        printf '{"ok":false,"error":"Не удалось запустить локальный SmartDNS (проверьте наличие пакета smartdns и порт %s)"}\n' "${SMARTDNS_PORT:-5354}"
+        exit 0
+      fi
+    fi
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
     if [ -n "$_atok" ]; then
       printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
@@ -1573,7 +1588,7 @@ case "$ACTION" in
         ok: true,
         ts: $ts,
         items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:$fsr_cur, available:false, note:"Локальная сборка v0.2.1"},
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:$fsr_cur, available:false, note:"Локальная сборка v0.2.2"},
           {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
           {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
           {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}
@@ -1682,15 +1697,18 @@ case "$ACTION" in
           esac
         fi
         _cp="$(fsr_auto_checkpoint "Перед сменой порта FSR ($NP)")"
+        _atok="$(arm_rollback "$_cp")"
         fsr_set_conf FSR_PORT "$NP"
         LAN_IP="$(fsr_detect_lan_ip)"
         if [ -f /opt/etc/fsr/lighttpd.conf.template ]; then
+          _ltmp="$FSR_RUN/lighttpd.conf.tmp.$$"
           sed -e "s|__LAN_IP__|${LAN_IP}|g" -e "s|__FSR_PORT__|${NP}|g" \
-            /opt/etc/fsr/lighttpd.conf.template > /opt/etc/fsr/lighttpd.conf
+            /opt/etc/fsr/lighttpd.conf.template > "$_ltmp" && \
+            chmod 600 "$_ltmp" && mv "$_ltmp" /opt/etc/fsr/lighttpd.conf
         fi
         fsr_log "FSR_PORT changed -> $NP (restarting S96fsr)"
         (sleep 1; /opt/etc/init.d/S96fsr restart >/dev/null 2>&1) &
-        printf '{"ok":true,"service":"fsr","port":%s,"redirect_url":"http://%s:%s"}\n' "$NP" "$LAN_IP" "$NP"
+        printf '{"ok":true,"service":"fsr","port":%s,"redirect_url":"http://%s:%s","armed":true,"arm_token":"%s"}\n' "$NP" "$LAN_IP" "$NP" "$_atok"
         ;;
       smartdns)
         if [ "$NP" = "5353" ]; then

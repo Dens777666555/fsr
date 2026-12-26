@@ -671,10 +671,10 @@
     .count-pill-search { background: var(--sub-bg); border: 1px solid var(--sub-border); color: var(--muted); font-size: 12px; font-weight: 700; padding: 2px 10px; }
     .count-pill-search.active { background: var(--btn-amber-bg); border-color: var(--btn-amber-bd); color: var(--btn-amber-fg); }
 
-    /* Fixed-height Sliding Liquid Glass 7-step track (#8 — exact 3 full search rows) */
+    /* Fixed-height Sliding Liquid Glass 7-step track (3 full search rows, compact for 3 crate rows below) */
     .searches-box {
-      padding: 9px; display: flex; flex-direction: column; gap: 7px;
-      height: 258px; min-height: 258px; max-height: 258px;
+      padding: 8px; display: flex; flex-direction: column; gap: 6px;
+      height: 222px; min-height: 222px; max-height: 222px;
       overflow-y: auto; border-radius: 0;
     }
     .searches-empty {
@@ -825,23 +825,23 @@
     .fam-name { font-size: 12.5px; font-weight: 700; max-width: 100%; margin-top: -2px; }
     .fam-cnt { font-size: 11.5px; font-weight: 600; }
 
-    /* 3D Cubic Chests on diagonal glass pedestals */
+    /* 3D Cubic Chests on diagonal glass pedestals (3 full rows fit cleanly) */
     .crates-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
+      gap: 8px 10px;
       align-items: start;
     }
-    .scifi-crate { border-radius: 18px; }
+    .scifi-crate { border-radius: 16px; }
     .scifi-crate summary {
       list-style: none; cursor: pointer;
       display: flex; flex-direction: column; align-items: center;
-      padding: 4px;
+      padding: 2px;
     }
     .scifi-crate summary::-webkit-details-marker { display: none; }
     .chest-pedestal { display: flex; flex-direction: column; align-items: center; width: 100%; }
     .chest-stage {
-      position: relative; width: 110px; height: 116px;
+      position: relative; width: 94px; height: 96px;
       display: flex; align-items: center; justify-content: center;
       z-index: 2; margin-bottom: -14px;
       transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
@@ -853,7 +853,7 @@
     .chest-glass-num {
       position: absolute; left: 30%; top: 63%;
       transform: translate(-50%, -50%) skewY(26deg);
-      font-size: 16px; font-weight: 800; color: #fff; letter-spacing: -0.02em;
+      font-size: 14.5px; font-weight: 800; color: #fff; letter-spacing: -0.02em;
       padding: 0; background: none; border: 0; box-shadow: none;
       text-shadow: 0 1px 2px rgba(0,0,0,0.75), 0 0 8px rgba(0,0,0,0.45), 0 0 12px var(--chest-glow, rgba(10,132,255,0.9));
       pointer-events: none; line-height: 1;
@@ -1676,7 +1676,7 @@
             </button>
             <button type="button" id="sdMode-local" class="prof-card" onclick="selectSdnsMode('local')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong>Локальный SmartDNS</strong><span id="sdLocalBadge" class="pill-mini muted" style="background:var(--sub-bg);">Entware</span></div>
-              <div class="muted" style="margin-top:5px;">Локальный резолвер Entware на 127.0.0.1:5354 (~7.5 МБ RAM) с DoH-апстримами для ИИ и медиа.</div>
+              <div class="muted" style="margin-top:5px;">Изолированный резолвер FSR на 127.0.0.1:5354 (~7.5 МБ RAM, DoH для ИИ и игр). Для перевода всей сети требуется opkg dns-override или редирект порта 53.</div>
             </button>
             <button type="button" id="sdMode-system" class="prof-card" onclick="selectSdnsMode('system')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong>Системный (NDM)</strong><span class="pill-mini muted" style="background:var(--sub-bg);">Базовый</span></div>
@@ -3232,7 +3232,8 @@
           if (r && r.ok) {
             if (svc === "fsr" && r.redirect_url) {
               toast("Порт FSR изменён на " + port + " • перехожу...");
-              setTimeout(() => { window.location.href = r.redirect_url; }, 2400);
+              const redir = r.arm_token ? (r.redirect_url + "/?confirm_arm=" + encodeURIComponent(r.arm_token)) : r.redirect_url;
+              setTimeout(() => { window.location.href = redir; }, 2400);
             } else {
               toast("Порт " + svc + " обновлён: " + port);
               window.scanFreePorts(true);
@@ -3743,7 +3744,17 @@
       if (ASSETS.crate_neutral) $("sidebarNeutralChest").src = ASSETS.crate_neutral;
       if (ASSETS.chip_blank_blue) $("sidebarFamChip").src = ASSETS.chip_blank_blue;
 
-      poll().then(schedulePoll);
+      poll().then(() => {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const armTok = params.get("confirm_arm");
+          if (armTok) {
+            scheduleNetConfirm(armTok);
+            window.history.replaceState({}, "", window.location.pathname);
+          }
+        } catch (_) {}
+        schedulePoll();
+      });
     })();
   </script>
 </body>

@@ -101,11 +101,19 @@ else
   ok "rollback.sh blocks path traversal (../../etc)"
 fi
 
-# 8. rollback-arm.sh token binding (foreign token MUST NOT disarm active timer)
-ARM_TOK="$(FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" arm "test-cp" 30)"
+# 8. rollback-arm.sh token binding + preserves earliest checkpoint on chained arms
+ARM_TOK1="$(FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" arm "cp-first" 30)"
+ARM_TOK2="$(FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" arm "cp-second" 30)"
+ARM_ST="$(FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" status)"
+case "$ARM_ST" in
+  *"cp-first"*) ok "rollback-arm.sh preserves earliest checkpoint on chained changes" ;;
+  *) fail "rollback-arm.sh overwrote earliest checkpoint: $ARM_ST" ;;
+esac
 if FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" confirm "wrong-token" >/dev/null 2>&1; then
   fail "rollback-arm.sh accepted wrong confirm token!"
-elif FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" confirm "$ARM_TOK" >/dev/null 2>&1; then
+elif FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" confirm "$ARM_TOK1" >/dev/null 2>&1; then
+  fail "rollback-arm.sh accepted superseded token!"
+elif FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$ROOT_DIR/scripts/rollback-arm.sh" confirm "$ARM_TOK2" >/dev/null 2>&1; then
   ok "rollback-arm.sh enforces token-bound confirm"
 else
   fail "rollback-arm.sh rejected valid confirm token"
@@ -118,17 +126,17 @@ else
   fail "routes-sync.sh missing fsr-masque comment on TCPMSS rule"
 fi
 
-# 10. IPv6 sanitizer preserves HH:MM:SS timestamps and redacts real IPv6
-SAN_OUT="$(printf '2026-12-26 23:58:10 OK 2001:db8:85a3::8a2e:370:7334\n' | awk '
+# 10. IPv6 sanitizer (mawk/gawk/BusyBox safe) preserves HH:MM:SS and masks full/compressed IPv6 without leaving prefix
+SAN_OUT="$(printf '2026-12-26 23:58:10 OK 2001:db8:85a3::8a2e:370:7334 and 2001:0db8:85a3:0000:0000:8a2e:0370:7334\n' | awk '
   {
     line=$0;
-    gsub(/([0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}/, "<IPv6>", line);
-    gsub(/[0-9A-Fa-f]{1,4}::([0-9A-Fa-f]{0,4}:?){1,6}/, "<IPv6>", line);
+    gsub(/[0-9A-Fa-f:]*::[0-9A-Fa-f:]*/, "<IPv6>", line);
+    gsub(/[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f:]+/, "<IPv6>", line);
     print line;
   }
 ')"
 case "$SAN_OUT" in
-  *"23:58:10"*"<IPv6>"*) ok "IPv6 sanitizer preserves HH:MM:SS timestamps and masks real IPv6" ;;
+  "2026-12-26 23:58:10 OK <IPv6> and <IPv6>") ok "IPv6 sanitizer (mawk-safe) preserves HH:MM:SS and fully masks IPv6" ;;
   *) fail "IPv6 sanitizer regression: $SAN_OUT" ;;
 esac
 

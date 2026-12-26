@@ -77,15 +77,15 @@ sh /tmp/fsr-src/install.sh
 ```
 
 #### Вариант Б: Ручная установка из архива (если на роутере не открывается GitHub или нет `git`)
-1. Скачайте готовый архив **`fsr-v0.2.1.tar.gz`** и файл **`SHA256SUMS`** со страницы [Releases](https://github.com/Dens777666555/fsr/releases) на компьютер или телефон.
+1. Скачайте готовый архив **`fsr-v0.2.2.tar.gz`** и файл **`SHA256SUMS`** со страницы [Releases](https://github.com/Dens777666555/fsr/releases) на компьютер или телефон.
 2. Скопируйте архив на роутер в папку `/tmp/` (через **WinSCP** по протоколу SCP на порт `222`, либо командой из терминала ПК):
    ```sh
-   scp -O -P 222 fsr-v0.2.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+   scp -O -P 222 fsr-v0.2.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
    ```
 3. В SSH-терминале роутера проверьте контрольную сумму, распакуйте архив и запустите установщик:
    ```sh
    cd /tmp && sha256sum -c SHA256SUMS
-   mkdir -p /tmp/fsr-src && tar -xzf /tmp/fsr-v0.2.1.tar.gz -C /tmp/fsr-src
+   mkdir -p /tmp/fsr-src && tar -xzf /tmp/fsr-v0.2.2.tar.gz -C /tmp/fsr-src
    sh /tmp/fsr-src/install.sh
    ```
    *(Если роутер пока не может скачать сам бинарник `usque` с GitHub — скачайте нужный `usque_..._linux_<архитектура>.zip` с [релизов usque](https://github.com/Diniboy1123/usque/releases), положите файл `usque` в `/opt/sbin/usque`, выполните `chmod +x /opt/sbin/usque`, а затем снова запустите `sh /tmp/fsr-src/install.sh` — установщик подхватит его автоматически!)*

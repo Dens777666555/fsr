@@ -132,24 +132,34 @@ fi
 # 9. dns — DNS-резолв
 _dns_target="127.0.0.1"
 _dns_label="через роутер"
-if [ -n "$EXTERNAL_DNS_IP" ]; then
-  _dns_target="$EXTERNAL_DNS_IP"
-  _dns_label="через $EXTERNAL_DNS_IP (AdGuard)"
-fi
-if command -v nslookup >/dev/null 2>&1; then
-  if nslookup youtube.com "$_dns_target" >/dev/null 2>&1; then
-    add_check "dns" "ok" "DNS-резолв" "$_dns_label" "Имена сайтов успешно разрешаются через активный DNS"
+if [ "${SMARTDNS_MODE:-external}" = "local" ]; then
+  _sd_p="${SMARTDNS_PORT:-5354}"
+  _sd_pid="$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null | tr -cd '0-9')"
+  if [ -n "$_sd_pid" ] && kill -0 "$_sd_pid" 2>/dev/null; then
+    add_check "dns" "ok" "Локальный SmartDNS" "127.0.0.1:${_sd_p} (pid $_sd_pid)" "Локальный резолвер SmartDNS FSR запущен и слушает порт ${_sd_p}"
   else
-    add_check "dns" "fail" "DNS-резолв" "ошибка ответа ($_dns_label)" "Имена сайтов успешно разрешаются через активный DNS"
-  fi
-elif command -v curl >/dev/null 2>&1; then
-  if curl -sI -m 3 https://www.youtube.com >/dev/null 2>&1; then
-    add_check "dns" "ok" "DNS-резолв" "через системный резолвер" "Имена сайтов успешно разрешаются через активный DNS"
-  else
-    add_check "dns" "fail" "DNS-резолв" "ошибка резолва" "Имена сайтов успешно разрешаются через активный DNS"
+    add_check "dns" "fail" "Локальный SmartDNS" "процесс не запущен (порт ${_sd_p})" "Локальный резолвер SmartDNS FSR запущен и слушает порт ${_sd_p}"
   fi
 else
-  add_check "dns" "skip" "DNS-резолв" "nslookup недоступен" "Имена сайтов успешно разрешаются через активный DNS"
+  if [ -n "$EXTERNAL_DNS_IP" ]; then
+    _dns_target="$EXTERNAL_DNS_IP"
+    _dns_label="через $EXTERNAL_DNS_IP (AdGuard)"
+  fi
+  if command -v nslookup >/dev/null 2>&1; then
+    if nslookup youtube.com "$_dns_target" >/dev/null 2>&1; then
+      add_check "dns" "ok" "DNS-резолв" "$_dns_label" "Имена сайтов успешно разрешаются через активный DNS"
+    else
+      add_check "dns" "fail" "DNS-резолв" "ошибка ответа ($_dns_label)" "Имена сайтов успешно разрешаются через активный DNS"
+    fi
+  elif command -v curl >/dev/null 2>&1; then
+    if curl -sI -m 3 https://www.youtube.com >/dev/null 2>&1; then
+      add_check "dns" "ok" "DNS-резолв" "через системный резолвер" "Имена сайтов успешно разрешаются через активный DNS"
+    else
+      add_check "dns" "fail" "DNS-резолв" "ошибка резолва" "Имена сайтов успешно разрешаются через активный DNS"
+    fi
+  else
+    add_check "dns" "skip" "DNS-резолв" "nslookup недоступен" "Имена сайтов успешно разрешаются через активный DNS"
+  fi
 fi
 
 # 10. d2k_proc — D2K движок

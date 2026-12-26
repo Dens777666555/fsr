@@ -346,6 +346,8 @@ fsr_backup_create() {
     cp -f /opt/etc/smartdns/*.conf "$dest/smartdns/" 2>/dev/null || true
   fi
   [ -f /opt/d2k/config ] && cp -f /opt/d2k/config "$dest/d2k.config"
+  [ -f /opt/etc/init.d/S97usque ] && cp -f /opt/etc/init.d/S97usque "$dest/S97usque" && chmod 700 "$dest/S97usque" 2>/dev/null || true
+  [ -f /opt/etc/fsr/lighttpd.conf ] && cp -f /opt/etc/fsr/lighttpd.conf "$dest/lighttpd.conf" && chmod 600 "$dest/lighttpd.conf" 2>/dev/null || true
   # Record S80lighttpd executable state before any modification
   if [ -x /opt/etc/init.d/S80lighttpd ]; then
     echo "1" > "$dest/s80lighttpd.was_exec"

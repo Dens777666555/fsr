@@ -87,7 +87,11 @@ sync_up() {
     return 1
   fi
 
-  ip route replace default dev "$IFACE" table "$TABLE"
+  if ! ip route replace default dev "$IFACE" table "$TABLE" 2>/dev/null; then
+    fsr_log "routes-sync: FAILED ip route replace default dev $IFACE table $TABLE"
+    set +f
+    return 1
+  fi
 
   # 1. Excluded clients (always direct via main table; touch ONLY FSR-managed IPs)
   clear_fsr_excl_rules

@@ -45,6 +45,9 @@ if [ -z "$src" ] || [ ! -d "$src" ]; then
 fi
 
 ERR=0
+OLD_PORT="${FSR_PORT:-8095}"
+[ -r "$FSR_CONF" ] && { fsr_load_conf; OLD_PORT="${FSR_PORT:-8095}"; }
+
 if [ -f "$src/fsr.conf" ]; then
   cp -f "$src/fsr.conf" "$FSR_CONF" && chmod 600 "$FSR_CONF" 2>/dev/null || ERR=1
 fi
@@ -58,20 +61,39 @@ if [ -d "$src/usque" ]; then
   [ -f /opt/etc/usque/config.json ] && chmod 600 /opt/etc/usque/config.json 2>/dev/null || true
   chmod +x /opt/etc/usque/*.sh 2>/dev/null || true
 fi
+S97_RESTORED=0
+if [ -f "$src/S97usque" ]; then
+  cp -f "$src/S97usque" /opt/etc/init.d/S97usque && chmod +x /opt/etc/init.d/S97usque 2>/dev/null && S97_RESTORED=1 || ERR=1
+fi
+if [ -f "$src/lighttpd.conf" ]; then
+  cp -f "$src/lighttpd.conf" /opt/etc/fsr/lighttpd.conf && chmod 600 /opt/etc/fsr/lighttpd.conf 2>/dev/null || true
+fi
 if [ -d "$src/smartdns" ] && [ -d /opt/etc/smartdns ]; then
   cp -f "$src/smartdns"/*.conf /opt/etc/smartdns/ 2>/dev/null || true
 fi
 [ -f "$src/d2k.config" ] && [ -d /opt/d2k ] && cp -f "$src/d2k.config" /opt/d2k/config
 
-# Reload restored config and re-apply network state honestly
+# Reload restored config and re-apply network & panel state honestly
 fsr_load_conf
-if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+if [ "$S97_RESTORED" = "1" ] && [ -x /opt/etc/init.d/S97usque ]; then
+  /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || ERR=1
+elif ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
   /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || ERR=1
 elif [ -x /opt/etc/init.d/S97usque ]; then
   /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || ERR=1
 fi
-if [ -x /opt/etc/init.d/S50smartdns ] && pidof smartdns >/dev/null 2>&1; then
-  /opt/etc/init.d/S50smartdns restart >/dev/null 2>&1 || true
+if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
+  /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
+fi
+if [ "${FSR_PORT:-8095}" != "$OLD_PORT" ]; then
+  LAN_IP="$(fsr_detect_lan_ip)"
+  if [ -f /opt/etc/fsr/lighttpd.conf.template ]; then
+    fsr_ensure_run_dir
+    sed -e "s|__LAN_IP__|${LAN_IP}|g" -e "s|__FSR_PORT__|${FSR_PORT:-8095}|g" \
+      /opt/etc/fsr/lighttpd.conf.template > "$FSR_RUN/lighttpd.rb.$$" && \
+      chmod 600 "$FSR_RUN/lighttpd.rb.$$" && mv "$FSR_RUN/lighttpd.rb.$$" /opt/etc/fsr/lighttpd.conf
+  fi
+  [ -x /opt/etc/init.d/S96fsr ] && (sleep 1; /opt/etc/init.d/S96fsr restart >/dev/null 2>&1) &
 fi
 
 _lbl="$(basename "$src")"

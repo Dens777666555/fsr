@@ -18,8 +18,9 @@ for arg in "$@"; do
   esac
 done
 
-echo "[FSR] Останавливаю веб-панель FSR и сторожок..."
+echo "[FSR] Останавливаю веб-панель FSR, сторожок и локальный SmartDNS FSR..."
 [ -x /opt/etc/init.d/S96fsr ] && /opt/etc/init.d/S96fsr stop >/dev/null 2>&1 || true
+[ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh stop >/dev/null 2>&1 || true
 
 echo "[FSR] Снимаю маршруты и правила фаервола FSR (Fail-Open)..."
 [ -x /opt/share/fsr/scripts/routes-sync.sh ] && /opt/share/fsr/scripts/routes-sync.sh down >/dev/null 2>&1 || true
