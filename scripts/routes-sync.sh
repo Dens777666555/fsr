@@ -73,8 +73,9 @@ add_rule_if_missing() {
   to_net="$2"
   fsr_valid_ipv4_or_cidr "$to_net" || return 0
   if ! ip rule show | grep -Fq "from $LAN_NET to $to_net lookup $TABLE"; then
-    ip rule add from "$LAN_NET" to "$to_net" lookup "$TABLE" priority "$prio" 2>/dev/null || true
+    ip rule add from "$LAN_NET" to "$to_net" lookup "$TABLE" priority "$prio" 2>/dev/null || return 1
   fi
+  return 0
 }
 
 sync_up() {
@@ -93,13 +94,17 @@ sync_up() {
     return 1
   fi
 
+  RULE_ERR=0
   # 1. Excluded clients (always direct via main table; touch ONLY FSR-managed IPs)
   clear_fsr_excl_rules
   : > "$EXCL_STATE"
   for cip in $(fsr_clean_list "$FSR_PRESETS/exclude_clients.list"); do
     fsr_valid_ipv4_or_cidr "$cip" || continue
-    ip rule add from "$cip" lookup main priority 1490 2>/dev/null || true
-    printf '%s\n' "$cip" >> "$EXCL_STATE"
+    if ip rule add from "$cip" lookup main priority 1490 2>/dev/null; then
+      printf '%s\n' "$cip" >> "$EXCL_STATE"
+    else
+      RULE_ERR=1
+    fi
   done
 
   # Clear FSR-owned priorities 1500/1510 for clean rebuild
@@ -110,7 +115,7 @@ sync_up() {
   if [ "$MOD_YOUTUBE_IPTV" = "1" ]; then
     for listfile in "$FSR_PRESETS/youtube.list" "$FSR_PRESETS/iptv.list" "$FSR_PRESETS/custom.list"; do
       for net in $(fsr_clean_list "$listfile"); do
-        add_rule_if_missing 1500 "$net"
+        add_rule_if_missing 1500 "$net" || RULE_ERR=1
       done
     done
   fi
@@ -118,14 +123,15 @@ sync_up() {
   # 3. Telegram subnets via usque0 (only when TG_BACKEND=usque)
   if [ "$MOD_TELEGRAM" = "1" ] && [ "$TG_BACKEND" = "usque" ]; then
     for net in $(fsr_clean_list "$FSR_PRESETS/telegram.list"); do
-      add_rule_if_missing 1510 "$net"
+      add_rule_if_missing 1510 "$net" || RULE_ERR=1
     done
   fi
 
   fw_up
   cnt="$(ip rule show | grep -c "lookup $TABLE" 2>/dev/null || echo 0)"
-  fsr_log "routes-sync: table $TABLE synced ($cnt rules, lan=$LAN_NET, tg_backend=$TG_BACKEND)"
+  fsr_log "routes-sync: table $TABLE synced ($cnt rules, lan=$LAN_NET, tg_backend=$TG_BACKEND, err=$RULE_ERR)"
   set +f
+  return "$RULE_ERR"
 }
 
 case "${1:-up}" in

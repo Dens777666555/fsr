@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR (Free Smart Router) hardened idempotent installer v0.2 for Keenetic / Netcraze Entware
+# FSR (Free Smart Router) hardened idempotent installer v0.2.4 for Keenetic / Netcraze Entware
 # Supports:
 #   sh install.sh            (smart inventory: skip up-to-date, update outdated, install missing)
 #   sh install.sh --adopt    (non-destructive adopt of already running S97usque + S99d2k + external DNS)
@@ -27,7 +27,7 @@ done
 . "$SRC_DIR/scripts/lib.sh"
 
 echo "=============================================="
-echo "  FSR v0.2 — Умный установщик (Keenetic/Entware)"
+echo "  FSR v0.2.4 — Умный установщик (Keenetic/Entware)"
 [ "$DRY_RUN" = "1" ] && echo "  РЕЖИМ: --dry-run (только опрос, без изменений)"
 echo "=============================================="
 
@@ -122,7 +122,27 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
-# 3. Create initial backup BEFORE touching S80lighttpd or any system state!
+# Pre-flight route table conflict check BEFORE creating any config or files!
+CHOSEN_RT=199
+if [ ! -f /opt/etc/fsr/fsr.conf ]; then
+  _rt=199
+  _rt_found=0
+  while [ "$_rt" -ge 190 ]; do
+    _rdef="$(ip route show table "$_rt" 2>/dev/null || true)"
+    if [ -z "$_rdef" ] || printf '%s' "$_rdef" | grep -q 'usque0'; then
+      _rt_found=1
+      CHOSEN_RT="$_rt"
+      break
+    fi
+    _rt=$((_rt - 1))
+  done
+  if [ "$_rt_found" = "0" ]; then
+    echo "[FSR] ОШИБКА: все таблицы маршрутов 190-199 заняты сторонними правилами. Освободите одну из них; установка остановлена до изменения файлов." >&2
+    exit 1
+  fi
+fi
+
+# 3. Create initial backup BEFORE touching any system state!
 mkdir -p /opt/etc/fsr/presets /opt/etc/fsr/backup /opt/share/fsr/scripts /opt/share/fsr/www/cgi-bin /opt/bin /opt/var/run
 if [ ! -d /opt/etc/fsr/backup/initial ]; then
   fsr_backup_create initial "Исходное состояние до установки FSR" >/dev/null || true
@@ -177,21 +197,7 @@ if [ ! -f /opt/etc/fsr/fsr.conf ]; then
   fsr_set_conf GOMEMLIMIT_MB "$GOMEM"
   fsr_set_conf LAN_SUBNET "$LAN_SUB"
   fsr_set_conf SMARTDNS_PORT "5354"
-  _rt=199
-  _rt_found=0
-  while [ "$_rt" -ge 190 ]; do
-    _rdef="$(ip route show table "$_rt" 2>/dev/null || true)"
-    if [ -z "$_rdef" ] || printf '%s' "$_rdef" | grep -q 'usque0'; then
-      _rt_found=1
-      break
-    fi
-    _rt=$((_rt - 1))
-  done
-  if [ "$_rt_found" = "0" ]; then
-    echo "[FSR] ОШИБКА: все таблицы маршрутов 190-199 заняты сторонними правилами. Освободите одну из них или укажите свободную ROUTE_TABLE вручную; установка остановлена, чтобы не повредить сеть." >&2
-    exit 1
-  fi
-  fsr_set_conf ROUTE_TABLE "$_rt"
+  fsr_set_conf ROUTE_TABLE "$CHOSEN_RT"
   if [ "$PROFILE" = "lite" ] || [ "$PROFILE" = "standard" ]; then
     fsr_set_conf TG_BACKEND "usque"
     fsr_set_conf MOD_D2K "1"

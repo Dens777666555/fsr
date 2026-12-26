@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR v0.2.1 POSIX unit & security test suite
+# FSR v0.2.4 POSIX unit & security test suite
 set -eu
 
 PASS=0

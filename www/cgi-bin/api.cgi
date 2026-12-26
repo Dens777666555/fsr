@@ -72,7 +72,7 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.2.3 | Scope: $_scope"
+    echo "FSR Version: 0.2.4 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -508,7 +508,7 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -541,7 +541,7 @@ EOF
     "smartdns_ai_provider": $SDNS_PROV_JSON,
     "smartdns_doh_enabled": ${SMARTDNS_DOH_ENABLED:-0},
     "smartdns_gaming_enabled": ${SMARTDNS_GAMING_ENABLED:-0},
-    "smartdns_port": ${SMARTDNS_PORT:-5353},
+    "smartdns_port": ${SMARTDNS_PORT:-5354},
     "log_verbose": ${FSR_LOG_VERBOSE:-0},
     "warp_auto_failover": ${WARP_AUTO_FAILOVER:-0},
     "usque_transport": "$USQUE_TRANSPORT",
@@ -834,7 +834,12 @@ case "$ACTION" in
     IFS="$OLD_IFS"
     set +f
     if [ "$ADDED_CNT" -gt 0 ]; then
-      /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+      if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+        if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+          printf '{"ok":false,"error":"Записи добавлены в %s.list, но не удалось применить маршруты"}\n' "$LIST"
+          exit 0
+        fi
+      fi
       fsr_log "bulk_add ($LIST, group=${GRP:-none}): +$ADDED_CNT, skip=$SKIP_CNT, err=$ERR_CNT"
     fi
     printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d,"armed":true,"arm_token":"%s"}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT" "$_atok"
@@ -1553,7 +1558,7 @@ case "$ACTION" in
   check_all_updates)
     require_post_csrf
     # 1. FSR
-    FSR_CUR="0.1.0"
+    FSR_CUR="0.2.4"
     # 2. D2K
     D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
     D2K_AVAIL=false
@@ -1611,7 +1616,7 @@ case "$ACTION" in
         ok: true,
         ts: $ts,
         items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:$fsr_cur, available:false, note:"Локальная сборка v0.2.3"},
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:"GitHub", available:false, note:"Текущая локальная сборка v0.2.4 (проверяйте новые релизы на GitHub)"},
           {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
           {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
           {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}

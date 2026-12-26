@@ -31,13 +31,16 @@ if [ "$WITH_USQUE" = "1" ]; then
   rm -f /opt/etc/init.d/S97usque /opt/sbin/usque
 fi
 
-# Restore S80lighttpd if it was executable before FSR installation
-if [ -f /opt/etc/fsr/backup/initial/s80lighttpd.was_exec ] && [ "$(cat /opt/etc/fsr/backup/initial/s80lighttpd.was_exec)" = "1" ]; then
-  if [ -f /opt/etc/init.d/S80lighttpd ]; then
+# Restore S80lighttpd if it was executable before FSR installation, or warn v0.1.0 upgraders
+if [ -f /opt/etc/fsr/backup/initial/s80lighttpd.was_exec ]; then
+  if [ "$(cat /opt/etc/fsr/backup/initial/s80lighttpd.was_exec)" = "1" ] && [ -f /opt/etc/init.d/S80lighttpd ]; then
     chmod +x /opt/etc/init.d/S80lighttpd 2>/dev/null || true
     /opt/etc/init.d/S80lighttpd start >/dev/null 2>&1 || true
     echo "[FSR] Штатный S80lighttpd восстановлен и запущен."
   fi
+elif [ -f /opt/etc/init.d/S80lighttpd ] && [ ! -x /opt/etc/init.d/S80lighttpd ]; then
+  echo "[FSR] ВНИМАНИЕ: найден отключённый /opt/etc/init.d/S80lighttpd без отметки исходного состояния (возможно, от v0.1.0)."
+  echo "      Если он нужен вам, включите его вручную: chmod +x /opt/etc/init.d/S80lighttpd && /opt/etc/init.d/S80lighttpd start"
 fi
 
 echo "[FSR] Удаляю файлы FSR..."

@@ -324,9 +324,12 @@ fsr_backup_create() {
   label="${1:-$(date '+%Y%m%d-%H%M%S')}"
   reason="${2:-Ручной бэкап}"
   dest="$FSR_BACKUP/$label"
-  mkdir -p "$FSR_BACKUP" "$dest"
+  mkdir -p "$FSR_BACKUP" "$dest" 2>/dev/null || return 1
   chmod 700 "$FSR_BACKUP" "$dest" 2>/dev/null || true
-  [ -f "$FSR_CONF" ] && cp -f "$FSR_CONF" "$dest/fsr.conf" && chmod 600 "$dest/fsr.conf" 2>/dev/null || true
+  if [ -f "$FSR_CONF" ]; then
+    cp -f "$FSR_CONF" "$dest/fsr.conf" 2>/dev/null || return 1
+    chmod 600 "$dest/fsr.conf" 2>/dev/null || true
+  fi
   if [ -d "$FSR_PRESETS" ]; then
     mkdir -p "$dest/presets"
     cp -f "$FSR_PRESETS"/*.list "$dest/presets/" 2>/dev/null || true
@@ -351,7 +354,7 @@ fsr_backup_create() {
   else
     echo "0" > "$dest/s80lighttpd.was_exec"
   fi
-  printf 'TS=%s\nLABEL=%s\nREASON=%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')" "$label" "$reason" > "$dest/meta.txt"
+  printf 'TS=%s\nLABEL=%s\nREASON=%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')" "$label" "$reason" > "$dest/meta.txt" 2>/dev/null || return 1
   rm -f "$FSR_BACKUP/latest"
   ln -s "$dest" "$FSR_BACKUP/latest" 2>/dev/null || printf '%s\n' "$dest" > "$FSR_BACKUP/latest.path"
   _arm_keep=""
@@ -377,8 +380,11 @@ fsr_auto_checkpoint() {
     lbl="${_base}-${_seq}"
     _seq=$((_seq + 1))
   done
-  fsr_backup_create "$lbl" "$reason" >/dev/null 2>&1 || true
-  echo "$lbl"
+  if fsr_backup_create "$lbl" "$reason" >/dev/null 2>&1 && [ -f "$FSR_BACKUP/$lbl/meta.txt" ]; then
+    echo "$lbl"
+    return 0
+  fi
+  return 1
 }
 
 fsr_detect_ext_dns() {
