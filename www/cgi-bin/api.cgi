@@ -1741,8 +1741,13 @@ case "$ACTION" in
       if [ -r /opt/d2k/state/update.json ] && jq -e . /opt/d2k/state/update.json >/dev/null 2>&1; then
         _da="$(jq -r '.available // false' /opt/d2k/state/update.json 2>/dev/null)"
         _dl="$(jq -r 'if (.latest | type) == "object" then (.latest.release_id // .latest.version // "") else (.latest // .version // "") end' /opt/d2k/state/update.json 2>/dev/null)"
-        [ "$_da" = "true" ] && D2K_AVAIL=true
+        _db="$(jq -r '.busy // ""' /opt/d2k/state/update.json 2>/dev/null)"
         [ -n "$_dl" ] && D2K_LAT="$_dl"
+        if [ "$_da" = "true" ] || { [ -n "$_dl" ] && [ -n "$D2K_CUR" ] && [ "$_dl" != "$D2K_CUR" ]; }; then
+          D2K_AVAIL=true
+          D2K_NOTE="Доступно обновление D2K ($D2K_LAT)"
+        fi
+        [ "$_db" = "installing" ] && D2K_NOTE="Идёт установка обновления D2K..."
       fi
     else
       D2K_NOTE="D2K не установлен"
