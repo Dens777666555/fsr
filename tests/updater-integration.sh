@@ -152,10 +152,16 @@ cgi POST usque_update_install
 confirm_update usque
 echo 'PASS: usque SHA-256, ZIP paths, ownership, rollback after restart failure and replacement'
 
-# A foreign process called smartdns holds a stale FSR PID file.
-cp "$(command -v sleep)" "$box/smartdns"
-"$box/smartdns" 60 &
+# Use a standalone process. Some CI images ship sleep as a multicall binary
+# that will not start with an argv[0] of smartdns.
+cc -x c -o "$box/smartdns" - <<'STANDIN'
+#include <unistd.h>
+int main(void) { alarm(30); pause(); return 0; }
+STANDIN
+"$box/smartdns" -c "$box/system.conf" -p "$box/system.pid" &
 other_dns=$!
+sleep 1
+# A stale FSR PID must not be enough to signal a running foreign instance.
 echo "$other_dns" > "$FSR_RUN/smartdns.pid"
 "$FSR_SCRIPTS/smartdns-sync.sh" stop
 kill -0 "$other_dns"
@@ -163,6 +169,15 @@ kill -0 "$other_dns"
 cgi POST smartdns_update_install
 expect_failure 409
 jq -e '.code=="foreign_dns"' "$box/json" >/dev/null
+"$box/smartdns" -c "$FSR_ETC/smartdns.conf" -p "$FSR_RUN/smartdns.pid" &
+owned_dns=$!
+echo "$owned_dns" > "$FSR_RUN/smartdns.pid"
+sleep 1
+fsr_owns_smartdns "$owned_dns"
+"$FSR_SCRIPTS/smartdns-sync.sh" stop
+rc=0; wait "$owned_dns" 2>/dev/null || rc=$?
+[ "$rc" = 143 ]
+kill -0 "$other_dns"
 kill "$other_dns"
 wait "$other_dns" 2>/dev/null || true
 mv "$releases/status" "$releases/saved"
