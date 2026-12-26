@@ -17,6 +17,7 @@ ACTION="$(printf '%s' "${QUERY_STRING:-}" | awk -F'&' '{
   }
 }')"
 [ -n "$ACTION" ] || ACTION="status"
+[ "$ACTION" != opera_toggle ] || ACTION=opera_enable
 
 query_param() {
   key="$1"
@@ -135,12 +136,8 @@ build_diag_text() {
   } 2>&1 | sanitize_text
 }
 
-# Delay the CGI headers for actions with explicit HTTP error codes.
-case "$ACTION" in
-  opera_status|opera_enable|opera_region|\
-  fsr_update_install|usque_update_install|smartdns_update_install|d2k_update_install) DEFER_HEADERS=1 ;;
-  *) DEFER_HEADERS=0; header_json ;;
-esac
+# Send headers only after method, CSRF and update-lock checks have passed.
+DEFER_HEADERS=1
 
 response_headers() {
   [ "$DEFER_HEADERS" = 1 ] || return 0
@@ -210,28 +207,46 @@ arm_rollback() {
   fi
 }
 
-require_update_lock() {
+# Read operations and confirmation must remain reachable during an update.
+# Default to a protected write so new POST actions cannot silently opt out.
+authorize_action() {
+  case "$ACTION" in
+    status|backups|lan_devices|ports_scan|d2k_issue_report|opera_status) return 0 ;;
+    presets) [ "${REQUEST_METHOD:-GET}" = POST ] || return 0 ;;
+  esac
+  require_post_csrf
+  case "$ACTION" in
+    selfcheck|probe_site|diag_export|check_all_updates|confirm_net|detect_dns|\
+    test_ai_providers|smartdns_update_check|d2k_update_check) return 0 ;;
+  esac
   if fsr_update_lock; then
+    trap 'fsr_update_unlock' 0
+    trap 'exit 1' HUP INT TERM
     if ! fsr_d2k_busy; then return 0; fi
-    fsr_update_unlock
   fi
   api_error "409 Conflict" updater_busy "A component update is in progress. Try again later."
 }
 
+# Transfer ownership to the worker until the service command actually exits.
+run_locked_background() {
+  (
+    trap '' HUP
+    trap 'fsr_update_unlock' 0
+    trap 'exit 1' INT TERM
+    "$@"
+  ) </dev/null >/dev/null 2>&1 &
+  trap - 0 HUP INT TERM
+}
+
+restart_panel_later() {
+  sleep 1
+  "$FSR_INIT" restart
+}
+
 require_checkpoint_and_arm() {
-  # The updater calls this while already holding the lock. Other requests
-  # reserve it until arm.state takes over, closing the check-to-arm race.
-  if [ "${2:-}" != updater ]; then
-    require_update_lock
-    trap 'fsr_update_unlock; exit 1' HUP INT TERM
-  fi
   _cp="$(fsr_auto_checkpoint "$1")" || _cp=""
   _atok=""
   if [ -n "$_cp" ]; then _atok="$(arm_rollback "$_cp")"; fi
-  if [ "${2:-}" != updater ]; then
-    trap - HUP INT TERM
-    fsr_update_unlock
-  fi
   if [ -z "$_cp" ]; then
     response_headers "500 Internal Server Error"
     printf '{"ok":false,"error":"Не удалось создать точку отката (проверьте свободное место на диске) — изменение отменено"}\n'
@@ -588,7 +603,7 @@ EOF
   FSR_UPDATE_JSON=null
   if [ -r "$FSR_RUN/updater.status" ]; then
     FSR_UPDATE_JSON="$(jq -cse 'select(length==1) | .[0] | select(type=="object")
-      | {state, version, error}' "$FSR_RUN/updater.status" 2>/dev/null)" || FSR_UPDATE_JSON=null
+      | {state, version, ts, error}' "$FSR_RUN/updater.status" 2>/dev/null)" || FSR_UPDATE_JSON=null
   fi
 
   # Cached last selfcheck summary
@@ -772,6 +787,13 @@ apply_list_routes() {
   fi
 }
 
+authorize_action
+case "$ACTION" in
+  opera_status|opera_enable|opera_region|\
+  fsr_update_install|usque_update_install|smartdns_update_install|d2k_update_install) ;;
+  *) DEFER_HEADERS=0; header_json ;;
+esac
+
 if [ "$FSR_PLATFORM" = openwrt ]; then
   case "$ACTION" in
     d2k_*|return_to_d2k)
@@ -791,7 +813,6 @@ case "$ACTION" in
     printf '{"ok":true,"opera":%s}\n' "$(fsr_opera_status)"
     ;;
   opera_enable|opera_region)
-    require_post_csrf
     # Slurp to reject empty input and multiple JSON documents. Only emit
     # allowlisted values so shell parsing never normalises arbitrary user input.
     _change="$(read_post_body | jq -ser --arg action "$ACTION" \
@@ -810,10 +831,9 @@ case "$ACTION" in
       api_error "503 Service Unavailable" missing "Opera Proxy binary not installed"
     fi
     # Never replace another pending rollback token on a failed proxy operation.
-    if [ -f "$FSR_RUN/arm.state" ] || ! mkdir "$FSR_RUN/opera-api.lock" 2>/dev/null; then
+    if [ -f "$FSR_RUN/arm.state" ]; then
       api_error "409 Conflict" busy "Network change pending"
     fi
-    trap 'rmdir "$FSR_RUN/opera-api.lock" 2>/dev/null || true' 0
     require_checkpoint_and_arm "Opera Proxy ($_region)"
     _rc=0
     "$FSR_SCRIPTS/opera-proxy.sh" configure "$_want" "$_region" >/dev/null 2>&1 || _rc=$?
@@ -838,7 +858,6 @@ case "$ACTION" in
     printf '{"ok":true,"armed":true,"arm_token":"%s","opera":%s}\n' "$_atok" "$(fsr_opera_status)"
     ;;
   confirm_net)
-    require_post_csrf
     BODY="$(read_post_body)"
     _atok="$(printf '%s' "$BODY" | jq -r '.token // ""' 2>/dev/null | tr -cd 'A-Za-z0-9_-')"
     if [ -n "$_atok" ] && "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1; then
@@ -848,7 +867,6 @@ case "$ACTION" in
     fi
     ;;
   diag_export)
-    require_post_csrf
     BODY="$(read_post_body)"
     _sc="$(printf '%s' "$BODY" | jq -r '.scope // "fsr"' 2>/dev/null)"
     case "$_sc" in fsr|full) ;; *) _sc="fsr" ;; esac
@@ -859,7 +877,6 @@ case "$ACTION" in
     jq -cn --arg fn "$_fn" --arg txt "$_txt" '{ok:true, filename:$fn, content:$txt}'
     ;;
   toggle)
-    require_post_csrf
     BODY="$(read_post_body)"
     MOD="$(printf '%s' "$BODY" | jq -r '.module // ""' 2>/dev/null)"
     EN="$(printf '%s' "$BODY" | jq -r '.enable // 0' 2>/dev/null)"
@@ -901,9 +918,9 @@ case "$ACTION" in
         fsr_set_conf MOD_D2K "$EN"
         if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
           if [ "$EN" = "1" ]; then
-            /opt/etc/init.d/S99d2k engine-start >/dev/null 2>&1 &
+            run_locked_background /opt/etc/init.d/S99d2k engine-start
           else
-            /opt/etc/init.d/S99d2k engine-stop >/dev/null 2>&1 &
+            run_locked_background /opt/etc/init.d/S99d2k engine-stop
           fi
         fi
         fsr_log "toggle d2k -> $EN"
@@ -930,11 +947,9 @@ case "$ACTION" in
     printf '{"ok":true,"module":"%s","enable":%s}\n' "$MOD" "$EN"
     ;;
   selfcheck)
-    require_post_csrf
     "$FSR_SCRIPTS/selfcheck.sh" --json
     ;;
   backup)
-    require_post_csrf
     bdir="$(fsr_backup_create "" "Ручной бэкап")"
     printf '{"ok":true,"path":%s}\n' "$(printf '%s' "$bdir" | jq -Rs .)"
     ;;
@@ -965,7 +980,6 @@ case "$ACTION" in
     rm -f "$_tmp_b"
     ;;
   rollback)
-    require_post_csrf
     BODY="$(read_post_body)"
     BID="$(printf '%s' "$BODY" | jq -r '.id // ""' 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
     if out="$("$FSR_SCRIPTS/rollback.sh" "$BID" 2>&1)"; then
@@ -990,7 +1004,6 @@ case "$ACTION" in
     '
     ;;
   set_tg_backend)
-    require_post_csrf
     BODY="$(read_post_body)"
     BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
     case "$BK" in
@@ -1017,7 +1030,6 @@ case "$ACTION" in
     esac
     ;;
   bulk_add)
-    require_post_csrf
     set -f
     BODY="$(read_post_body)"
     LIST="$(printf '%s' "$BODY" | jq -r '.list // "custom"' 2>/dev/null)"
@@ -1097,7 +1109,6 @@ case "$ACTION" in
     printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d,"armed":true,"arm_token":"%s"}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT" "$_atok"
     ;;
   preset_delete_group)
-    require_post_csrf
     BODY="$(read_post_body)"
     LIST="$(printf '%s' "$BODY" | jq -r '.name // "custom"' 2>/dev/null)"
     GRP="$(printf '%s' "$BODY" | jq -r '.group // ""' 2>/dev/null | tr -d '\r\n')"
@@ -1126,7 +1137,6 @@ case "$ACTION" in
     printf '{"ok":true,"group":%s,"armed":true,"arm_token":"%s"}\n' "$(printf '%s' "$GRP" | jq -Rs .)" "$_atok"
     ;;
   detect_dns)
-    require_post_csrf
     _det="$(fsr_detect_ext_dns)"
     if [ -n "$_det" ]; then
       printf '{"ok":true,"ip":%s}\n' "$(printf '%s' "$_det" | jq -Rs .)"
@@ -1135,7 +1145,6 @@ case "$ACTION" in
     fi
     ;;
   test_ai_providers)
-    require_post_csrf
     _tmp_p="$FSR_RUN/doh-test.$$.tsv"
     : > "$_tmp_p"
     for row in \
@@ -1165,7 +1174,6 @@ case "$ACTION" in
     rm -f "$_tmp_p"
     ;;
   rec_ignore)
-    require_post_csrf
     BODY="$(read_post_body)"
     TGT="$(printf '%s' "$BODY" | jq -r '.target // ""' 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9.-')"
     [ -n "$TGT" ] || { printf '{"ok":false,"error":"Пустой домен"}\n'; exit 0; }
@@ -1175,7 +1183,6 @@ case "$ACTION" in
     printf '{"ok":true,"target":%s}\n' "$(printf '%s' "$TGT" | jq -Rs .)"
     ;;
   warp_auto_failover)
-    require_post_csrf
     BODY="$(read_post_body)"
     EN="$(printf '%s' "$BODY" | jq -r '.enable // 0' 2>/dev/null)"
     case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
@@ -1184,11 +1191,9 @@ case "$ACTION" in
     printf '{"ok":true,"enable":%s}\n' "$EN"
     ;;
   warp_reconnect)
-    require_post_csrf
     restart_tunnel
     ;;
   set_transport)
-    require_post_csrf
     BODY="$(read_post_body)"
     TR="$(printf '%s' "$BODY" | jq -r '.transport // ""' 2>/dev/null)"
     case "$TR" in
@@ -1222,7 +1227,6 @@ case "$ACTION" in
     esac
     ;;
   probe_site)
-    require_post_csrf
     BODY="$(read_post_body)"
     RAW_D="$(printf '%s' "$BODY" | jq -r '.domain // ""' 2>/dev/null | tr -d '\r\n' | sed 's/^[ \t]*//;s/[ \t]*$//')"
     DOM="$(printf '%s' "$RAW_D" | sed 's|^https\?://||;s|/.*$||;s|:.*$||' | tr 'A-Z' 'a-z')"
@@ -1411,7 +1415,6 @@ case "$ACTION" in
       }'
     ;;
   d2k_fallback_record)
-    require_post_csrf
     BODY="$(read_post_body)"
     DOM="$(printf '%s' "$BODY" | jq -r '.domain // ""' 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9.-')"
     RSN="$(printf '%s' "$BODY" | jq -r '.reason // "Не открывался напрямую"' 2>/dev/null | tr '\t\r\n' '   ')"
@@ -1430,7 +1433,6 @@ case "$ACTION" in
     printf '{"ok":true,"domain":%s}\n' "$(printf '%s' "$DOM" | jq -Rs .)"
     ;;
   return_to_d2k)
-    require_post_csrf
     BODY="$(read_post_body)"
     DOM="$(printf '%s' "$BODY" | jq -r '.domain // ""' 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9.-')"
     [ -n "$DOM" ] || { printf '{"ok":false,"error":"Пустой домен"}\n'; exit 0; }
@@ -1476,7 +1478,6 @@ case "$ACTION" in
     printf '{"ok":true,"markdown":%s}\n' "$(printf '%s' "$MD" | jq -Rs .)"
     ;;
   d2k_update_check)
-    require_post_csrf
     check_d2k_update
     if [ "$D2K_SUPPORTED" != true ]; then
       printf '{"ok":false,"error":"d2k-update.sh not found"}\n'
@@ -1488,30 +1489,20 @@ case "$ACTION" in
     fi
     ;;
   d2k_update_install)
-    require_post_csrf
-    require_update_lock
     if [ -f "$FSR_RUN/arm.state" ]; then
-      fsr_update_unlock
       api_error "409 Conflict" busy "Network change pending"
     fi
     if [ ! -x /opt/etc/init.d/S99d2k ]; then
-      fsr_update_unlock
       api_error "503 Service Unavailable" missing "S99d2k not found"
     fi
-    (
-      trap '' HUP
-      trap 'fsr_update_unlock' 0
-      trap 'exit 1' INT TERM
-      /opt/etc/init.d/S99d2k update-install
-    ) </dev/null >/dev/null 2>&1 &
+    run_locked_background /opt/etc/init.d/S99d2k update-install
     fsr_log "d2k update-install triggered"
     response_headers
     printf '{"ok":true,"started":true}\n'
     ;;
   d2k_restart)
-    require_post_csrf
     if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-      /opt/etc/init.d/S99d2k engine-restart >/dev/null 2>&1 &
+      run_locked_background /opt/etc/init.d/S99d2k engine-restart
       fsr_log "d2k engine-restart triggered"
       printf '{"ok":true,"started":true}\n'
     else
@@ -1519,10 +1510,9 @@ case "$ACTION" in
     fi
     ;;
   d2k_stop)
-    require_post_csrf
     if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
       fsr_set_conf MOD_D2K 0
-      /opt/etc/init.d/S99d2k engine-stop >/dev/null 2>&1 &
+      run_locked_background /opt/etc/init.d/S99d2k engine-stop
       fsr_log "d2k engine-stop triggered"
       printf '{"ok":true,"started":true}\n'
     else
@@ -1530,10 +1520,9 @@ case "$ACTION" in
     fi
     ;;
   d2k_start)
-    require_post_csrf
     if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
       fsr_set_conf MOD_D2K 1
-      /opt/etc/init.d/S99d2k engine-start >/dev/null 2>&1 &
+      run_locked_background /opt/etc/init.d/S99d2k engine-start
       fsr_log "d2k engine-start triggered"
       printf '{"ok":true,"started":true}\n'
     else
@@ -1541,9 +1530,8 @@ case "$ACTION" in
     fi
     ;;
   d2k_clear_found)
-    require_post_csrf
     if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-      /opt/etc/init.d/S99d2k clear-found >/dev/null 2>&1 &
+      run_locked_background /opt/etc/init.d/S99d2k clear-found
       fsr_log "d2k clear-found triggered (сброс подобранных коробок и планов)"
       printf '{"ok":true,"started":true}\n'
     else
@@ -1551,7 +1539,6 @@ case "$ACTION" in
     fi
     ;;
   set_profile)
-    require_post_csrf
     BODY="$(read_post_body)"
     PROF="$(printf '%s' "$BODY" | jq -r '.profile // ""' 2>/dev/null)"
     case "$PROF" in
@@ -1573,7 +1560,6 @@ case "$ACTION" in
     esac
     ;;
   service_restart)
-    require_post_csrf
     BODY="$(read_post_body)"
     SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
     case "$SVC" in
@@ -1582,7 +1568,7 @@ case "$ACTION" in
         ;;
       d2k|d2kd|d2kc|d2ktg)
         if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-          /opt/etc/init.d/S99d2k engine-restart >/dev/null 2>&1 &
+          run_locked_background /opt/etc/init.d/S99d2k engine-restart
           fsr_log "service restart: S99d2k"
           printf '{"ok":true,"service":"d2k"}\n'
         else
@@ -1591,7 +1577,7 @@ case "$ACTION" in
         ;;
       lighttpd|uhttpd)
         if [ -x "$FSR_INIT" ]; then
-          (sleep 1; "$FSR_INIT" restart >/dev/null 2>&1) &
+          run_locked_background restart_panel_later
           fsr_log "service restart: $FSR_HTTPD"
           printf '{"ok":true,"service":"%s"}\n' "$FSR_HTTPD"
         else
@@ -1616,13 +1602,11 @@ case "$ACTION" in
     esac
     ;;
   log_clear)
-    require_post_csrf
     : > "$FSR_LOG"
     fsr_log "журнал FSR очищен пользователем"
     printf '{"ok":true}\n'
     ;;
   log_verbose)
-    require_post_csrf
     BODY="$(read_post_body)"
     V="$(printf '%s' "$BODY" | jq -r '.verbose // 0' 2>/dev/null)"
     case "$V" in 1|true) V=1 ;; *) V=0 ;; esac
@@ -1631,7 +1615,6 @@ case "$ACTION" in
     printf '{"ok":true,"verbose":%s}\n' "$V"
     ;;
   resolve_add)
-    require_post_csrf
     BODY="$(read_post_body)"
     LIST="$(printf '%s' "$BODY" | jq -r '.list // "custom"' 2>/dev/null)"
     RAW_TGT="$(printf '%s' "$BODY" | jq -r '.target // ""' 2>/dev/null | tr -d '\r\n' | sed 's/^[ \t]*//;s/[ \t]*$//')"
@@ -1711,7 +1694,6 @@ case "$ACTION" in
     printf '{"ok":true,"armed":true,"arm_token":"%s","domain":%s,"added":%s,"list":"custom"}\n' "$_atok" "$(printf '%s' "$DOM" | jq -Rs .)" "$ADDED_JSON"
     ;;
   preset_delete)
-    require_post_csrf
     BODY="$(read_post_body)"
     LIST="$(printf '%s' "$BODY" | jq -r '.name // ""' 2>/dev/null)"
     ENTRY="$(printf '%s' "$BODY" | jq -r '.entry // ""' 2>/dev/null | tr -d '\r\n')"
@@ -1738,7 +1720,6 @@ case "$ACTION" in
     printf '{"ok":true,"armed":true,"arm_token":"%s","name":"%s","entry":%s}\n' "$_atok" "$LIST" "$(printf '%s' "$ENTRY" | jq -Rs .)"
     ;;
   smartdns)
-    require_post_csrf
     BODY="$(read_post_body)"
     SMODE="$(printf '%s' "$BODY" | jq -r '.mode // ""' 2>/dev/null)"
     EXTIP="$(printf '%s' "$BODY" | jq -r '.external_dns_ip // ""' 2>/dev/null | tr -d ' \t\r\n')"
@@ -1786,17 +1767,16 @@ case "$ACTION" in
     printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
     ;;
   fsr_update_install|usque_update_install|smartdns_update_install)
-    require_post_csrf
     [ -x "$FSR_SCRIPTS/updater.sh" ] || api_error "503 Service Unavailable" updater_missing "Updater is not installed"
     . "$FSR_SCRIPTS/updater.sh"
     fsr_update_checkpoint() {
       [ ! -f "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
-      require_checkpoint_and_arm "$1" updater
+      require_checkpoint_and_arm "$1"
     }
     _component="${ACTION%_update_install}"
     _atok=""
     _rc=0
-    fsr_update_run "$_component" || _rc=$?
+    fsr_update_locked "$_component" || _rc=$?
     if [ "$_rc" != 0 ]; then
       # A failure before mutation, or a fully restored binary, needs no delayed restart.
       case "$_component:$_rc" in
@@ -1830,12 +1810,10 @@ case "$ACTION" in
     fi
     ;;
   smartdns_update_check)
-    require_post_csrf
     . "$FSR_SCRIPTS/updater.sh"
     fsr_update_dns_item | jq -c '. + {ok:(.failed|not)}'
     ;;
   check_all_updates)
-    require_post_csrf
     . "$FSR_SCRIPTS/updater.sh"
     FSR_ITEM="$(fsr_update_github_item fsr)"
     check_d2k_update
@@ -1865,7 +1843,6 @@ case "$ACTION" in
     ;;
   presets)
     if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
-      require_post_csrf
       set -f
       BODY="$(read_post_body)"
       FILE="$(printf '%s' "$BODY" | jq -r '.name // ""' 2>/dev/null)"
@@ -1952,7 +1929,6 @@ case "$ACTION" in
       '{ok:true, fsr_port:$fsr, smartdns_port:$sd, suggest_fsr:$s_fsr, suggest_smartdns:$s_sd}'
     ;;
   set_port)
-    require_post_csrf
     BODY="$(read_post_body)"
     SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
     NP="$(printf '%s' "$BODY" | jq -r '.port // 0' 2>/dev/null | tr -cd '0-9')"
@@ -1978,7 +1954,7 @@ case "$ACTION" in
             chmod 600 "$_ltmp" && mv "$_ltmp" "$FSR_ETC/lighttpd.conf"
         fi
         fsr_log "FSR_PORT changed -> $NP (restarting S96fsr)"
-        (sleep 1; "$FSR_INIT" restart >/dev/null 2>&1) &
+        run_locked_background restart_panel_later
         printf '{"ok":true,"service":"fsr","port":%s,"redirect_url":"http://%s:%s","armed":true,"arm_token":"%s"}\n' "$NP" "$LAN_IP" "$NP" "$_atok"
         ;;
       smartdns)

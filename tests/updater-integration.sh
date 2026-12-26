@@ -52,13 +52,28 @@ curl() {
   done
   case "$1" in
     'http://127.0.0.1:18095/cgi-bin/api.cgi?action=status&lite=1')
-      [ "$output" = /dev/null ] && [ "$limit" -le 3 ] || return 1
-      echo probe >> "$FSR_RUN/probes"
-      case "$(cat "$releases/mode")" in
-        http_failed) echo 503 ;;
-        retry) if [ "$(wc -l < "$FSR_RUN/probes")" -lt 2 ]; then echo 302; else echo 200; fi ;;
-        *) return 1 ;;
-      esac ;;
+      [ -f "$output" ] && [ "$limit" -le 3 ] && [ -d "$FSR_RUN/update.lock" ] || return 1
+      mode="$(cat "$releases/mode")"
+      if [ -e "$FSR_RUN/restarted" ]; then
+        echo old >> "$FSR_RUN/probes"
+        if [ "$mode" = recovery_unhealthy ]; then
+          echo '{"ok":false}' > "$output"
+        else
+          printf '{"ok":true,"version":"%s"}\n' "$FSR_VERSION" > "$output"
+        fi
+      else
+        echo new >> "$FSR_RUN/probes"
+        case "$mode" in
+          http_failed) echo 503; return ;;
+          empty_200) : > "$output" ;;
+          stale_version) printf '{"ok":true,"version":"%s"}\n' "$FSR_VERSION" > "$output" ;;
+          retry)
+            if [ "$(wc -l < "$FSR_RUN/probes")" -lt 2 ]; then echo 302; return; fi
+            echo '{"ok":true,"version":"9.0.0"}' > "$output" ;;
+          *) return 1 ;;
+        esac
+      fi
+      echo 200 ;;
     https://api.github.com/repos/Dens777666555/fsr/releases/latest)
       [ "$limit" = 5 ] && cat "$releases/fsr.json" ;;
     https://api.github.com/repos/Diniboy1123/usque/releases/latest)
@@ -144,7 +159,7 @@ printf '#!/bin/sh\necho new\n' > "$FSR_BIN/fsr"
 if [ "$(cat "$releases/mode")" != retry ]; then
   printf '#!/bin/sh\nexit 1\n' > "$FSR_RUN/init"
 fi
-case "$(cat "$releases/mode")" in install_failed|recovery_failed) exit 1 ;; esac
+case "$(cat "$releases/mode")" in install_failed|recovery_failed|recovery_unhealthy) exit 1 ;; esac
 INSTALL
 touch "$releases/entry"
 for name in '../outside' "$box/absolute"; do
@@ -186,7 +201,7 @@ expect_failure 500
 rm "$FSR_RUN/prev-fsr/old"
 rmdir "$FSR_RUN/prev-fsr"
 
-for mode in install_failed http_failed recovery_failed retry; do
+for mode in install_failed http_failed empty_200 stale_version recovery_failed recovery_unhealthy retry; do
   echo "$mode" > "$releases/mode"
   rm -f "$FSR_RUN/installed" "$FSR_RUN/probes" "$FSR_RUN/restarted"
   cgi POST fsr_update_install
@@ -197,11 +212,15 @@ for mode in install_failed http_failed recovery_failed retry; do
   wait_for_update
   [ -f "$FSR_RUN/installed" ]
   cgi GET status
-  if [ "$mode" = recovery_failed ]; then
+  jq -e '.fsr_update | .version=="v9.0.0" and (.ts|type)=="number" and .ts>0' "$box/json" >/dev/null
+  [ -z "$(find "$FSR_RUN" -name 'health.*')" ]
+  if [ "$mode" = recovery_failed ] || [ "$mode" = recovery_unhealthy ]; then
+    if [ "$mode" = recovery_unhealthy ]; then grep -qx old "$FSR_RUN/probes"; fi
     jq -e '.fsr_update | .state=="recovery_failed" and .error=="install_failed"' "$box/json" >/dev/null
     grep -q 'snapshot retained' "$FSR_RUN/updater.log"
     [ -f "$FSR_RUN/prev-fsr/share/old-file" ] && [ -x "$FSR_RUN/prev-fsr/init" ] || exit 1
-    mv "$FSR_RUN/prev-fsr" "$box/retained"
+    mv "$FSR_RUN/prev-fsr" "$box/retained-$mode"
+    echo "PASS: $mode retains the previous program for manual recovery"
     continue
   fi
   [ ! -e "$FSR_RUN/prev-fsr" ]
@@ -210,15 +229,17 @@ for mode in install_failed http_failed recovery_failed retry; do
     [ "$(wc -l < "$FSR_RUN/probes")" -eq 2 ] && [ ! -e "$FSR_RUN/restarted" ] || exit 1
     [ "$("$FSR_BIN/fsr")" = new ] && [ -f "$FSR_SHARE/new-file" ] || exit 1
   else
-    jq -e --arg reason "$mode" '.fsr_update | .state=="rolled_back" and .error==$reason' "$box/json" >/dev/null
+    reason=http_failed
+    if [ "$mode" = install_failed ]; then reason=install_failed; else grep -qx new "$FSR_RUN/probes"; fi
+    grep -qx old "$FSR_RUN/probes"
+    jq -e --arg reason "$reason" '.fsr_update | .state=="rolled_back" and .error==$reason' "$box/json" >/dev/null
     [ "$(cat "$FSR_RUN/restarted")" = restart ] && [ "$("$FSR_BIN/fsr")" = old ] || exit 1
     [ "$(cat "$FSR_SHARE/.installed")" = old ] && [ -e "$FSR_SHARE/old-file" ] && [ ! -e "$FSR_SHARE/new-file" ] || exit 1
-    grep -q "$mode" "$FSR_RUN/updater.log"
-    if [ "$mode" = http_failed ]; then [ "$(wc -l < "$FSR_RUN/probes")" -gt 1 ]; fi
-    echo "PASS: restored and restarted after $mode"
+    grep -q "$reason" "$FSR_RUN/updater.log"
+    echo "PASS: restored and verified the previous panel after $mode"
   fi
 done
-echo 'PASS: FSR snapshot guard, failed installer, failed HTTP, rollback and successful retry'
+echo 'PASS: FSR snapshot, installer failure, JSON status, version check, recovery and retry'
 
 archive=usque_2.0.0_linux_arm64.zip
 printf '#!/bin/sh\necho "usque version: v2.0.0"\n' > "$releases/usque"
@@ -406,19 +427,68 @@ echo 'PASS: SmartDNS isolation, failed feed, unchanged/missing version and socke
 TEST_PLATFORM=keenetic_entware
 token=fixture-token
 bearer=""
-printf '#!/bin/sh\necho "$*" >> "$FSR_RUN/d2k.calls"\n' > "$box/d2k/d2k-update.sh"
-cp "$box/d2k/d2k-update.sh" "$box/opt/etc/init.d/S99d2k"
-chmod 755 "$box/d2k/d2k-update.sh" "$box/opt/etc/init.d/S99d2k"
+printf '#!/bin/sh\necho "$*" >> "$FSR_RUN/d2k.calls"\n' > "$box/opt/etc/init.d/S99d2k"
+chmod 755 "$box/opt/etc/init.d/S99d2k"
 mkdir "$FSR_RUN/update.lock"
 cp "$FSR_CONF" "$box/before"
-cgi POST d2k_update_install
-expect_failure 409
-jq -e '.code=="updater_busy"' "$box/json" >/dev/null
-cgi POST toggle '{"module":"telegram","enable":0}'
-jq -e '.ok==false and .code=="updater_busy" and (.error|length)>0' "$box/json" >/dev/null
+expect_blocked() {
+  cgi POST "$1" "${2:-}"
+  expect_failure 409
+  jq -e '.code=="updater_busy"' "$box/json" >/dev/null
+  [ -d "$FSR_RUN/update.lock" ]
+}
+for action in d2k_start d2k_stop d2k_restart d2k_clear_found d2k_update_install \
+    fsr_update_install usque_update_install smartdns_update_install smartdns \
+    set_port set_tg_backend set_transport set_profile presets bulk_add resolve_add \
+    preset_delete preset_delete_group d2k_fallback_record return_to_d2k opera_enable \
+    opera_toggle opera_region backup log_clear log_verbose rec_ignore warp_auto_failover warp_reconnect; do
+  expect_blocked "$action"
+done
+expect_blocked service_restart '{"service":"d2k"}'
+expect_blocked rollback '{"id":"fixture"}'
+for module in telegram d2k smartdns; do
+  expect_blocked toggle "{\"module\":\"$module\",\"enable\":0}"
+done
 cmp "$FSR_CONF" "$box/before"
 [ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/d2k.calls" ] || exit 1
+token="" cgi POST d2k_start
+expect_failure 403
+cgi GET presets
+jq -e '.ok and .lists' "$box/json" >/dev/null
+cgi POST check_all_updates
+jq -e '.ok and (.items|length)==4' "$box/json" >/dev/null
+
+# An expired timer must wait, accept confirmation, and never remove another
+# worker's lock. Use a private rollback executable instead of touching services.
+mkdir "$box/timer"
+cp "$FSR_SCRIPTS/rollback-arm.sh" "$box/timer/"
+cat > "$box/timer/rollback.sh" <<'ROLLBACK'
+#!/bin/sh
+[ -d "$FSR_RUN/update.lock" ] || exit 1
+echo "$1" >> "$FSR_RUN/rollbacks"
+ROLLBACK
+chmod 755 "$box/timer/rollback.sh"
+arm_now() { FSR_LIB="$FSR_LIB" sh "$box/timer/rollback-arm.sh" arm "$1" 0; }
+pending="$(arm_now first)"
+sleep 1
+[ -d "$FSR_RUN/update.lock" ] && [ -s "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/rollbacks" ] || exit 1
+cgi POST confirm_net "{\"token\":\"$pending\"}"
+jq -e '.ok and .confirmed' "$box/json" >/dev/null
+[ ! -e "$FSR_RUN/arm.state" ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
+arm_now second >/dev/null
+sleep 1
+[ -s "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/rollbacks" ] || exit 1
 rmdir "$FSR_RUN/update.lock"
+for tick in 1 2 3 4 5; do
+  [ ! -e "$FSR_RUN/rollbacks" ] || break
+  sleep 1
+done
+wait_for_update
+[ "$(cat "$FSR_RUN/rollbacks")" = second ] && [ ! -e "$FSR_RUN/arm.state" ] || exit 1
+echo 'PASS: lock excludes CGI writes and delays only unconfirmed rollbacks'
+
+cp "$box/opt/etc/init.d/S99d2k" "$box/d2k/d2k-update.sh"
+chmod 755 "$box/d2k/d2k-update.sh"
 # The asynchronous D2K launcher keeps the reservation after the CGI returns.
 cat > "$box/opt/etc/init.d/S99d2k" <<'LAUNCHER'
 #!/bin/sh

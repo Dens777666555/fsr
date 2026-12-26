@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=5"></script>
+  <script src="/i18n.js?v=6"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -1054,6 +1054,7 @@
     .sc-name { font-size: 13.5px; font-weight: 700; }
     .sc-detail { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
     #updList .sc-detail, #updList .sc-what { overflow-wrap: anywhere; }
+    #fsrUpdateResult { flex-shrink: 0; }
     .sc-what { font-size: 12px; color: var(--muted); margin-top: 3px; }
     .sc-loading {
       padding: 28px 16px; text-align: center;
@@ -1194,7 +1195,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.3</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.3.3</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -2053,6 +2054,15 @@
         </div>
         <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" data-act="close_updates">✕</button>
       </div>
+      <div id="fsrUpdateResult" class="sc-row hidden" role="status">
+        <div class="sc-body">
+          <div class="sc-line1">
+            <span class="sc-name" data-i18n="lastFsrUpdate">Последнее обновление FSR</span>
+            <span class="sc-detail" id="fsrUpdateTime" dir="auto"></span>
+          </div>
+          <div class="sc-what" id="fsrUpdateMessage"></div>
+        </div>
+      </div>
       <div class="scroll-clip sub-pill no-fade">
         <div id="updList" class="sc-list"></div>
       </div>
@@ -2525,7 +2535,7 @@
           : (d2k.mode === "monitor" ? t("monitoring") : (!d2k.mode || d2k.mode === "off" ? t("off") : d2k.mode));
         const pre = data.presets || {};
 
-        $("fsrVersion").textContent = "v" + (data.version || "0.3").split(".").slice(0, 2).join(".");
+        renderFsrStatus(data);
         if (!refresh) $("pollBadge").textContent = new Date().toTimeString().slice(0, 8);
 
         // Modules (3 cards: Telegram, WARP, SmartDNS — D2K controlled in main block)
@@ -3520,6 +3530,29 @@
         Object.prototype.hasOwnProperty.call(updateActions, it.id);
       let updateBusy = false;
 
+      function renderFsrStatus(data) {
+        $("fsrVersion").textContent = "v" + (data.version || "0.3.3");
+        const result = $("fsrUpdateResult");
+        const update = data.fsr_update || {};
+        const version = typeof update.version === "string" ? update.version : "";
+        let label, flag;
+        switch (update.state) {
+          case "installed": label = t("fsrInstalled", version); flag = "ok"; break;
+          case "rolled_back": label = t("fsrRolledBack", version); flag = "warn"; break;
+          case "recovery_failed": label = t("fsrRecoveryFailed", version); flag = "fail"; break;
+          case "installing": label = t("fsrInstalling", version); flag = "warn"; break;
+          case "snapshot_failed": label = t("fsrSnapshotFailed", version); flag = "fail"; break;
+        }
+        result.className = "sc-row " + (label && version ? flag : "hidden");
+        // Older status files have no timestamp. Never substitute the current poll time.
+        const date = new Date(update.ts * 1000);
+        const time = Number.isFinite(update.ts) && date.getTime() > 0
+          ? date.toLocaleString(document.documentElement.lang) : "";
+        const message = $("fsrUpdateMessage"), stamp = $("fsrUpdateTime");
+        if (message.textContent !== (label || "")) message.textContent = label || "";
+        if (stamp.textContent !== time) stamp.textContent = time;
+      }
+
       function setUpdateBusy(busy) {
         updateBusy = busy;
         document.querySelectorAll('[data-act="update_component"], [data-act="install_d2k"], [data-act="check_updates"]')
@@ -3808,7 +3841,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.3.2") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.3.3") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;

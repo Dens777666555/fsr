@@ -123,8 +123,9 @@ mkdir -p "$box/probe/cgi-bin"
 cat > "$box/probe/cgi-bin/api.cgi" <<'PROBE'
 #!/bin/sh
 if [ "$QUERY_STRING" != 'action=status&lite=1' ]; then exit 1; fi
-printf 'Content-Type: application/json\r\n\r\n{"ok":true}\n'
+printf 'Content-Type: application/json\r\n\r\n'
 PROBE
+printf 'echo %s\n' "'{\"ok\":true,\"version\":\"$FSR_VERSION\"}'" >> "$box/probe/cgi-bin/api.cgi"
 printf 'echo hit >> "%s/probe.log"\n' "$box" >> "$box/probe/cgi-bin/api.cgi"
 chmod 755 "$box/probe/cgi-bin/api.cgi"
 busybox httpd -f -p 127.0.0.1:18095 -h "$box/probe" &
@@ -132,7 +133,7 @@ web_pid=$!
 (
   . "$FSR_SCRIPTS/updater.sh"
   FSR_PORT=18095
-  fsr_update_panel_ready
+  fsr_update_panel_ready "$FSR_VERSION"
 )
 kill "$web_pid"
 wait "$web_pid" 2>/dev/null || true

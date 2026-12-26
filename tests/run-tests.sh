@@ -33,6 +33,7 @@ export FSR_RUN="$TMP_TEST/run"
 mkdir -p "$FSR_ETC" "$FSR_PRESETS" "$FSR_BACKUP"
 
 # shellcheck source=../scripts/lib.sh
+TEST_JQ="$(command -v jq)"
 FSR_LIB="$ROOT_DIR/scripts/lib.sh"
 . "$FSR_LIB"
 
@@ -424,23 +425,38 @@ if (
 # 25. Simulate elapsed time in the worker without sleeping or contacting a router.
 if (
   FSR_PORT=18095
+  FSR_RUN="$TMP_TEST/health"
+  mkdir "$FSR_RUN" || exit 1
+  jq() { "$TEST_JQ" "$@"; }
   tick=0
   date() { echo "$tick"; }
-  sleep() { tick=$((tick + $1)); }
+  sleep() { tick=$((tick + $1)); echo "$tick" > "$FSR_RUN/elapsed"; }
   curl() {
     case "$*" in
       *"--noproxy *"*"http://127.0.0.1:18095/cgi-bin/api.cgi?action=status&lite=1") ;;
       *) return 1 ;;
     esac
-    if [ "$tick" = "$ready" ]; then echo 200; else echo 302; fi
+    while [ "$#" -gt 1 ] && [ "$1" != -o ]; do shift; done
+    [ "$1" = -o ] && [ -f "$2" ] || return 1
+    printf '%s' "$body" > "$2"
+    if [ "$tick" -ge "$ready" ]; then echo 200; else echo 302; fi
   }
+  body='{"ok":true,"version":"9.0.0"}'
   ready=2
-  fsr_update_panel_ready && [ "$tick" = 2 ] || exit 1
-  tick=0
+  fsr_update_panel_ready 9.0.0 && [ "$(cat "$FSR_RUN/elapsed")" = 2 ] || exit 1
   ready=10
-  if fsr_update_panel_ready; then exit 1; fi
-  [ "$tick" = 10 ]
-); then ok "HTTP 200 required on loopback within ten seconds"; else fail "Panel health timeout"; fi
+  if fsr_update_panel_ready 9.0.0; then exit 1; fi
+  [ "$(cat "$FSR_RUN/elapsed")" = 10 ] || exit 1
+  ready=0
+  if fsr_update_panel_ready 9.0.1; then exit 1; fi
+  body='{"ok":true}'
+  if fsr_update_panel_ready 9.0.0; then exit 1; fi
+  fsr_update_panel_ready || exit 1
+  for body in '' '<html>' '{"ok":false}' '{"ok":"true"}' '{} {"ok":true}'; do
+    if fsr_update_panel_ready; then exit 1; fi
+  done
+  [ -z "$(find "$FSR_RUN" -name 'health.*')" ]
+); then ok "Loopback requires HTTP 200, one successful JSON status and the expected release"; else fail "Panel health"; fi
 
 # 26. Only the owner releases the lock. A pending network change blocks upgrades too.
 if (
@@ -534,6 +550,44 @@ if (
   [ "$(cat "$dst")" = old ] && [ -z "$(ls -A "$FSR_RUN")" ] || exit 1
   fsr_restore_file "$src" "$dst" 600 && [ "$(cat "$dst")" = new ]
 ); then ok "Rollback preserves live files when the final rename fails"; else fail "Atomic rollback"; fi
+
+# 31. Exercise the actual dispatch policy without starting any service.
+if (
+  FSR_RUN="$TMP_TEST/cgi-lock"
+  mkdir "$FSR_RUN" && fsr_update_lock || exit 1
+  sed -n '/^authorize_action() {$/,/^}$/p' "$ROOT_DIR/www/cgi-bin/api.cgi" > "$TMP_TEST/policy"
+  . "$TMP_TEST/policy"
+  require_post_csrf() { :; }
+  api_error() { echo "$1 $2"; exit 0; }
+  REQUEST_METHOD=POST
+  for ACTION in d2k_start service_restart rollback toggle presets fsr_update_install; do
+    [ "$(authorize_action)" = "409 Conflict updater_busy" ] || exit 1
+  done
+  for ACTION in selfcheck probe_site diag_export check_all_updates confirm_net detect_dns test_ai_providers; do
+    [ -z "$(authorize_action)" ] || exit 1
+  done
+  REQUEST_METHOD=GET
+  ACTION=presets
+  [ -z "$(authorize_action)" ] && [ -d "$FSR_RUN/update.lock" ]
+); then ok "CGI blocks writes while allowing checks and confirmation"; else fail "CGI update policy"; fi
+
+# 32. An expired timer cannot consume the token during a component update.
+if (
+  FSR_RUN="$TMP_TEST/delayed"
+  mkdir "$FSR_RUN" && fsr_update_lock || exit 1
+  cp "$ROOT_DIR/scripts/rollback-arm.sh" "$FSR_RUN/" || exit 1
+  printf '#!/bin/sh\ntouch "$FSR_RUN/fired"\n' > "$FSR_RUN/rollback.sh"
+  chmod 755 "$FSR_RUN/rollback.sh"
+  arm() { FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$FSR_RUN/rollback-arm.sh" "$@"; }
+  pending="$(arm arm cp-delay 0)" || exit 1
+  sleep 1
+  [ -s "$FSR_RUN/arm.state" ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
+  arm confirm "$pending" || exit 1
+  fsr_update_unlock
+  # Give the waiting timer one full retry interval to notice confirmation.
+  sleep 2
+  [ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/fired" ]
+); then ok "Rollback timer preserves the pending token during an update"; else fail "Timer during update"; fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

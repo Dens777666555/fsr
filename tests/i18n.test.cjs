@@ -148,6 +148,42 @@ test("Opera Proxy, platform, CGI failures and uhttpd details in all five languag
 const updateCode = html.slice(html.indexOf("      const esc ="), html.indexOf("      function fmtBytes")) +
   html.slice(html.indexOf("      const updateActions ="), html.indexOf("      window.checkAllUpdates ="));
 
+test("full panel version and localized self-update results survive polling and language changes", () => {
+  const version = read("scripts/lib.sh").match(/^FSR_VERSION=(.+)$/m)[1];
+  assert.ok(html.includes('id="fsrVersion" dir="ltr">v' + version + '<'));
+  assert.match(html, /id="updModal"[\s\S]*id="fsrUpdateResult"[^>]*role="status"/);
+  const fields = { fsrVersion: {}, fsrUpdateResult: {}, fsrUpdateMessage: {}, fsrUpdateTime: {} };
+  const { t, root, select } = load("ru");
+  const render = vm.runInNewContext(updateCode + "\nrenderFsrStatus", {
+    t, $: id => fields[id], document: { documentElement: root }
+  });
+  const ts = 1798300000;
+  for (const lang of languages) {
+    select(lang, false);
+    for (const [state, key, flag] of [
+      ["installed", "fsrInstalled", "ok"], ["rolled_back", "fsrRolledBack", "warn"],
+      ["recovery_failed", "fsrRecoveryFailed", "fail"], ["installing", "fsrInstalling", "warn"],
+      ["snapshot_failed", "fsrSnapshotFailed", "fail"]
+    ]) {
+      render({ version: "1.20.345", fsr_update: { state, version: "v2.0.1", ts } });
+      assert.equal(fields.fsrVersion.textContent, "v1.20.345");
+      assert.equal(fields.fsrUpdateResult.className, "sc-row " + flag);
+      assert.equal(fields.fsrUpdateMessage.textContent, t(key, "v2.0.1"));
+      assert.ok(fields.fsrUpdateMessage.textContent.includes("v2.0.1"));
+      assert.equal(fields.fsrUpdateTime.textContent, new Date(ts * 1000).toLocaleString(lang));
+    }
+  }
+  render({ ts, fsr_update: { state: "rolled_back", version: "<img src=x>" } });
+  assert.equal(fields.fsrVersion.textContent, "v" + version);
+  assert.equal(fields.fsrUpdateTime.textContent, "");
+  assert.equal(fields.fsrUpdateMessage.textContent, t("fsrRolledBack", "<img src=x>"));
+  assert.equal(fields.fsrUpdateMessage.innerHTML, undefined);
+  for (const fsr_update of [null, { state: "unknown", version: "v2" }, { state: "installed" }]) {
+    render({ fsr_update });
+    assert.match(fields.fsrUpdateResult.className, /hidden/);
+  }
+});
+
 test("component updates use localized, delegated buttons only for real offers", () => {
   const ids = ["fsr", "d2k", "usque", "smartdns"];
   const notes = [
