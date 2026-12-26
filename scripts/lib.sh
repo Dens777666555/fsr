@@ -358,9 +358,17 @@ fsr_snapshot_valid() (
   fsr_load_conf || exit 1
   [ "$FSR_CONF_LOADED" = 1 ] || exit 1
   case "$ROUTE_TABLE" in 19[0-9]) ;; *) exit 1 ;; esac
+  case "$FSR_PORT" in ''|*[!0-9]*) exit 1 ;; esac
+  [ "$FSR_PORT" -gt 0 ] && [ "$FSR_PORT" -le 65535 ] &&
+    fsr_valid_ifname "$LAN_IFACE" && fsr_valid_ifname "$USQUE_IFACE" || exit 1
+  for _part in presets usque; do
+    [ ! -e "$1/$_part" ] || [ -d "$1/$_part" ] || exit 1
+  done
+  # Validate even legacy files before replacing any live settings.
+  _actual="$(fsr_snapshot_manifest "$1")" || exit 1
   if [ -e "$1/manifest" ] || grep -qx 'FORMAT=2' "$1/meta.txt" 2>/dev/null; then
-    [ -d "$1/presets" ] && [ -s "$1/manifest" ] && [ -f "$1/meta.txt" ] || exit 1
-    _actual="$(fsr_snapshot_manifest "$1")" && [ "$_actual" = "$(cat "$1/manifest")" ] || exit 1
+    [ -d "$1/presets" ] && [ -f "$1/manifest" ] && [ -s "$1/manifest" ] && [ -f "$1/meta.txt" ] || exit 1
+    [ "$_actual" = "$(cat "$1/manifest")" ] || exit 1
   fi
 )
 
@@ -464,7 +472,7 @@ fsr_smartdns_port() {
 fsr_owns_pid() {
   case "$1" in ''|0*|1|*[!0-9]*) return 1 ;; esac
   [ "${#1}" -le 7 ] && [ -r "/proc/$1/cmdline" ] || return 1
-  tr '\000' '\n' < "/proc/$1/cmdline" 2>/dev/null |
+  tr '\000' '\n' 2>/dev/null < "/proc/$1/cmdline" |
     awk -v kind="$2" -v etc="$FSR_ETC" -v run="$FSR_RUN" -v www="$FSR_WWW" \
         -v httpd="$FSR_HTTPD" -v wd="$FSR_SCRIPTS/usque-watchdog.sh" \
         -v bin="$FSR_USQUE_BIN" -v dir="$FSR_USQUE_DIR" '
@@ -501,6 +509,11 @@ fsr_stop_pid() (
   [ -e "$1" ] || exit 0
   [ -f "$1" ] || exit 1
   pid="$(cat "$1")" || exit 1
+  # Do not turn an inaccessible live process into a successful stop.
+  case "$pid" in
+    ''|0*|1|*[!0-9]*) ;;
+    *) if [ -d "/proc/$pid" ] && [ ! -r "/proc/$pid/cmdline" ]; then exit 1; fi ;;
+  esac
   if fsr_owns_pid "$pid" "$2"; then
     kill -TERM "$pid" 2>/dev/null || { ! fsr_owns_pid "$pid" "$2" || exit 1; }
     for delay in 1 2 3; do

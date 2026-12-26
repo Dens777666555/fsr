@@ -242,6 +242,17 @@ run_image /bin/sh /src/install.sh
 grep -qx 'Managed by FSR' "$root/opt/etc/fsr/usque.owned"
 cmp "$root/tmp/usque" "$root/opt/sbin/usque"
 failed_removal opt/etc/init.d/S97usque
+# Simulate a still-running managed tunnel after its PID file disappeared.
+mkdir "$root/proc/54321"
+echo usque > "$root/proc/54321/comm"
+printf '%s\0' /opt/sbin/usque -c /opt/etc/usque/config.json nativetun \
+  --on-connect /opt/etc/usque/on-connect.sh > "$root/proc/54321/cmdline"
+[ ! -e "$root/opt/var/run/usque.pid" ]
+if run_image /bin/sh /opt/share/fsr/uninstall.sh --with-usque > "$root/tmp/rejected" 2>&1; then exit 1; fi
+grep -q 'Процессы FSR ещё работают' "$root/tmp/rejected"
+[ -x "$root/opt/etc/init.d/S97usque" ] && [ -x "$root/opt/sbin/usque" ] || exit 1
+rm "$root/proc/54321/comm" "$root/proc/54321/cmdline"
+echo 'PASS: missing PID file does not orphan a live FSR tunnel'
 [ -x "$root/opt/etc/usque/on-connect.sh" ] && [ -x "$root/opt/etc/usque/on-disconnect.sh" ] || exit 1
 # Self-updating from 0.3.1 passes --adopt and holds the old lock.
 mkdir -p "$root/tmp/fsr-run/updater.lock"

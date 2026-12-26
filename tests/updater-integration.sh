@@ -115,6 +115,7 @@ exit 1
 INIT
 printf '{}\n' > "$FSR_USQUE_DIR/config.json"
 echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
+echo old-hook > "$FSR_USQUE_DIR/on-connect.sh"
 printf '#!/bin/sh\necho "usque version: v1.0.0"\n' > "$FSR_USQUE_BIN"
 chmod 755 "$FSR_USQUE_BIN" "$FSR_RUN/init"
 echo '{"tag_name":"v2.0.0","assets":[{"name":"usque_2.0.0_linux_arm64.zip"},{"name":"checksums.txt"}]}' > "$releases/usque.json"
@@ -155,6 +156,8 @@ cat > "$releases/install.sh" <<'INSTALL'
 echo done > "$FSR_RUN/installed"
 echo new > "$FSR_SHARE/.installed"
 touch "$FSR_SHARE/new-file"
+echo new-hook > "$FSR_ETC/usque/on-connect.sh"
+echo new-hook > "$FSR_ETC/usque/on-disconnect.sh"
 rm -f "$FSR_SHARE/old-file"
 printf '#!/bin/sh\necho new\n' > "$FSR_BIN/fsr"
 if [ "$(cat "$releases/mode")" != retry ]; then
@@ -222,6 +225,12 @@ for mode in install_failed http_failed empty_200 stale_version recovery_failed r
   cgi GET status
   jq -e '.fsr_update | .version=="v9.0.0" and (.ts|type)=="number" and .ts>0' "$box/json" >/dev/null
   [ -z "$(find "$FSR_RUN" -name 'health.*')" ]
+  if [ "$mode" = retry ]; then
+    grep -qx new-hook "$FSR_USQUE_DIR/on-connect.sh"
+  else
+    grep -qx old-hook "$FSR_USQUE_DIR/on-connect.sh"
+    [ ! -e "$FSR_USQUE_DIR/on-disconnect.sh" ]
+  fi
   if [ "$mode" = recovery_failed ] || [ "$mode" = recovery_unhealthy ]; then
     if [ "$mode" = recovery_unhealthy ] && ! grep -qx old "$FSR_RUN/probes"; then
       tail -n 8 "$FSR_RUN/updater.log" >&2

@@ -306,12 +306,16 @@ fsr_update_panel_status() {
 }
 
 # The template and optional firewall hook are deployed outside FSR_SHARE.
-fsr_update_keenetic_files() {
-  [ "$FSR_PLATFORM" = keenetic_entware ] || return 0
+# Include the callbacks installed outside FSR_SHARE on either platform.
+fsr_update_extra_files() {
   _op="$1"
-  set -- "$FSR_ETC/lighttpd.conf.template" /opt/etc/ndm/netfilter.d/114-fsr-fw.sh
+  set --
+  if [ "$FSR_PLATFORM" = keenetic_entware ]; then
+    set -- "$FSR_ETC/lighttpd.conf.template" /opt/etc/ndm/netfilter.d/114-fsr-fw.sh
+    if fsr_usque_owned; then set -- "$@" /opt/etc/init.d/S97usque; fi
+  fi
   if fsr_usque_owned; then
-    set -- "$@" /opt/etc/init.d/S97usque "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh"
+    set -- "$@" "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh"
   fi
   for _asset do
     _saved="$UPD_PREV/${_asset##*/}"
@@ -338,7 +342,7 @@ fsr_update_save_panel() {
   cp -Rp "$FSR_SHARE" "$UPD_PREV/share" &&
     cp -p "$FSR_BIN/fsr" "$UPD_PREV/fsr" &&
     cp -p "$FSR_INIT" "$UPD_PREV/init" &&
-    fsr_update_keenetic_files save
+    fsr_update_extra_files save
 }
 
 fsr_update_restore_panel() (
@@ -356,7 +360,7 @@ fsr_update_restore_panel() (
   fi
   fsr_restore_file "$UPD_PREV/fsr" "$FSR_BIN/fsr" &&
     fsr_restore_file "$UPD_PREV/init" "$FSR_INIT" &&
-    fsr_update_keenetic_files restore || exit 1
+    fsr_update_extra_files restore || exit 1
   umask 022
   "$FSR_INIT" restart
 )

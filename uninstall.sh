@@ -52,9 +52,24 @@ fi
 "$FSR_SCRIPTS/opera-proxy.sh" stop || die "Не удалось остановить Opera Proxy."
 "$FSR_SCRIPTS/smartdns-sync.sh" stop || die "Не удалось остановить SmartDNS FSR."
 "$FSR_SCRIPTS/routes-sync.sh" down || die "Не удалось очистить маршруты FSR."
+# A lost or reused PID file cannot prove that usque stopped. Keep the
+# management files if the original tunnel is still using our callbacks.
+tunnel_running() (
+  [ "$owned" = 1 ] || exit 1
+  set +f
+  for _dir in /proc/[1-9]*; do
+    [ -r "$_dir/cmdline" ] || continue
+    if [ -r "$_dir/comm" ]; then
+      IFS= read -r _name 2>/dev/null < "$_dir/comm" || continue
+      [ "$_name" = usque ] || continue
+    fi
+    fsr_owns_pid "${_dir##*/}" usque && exit 0
+  done
+  exit 1
+)
 for _pass in 1 2 3 4; do
   if fsr_pid_running "$FSR_PID" panel || fsr_pid_running "$FSR_RUN/watchdog.pid" watchdog ||
-     { [ "$owned" = 1 ] && fsr_pid_running "$FSR_RUN/usque.pid" usque; }; then
+     tunnel_running; then
     [ "$_pass" != 4 ] || die "Процессы FSR ещё работают."
     sleep 1
   else

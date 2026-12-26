@@ -620,6 +620,12 @@ if (
   [ ! -e "$FSR_BACKUP/broken" ] && [ "$(cat "$FSR_BACKUP/latest.path")" = "$path" ] || exit 1
   FSR_BACKUP="$FSR_CONF/blocked"
   if fsr_backup_create no_space >/dev/null 2>&1; then exit 1; fi
+  mkdir "$TMP_TEST/legacy" || exit 1
+  printf 'FSR_PORT="invalid"\n' > "$TMP_TEST/legacy/fsr.conf"
+  if fsr_snapshot_valid "$TMP_TEST/legacy"; then exit 1; fi
+  printf 'FSR_PORT="8095"\n' > "$TMP_TEST/legacy/fsr.conf"
+  touch "$TMP_TEST/legacy/presets"
+  if fsr_snapshot_valid "$TMP_TEST/legacy"; then exit 1; fi
   exit 0
 ); then ok "Manual backup rejects failed copies and inaccessible storage, checks inventory"; else fail "Manual backup"; fi
 
