@@ -179,7 +179,10 @@ echo 'PASS: Entware HTTPS installer, usque ownership, legacy handover and explic
 # Restore all four protected paths with a private no-op service.
 backup="$root/opt/etc/fsr/backup/restore-test"
 mkdir -p "$backup"
-printf 'SMARTDNS_MODE="system"\nFSR_PORT="8095"\n' > "$backup/fsr.conf"
+# Preserve the installer-selected table. Table 199 belongs to the peer route.
+cp "$root/opt/etc/fsr/fsr.conf" "$backup/fsr.conf"
+grep -qx 'ROUTE_TABLE="198"' "$backup/fsr.conf"
+printf '\n# changed since checkpoint\n' >> "$root/opt/etc/fsr/fsr.conf"
 printf '#!/bin/sh\necho "$1" > /tmp/restored-init\n' > "$backup/S97usque"
 echo old-http > "$backup/lighttpd.conf"
 echo old-dns > "$backup/fsr-smartdns.conf"
