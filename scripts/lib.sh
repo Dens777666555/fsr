@@ -1,23 +1,14 @@
 #!/bin/sh
 # FSR common shell library (POSIX / BusyBox ash — hardened v0.2)
-PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
-export PATH
-
-FSR_ETC="${FSR_ETC:-/opt/etc/fsr}"
-FSR_CONF="${FSR_CONF:-$FSR_ETC/fsr.conf}"
-FSR_PRESETS="${FSR_PRESETS:-$FSR_ETC/presets}"
-FSR_BACKUP="${FSR_BACKUP:-$FSR_ETC/backup}"
-FSR_SHARE="${FSR_SHARE:-/opt/share/fsr}"
-FSR_SCRIPTS="${FSR_SCRIPTS:-$FSR_SHARE/scripts}"
-FSR_WWW="${FSR_WWW:-$FSR_SHARE/www}"
-FSR_RUN="${FSR_RUN:-/tmp/fsr-run}"
-FSR_LOG="${FSR_LOG:-/tmp/fsr.log}"
-FSR_PID="${FSR_PID:-/opt/var/run/fsr-lighttpd.pid}"
+# POSIX sh has no portable way to discover a sourced file's path.
+_fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
+. "${_fsr_lib%/*}/platform.sh"
+fsr_platform_init
 
 fsr_ensure_run_dir() {
+  [ ! -L "$FSR_RUN" ] || return 1
   if [ ! -d "$FSR_RUN" ]; then
-    mkdir -p "$FSR_RUN" 2>/dev/null || true
-    chmod 700 "$FSR_RUN" 2>/dev/null || true
+    (umask 077 && mkdir -p "$FSR_RUN") || return 1
   fi
 }
 
@@ -32,7 +23,7 @@ fsr_valid_conf_key() {
     MOD_TELEGRAM|MOD_YOUTUBE_IPTV|MOD_D2K|MOD_SMARTDNS|SMARTDNS_MODE|\
     EXTERNAL_DNS_IP|SMARTDNS_AI_ENABLED|SMARTDNS_AI_PROVIDER|SMARTDNS_DOH_ENABLED|\
     SMARTDNS_GAMING_ENABLED|SMARTDNS_PORT|FSR_LOG_VERBOSE|WARP_AUTO_FAILOVER|\
-    WARP_WATCHDOG|USQUE_TRANSPORT|GOMEMLIMIT_MB)
+    WARP_WATCHDOG|USQUE_TRANSPORT|GOMEMLIMIT_MB|OPERA_ENABLED|OPERA_REGION)
       return 0 ;;
     *)
       return 1 ;;
@@ -43,7 +34,7 @@ fsr_load_conf() {
   # Safe defaults
   FSR_PORT="8095"
   PROFILE="auto"
-  LAN_IFACE="br0"
+  LAN_IFACE="$FSR_LAN_DEFAULT"
   LAN_SUBNET="192.168.1.0/24"
   ROUTE_TABLE="199"
   USQUE_IFACE="usque0"
@@ -61,6 +52,8 @@ fsr_load_conf() {
   SMARTDNS_PORT="5354"
   FSR_LOG_VERBOSE="0"
   WARP_AUTO_FAILOVER="0"
+  OPERA_ENABLED=0
+  OPERA_REGION=EU
   WARP_WATCHDOG="1"
   USQUE_TRANSPORT="auto"
   GOMEMLIMIT_MB="16"
@@ -109,6 +102,8 @@ fsr_load_conf() {
       SMARTDNS_PORT)           SMARTDNS_PORT="$_v" ;;
       FSR_LOG_VERBOSE)         FSR_LOG_VERBOSE="$_v" ;;
       WARP_AUTO_FAILOVER)      WARP_AUTO_FAILOVER="$_v" ;;
+      OPERA_ENABLED)           case "$_v" in 0|1) OPERA_ENABLED="$_v" ;; esac ;;
+      OPERA_REGION)            case "$_v" in EU|AM|AS) OPERA_REGION="$_v" ;; esac ;;
       WARP_WATCHDOG)           WARP_WATCHDOG="$_v" ;;
       USQUE_TRANSPORT)         USQUE_TRANSPORT="$_v" ;;
       GOMEMLIMIT_MB)           GOMEMLIMIT_MB="$_v" ;;
@@ -155,35 +150,17 @@ fsr_log() {
   fi
 }
 
-fsr_detect_lan_ip() {
-  iface="${1:-br0}"
-  ip -4 addr show "$iface" 2>/dev/null | awk '/inet / { sub(/\/.*/, "", $2); print $2; exit }'
-}
-
-fsr_detect_lan_subnet() {
-  iface="${1:-br0}"
-  # Read real kernel route subnet & prefix mask (works for /24, /22, /16, etc.)
-  _net="$(ip -4 route show dev "$iface" proto kernel scope link 2>/dev/null | awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ { print $1; exit }')"
-  if [ -n "$_net" ] && fsr_valid_ipv4_or_cidr "$_net"; then
-    echo "$_net"
-    return
-  fi
-  _ip="$(fsr_detect_lan_ip "$iface")"
-  [ -n "$_ip" ] || _ip="192.168.1.1"
-  echo "$_ip" | awk -F. '{print $1"."$2"."$3".0/24"}'
-}
-
 fsr_detect_arch() {
-  if [ -x /opt/bin/opkg ]; then
-    _oa="$(/opt/bin/opkg print-architecture 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
+  if command -v opkg >/dev/null 2>&1; then
+    _oa="$(opkg print-architecture 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
     case "$_oa" in
       *aarch64*) echo "arm64"; return ;;
-      *armv7*)   echo "armv7"; return ;;
+      *armv7*|*arm_cortex-a*)   echo "armv7"; return ;;
       *armv6*)   echo "armv6"; return ;;
       *armv5*)   echo "armv5"; return ;;
       *mips64el*) echo "mips64le"; return ;;
       *mipsel*)  echo "mipsle"; return ;;
-      *mips-*)   echo "mips"; return ;;
+      *mips-*|*mips_*)   echo "mips"; return ;;
       *x86_64*|*x64*) echo "amd64"; return ;;
     esac
   fi
@@ -226,7 +203,7 @@ fsr_profile_gomemlimit() {
 }
 
 fsr_detect_model() {
-  if command -v ndmc >/dev/null 2>&1; then
+  if [ "$FSR_PLATFORM" != openwrt ] && command -v ndmc >/dev/null 2>&1; then
     m="$(ndmc -c 'show version' 2>/dev/null | awk -F': ' '/^ *model:/ {print $2; exit}' | tr -d '\r')"
     [ -n "$m" ] && { echo "$m"; return; }
   fi
@@ -238,7 +215,7 @@ fsr_detect_model() {
     m="$(awk -F': ' '/^(model name|Hardware|system type|machine)/ {print $2; exit}' /proc/cpuinfo | tr -d '\r')"
     [ -n "$m" ] && { echo "$m"; return; }
   fi
-  echo "Keenetic / Netcraze"
+  if [ "$FSR_PLATFORM" = openwrt ]; then echo OpenWrt; else echo "Keenetic / Netcraze"; fi
 }
 
 fsr_read_temp_c() {
@@ -295,21 +272,6 @@ fsr_read_disk_temp_c() {
   echo "$best"
 }
 
-fsr_valid_ipv4_or_cidr() {
-  s="$1"
-  echo "$s" | awk '
-    /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ {
-      split($0, p, "/");
-      n = split(p[1], o, ".");
-      if (n != 4) exit 1;
-      for (i = 1; i <= 4; i++) if (o[i] < 0 || o[i] > 255) exit 1;
-      if (length(p[2]) > 0 && (p[2] < 8 || p[2] > 32)) exit 1;
-      exit 0;
-    }
-    { exit 1 }
-  '
-}
-
 fsr_clean_list() {
   file="$1"
   [ -f "$file" ] || return 0
@@ -337,7 +299,7 @@ fsr_backup_create() {
       cp -f "$_pf" "$dest/presets/" 2>/dev/null || return 1
     done
   fi
-  if [ -d /opt/etc/usque ]; then
+  if [ "$FSR_PLATFORM" != openwrt ] && [ -d /opt/etc/usque ]; then
     mkdir -p "$dest/usque"
     chmod 700 "$dest/usque" 2>/dev/null || true
     for f in /opt/etc/usque/config.json /opt/etc/usque/routes.sh /opt/etc/usque/on-connect.sh /opt/etc/usque/on-disconnect.sh; do
@@ -348,14 +310,9 @@ fsr_backup_create() {
     done
   fi
   [ -f "$FSR_ETC/smartdns.conf" ] && cp -f "$FSR_ETC/smartdns.conf" "$dest/fsr-smartdns.conf" && chmod 600 "$dest/fsr-smartdns.conf" 2>/dev/null || true
-  [ -f /opt/d2k/config ] && cp -f /opt/d2k/config "$dest/d2k.config"
-  [ -f /opt/etc/init.d/S97usque ] && cp -f /opt/etc/init.d/S97usque "$dest/S97usque" && chmod 700 "$dest/S97usque" 2>/dev/null || true
-  [ -f /opt/etc/fsr/lighttpd.conf ] && cp -f /opt/etc/fsr/lighttpd.conf "$dest/lighttpd.conf" && chmod 600 "$dest/lighttpd.conf" 2>/dev/null || true
-  # Record S80lighttpd executable state before any modification
-  if [ -x /opt/etc/init.d/S80lighttpd ]; then
-    echo "1" > "$dest/s80lighttpd.was_exec"
-  else
-    echo "0" > "$dest/s80lighttpd.was_exec"
+  if [ "$FSR_PLATFORM" = keenetic_entware ]; then
+    [ -f /opt/etc/init.d/S97usque ] && cp -f /opt/etc/init.d/S97usque "$dest/S97usque" && chmod 700 "$dest/S97usque" 2>/dev/null || true
+    [ -f "$FSR_ETC/lighttpd.conf" ] && cp -f "$FSR_ETC/lighttpd.conf" "$dest/lighttpd.conf" && chmod 600 "$dest/lighttpd.conf" 2>/dev/null || true
   fi
   printf 'TS=%s\nLABEL=%s\nREASON=%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')" "$label" "$reason" > "$dest/meta.txt" 2>/dev/null || return 1
   rm -f "$FSR_BACKUP/latest"
@@ -390,52 +347,54 @@ fsr_auto_checkpoint() {
   return 1
 }
 
-fsr_detect_ext_dns() {
-  if command -v ndmc >/dev/null 2>&1; then
-    _ip="$(ndmc -c 'show dns-proxy' 2>/dev/null | awk '/^dns_server[ \t]*=/ { print $3; exit }' | tr -d '\r\n')"
-    if [ -n "$_ip" ] && fsr_valid_ipv4_or_cidr "$_ip"; then
-      case "$_ip" in 127.*|0.*) ;; *) echo "$_ip"; return ;; esac
-    fi
-  fi
-  if [ -f /opt/etc/ndm/netfilter.d/000-cadena-dns-first.sh ]; then
-    _ip="$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' /opt/etc/ndm/netfilter.d/000-cadena-dns-first.sh | head -n 1 || true)"
-    [ -n "$_ip" ] && { echo "$_ip"; return; }
-  fi
-  echo ""
+# Keep only public exit metadata. Never store trace IP, headers or account data.
+fsr_warp_trace() {
+  curl -q -fsS --noproxy '*' --interface "$1" -m 4 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null
 }
 
-fsr_list_lan_devices_tsv() {
-  if command -v ndmc >/dev/null 2>&1; then
-    ndmc -c 'show ip hotspot' 2>/dev/null | awk '
-      function flush() {
-        if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && ip != "0.0.0.0") {
-          nm = (name != "" ? name : (hname != "" ? hname : ip));
-          gsub(/\t/, " ", nm);
-          printf "%s\t%s\t%s\t%d\n", ip, nm, mac, (act == "yes" ? 1 : 0);
-        }
-        ip=""; mac=""; name=""; hname=""; act=""; in_iface=0;
-      }
-      /^[ \t]*host:[ \t]*$/ { flush(); next }
-      /^[ \t]*interface:[ \t]*$/ { in_iface=1; next }
-      /^[ \t]*dhcp:[ \t]*$/ { in_iface=0; next }
-      /^[ \t]*registered:[ \t]*/ { in_iface=0; next }
-      /^[ \t]*ip:[ \t]*/ { if (!in_iface) { sub(/^[ \t]*ip:[ \t]*/, ""); sub(/\r$/, ""); ip=$0; } next }
-      /^[ \t]*mac:[ \t]*/ { if (!in_iface) { sub(/^[ \t]*mac:[ \t]*/, ""); sub(/\r$/, ""); mac=$0; } next }
-      /^[ \t]*hostname:[ \t]*/ { if (!in_iface) { sub(/^[ \t]*hostname:[ \t]*/, ""); sub(/\r$/, ""); hname=$0; } next }
-      /^[ \t]*name:[ \t]*/ {
-        if (!in_iface && name == "") { sub(/^[ \t]*name:[ \t]*/, ""); sub(/\r$/, ""); name=$0; }
-        next
-      }
-      /^[ \t]*active:[ \t]*/ { sub(/^[ \t]*active:[ \t]*/, ""); sub(/\r$/, ""); act=$0; next }
-      END { flush(); }
-    '
-  else
-    ip -4 neigh show dev "${LAN_IFACE:-br0}" 2>/dev/null | awk '
-      $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {
-        act = ($NF == "REACHABLE" || $NF == "DELAY" || $NF == "PROBE") ? 1 : 0;
-        printf "%s\t%s\t%s\t%d\n", $1, $1, ($5 != "" ? $5 : ""), act;
-      }
-    '
+fsr_cache_warp_trace() {
+  # Format: timestamp interface:ifindex country colo. A dash is a negative result.
+  _trace_fields="$(printf '%s\n' "$2" | tr -d '\r' | awk -F= '
+    $1=="warp" {warp=$2}
+    $1=="loc" && $2 ~ /^[A-Z][A-Z]$/ {loc=$2}
+    $1=="colo" && $2 ~ /^[A-Z][A-Z][A-Z]$/ {colo=$2}
+    END {
+      if (warp!="on" && warp!="plus") {loc=""; colo=""}
+      print (loc ? loc : "-"), (colo ? colo : "-")
+    }')"
+  _trace_idx="$(cat "/sys/class/net/$1/ifindex" 2>/dev/null || echo 0)"
+  (umask 077
+    printf '%s %s:%s %s\n' "$(date +%s)" "$1" "$_trace_idx" "$_trace_fields" > "$FSR_RUN/usque-loc.$$" &&
+      mv -f "$FSR_RUN/usque-loc.$$" "$FSR_RUN/usque-loc"
+  )
+}
+
+fsr_read_warp_trace() {
+  [ -r "$FSR_RUN/usque-loc" ] || return 1
+  IFS=' ' read -r _time _link _loc _colo < "$FSR_RUN/usque-loc" || return 1
+  case "$_time" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$_link" = "$1:$(cat "/sys/class/net/$1/ifindex" 2>/dev/null || echo 0)" ] || return 1
+  _ttl=600
+  [ "$_loc" != - ] || _ttl=60
+  _age=$(($(date +%s) - _time))
+  [ "$_age" -ge 0 ] && [ "$_age" -lt "$_ttl" ] || return 1
+  case "$_loc" in [A-Z][A-Z]) USQUE_LOC="$_loc" ;; esac
+  case "$_colo" in [A-Z][A-Z][A-Z]) USQUE_COLO="$_colo" ;; esac
+}
+
+fsr_warp_location() {
+  USQUE_LOC=""
+  USQUE_COLO=""
+  if [ "$2" != true ]; then
+    [ ! -f "$FSR_RUN/usque-loc" ] || rm -f "$FSR_RUN/usque-loc"
+    return 0
+  fi
+  if ! fsr_read_warp_trace "$1"; then
+    # Write a short-lived negative entry before the request so a stalled
+    # request cannot cause a new probe from every concurrent browser poll.
+    fsr_cache_warp_trace "$1" "" || return 1
+    _result="$(fsr_warp_trace "$1")" || _result=""
+    fsr_cache_warp_trace "$1" "$_result" && fsr_read_warp_trace "$1"
   fi
 }
 

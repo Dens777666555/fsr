@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=1"></script>
+  <script src="/i18n.js?v=2"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -460,6 +460,14 @@
       border: 1px solid var(--cyan-bd); background: var(--cyan-bg); color: var(--cyan-fg);
       font-family: inherit; cursor: pointer;
     }
+    .opera-card, .opera-controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+    .opera-card { justify-content:space-between; padding:14px 16px; border-radius:18px; font-size:13px; }
+    .opera-copy { flex:1 1 290px; min-width:0; overflow-wrap:anywhere; line-height:1.5; }
+    .opera-copy h3 { font-size:15px; margin:0; }
+    .opera-copy bdi { font-variant-numeric:tabular-nums; }
+    .opera-controls { max-width:100%; }
+    .opera-controls .sel-mini { min-height:36px; padding-inline:10px; max-width:100%; }
+    .opera-controls .sel-mini:disabled { opacity:.65; cursor:not-allowed; }
     .sel-mini option { background: #1e293b; color: #f8fafc; }
     body.theme-light .sel-mini option { background: #f6f0e4; color: #231f1a; }
 
@@ -1855,10 +1863,30 @@
                 <button id="trBtn-h3" class="chip-btn" onclick="setUsqueTransport('h3')" data-i18n="h3Only">Только HTTP/3</button>
                 <button id="trBtn-h2" class="chip-btn" onclick="setUsqueTransport('h2')" data-i18n="h2Only">Только HTTP/2</button>
               </div>
-              <button class="btn btn-blue" onclick="reconnectWarp()" data-i18n="reconnect">Переподключить WARP</button>
+              <button id="warpReconnect" class="btn btn-blue" onclick="reconnectWarp()" data-i18n="reconnect">Переподключить WARP</button>
             </div>
           </div>
           <div id="expertInfoGrid" class="grid-2" style="font-size:13px;"></div>
+          <section class="sub-pill opera-card" aria-labelledby="operaHeading">
+            <div class="opera-copy">
+              <div class="chip-bar">
+                <h3 id="operaHeading" data-i18n="operaTitle">Opera Proxy</h3>
+                <span class="pill-mini" id="operaStatus" role="status" data-i18n="loading">Загрузка...</span>
+              </div>
+              <div class="muted" data-i18n="operaHint">Запасной HTTP-прокси для приложений на роутере. Маршруты WARP не меняются.</div>
+              <bdi dir="ltr">127.0.0.1:18080</bdi>
+              <div id="operaInstall" class="warn-txt" hidden></div>
+            </div>
+            <div class="opera-controls">
+              <label for="operaRegion" data-i18n="operaRegion">Регион</label>
+              <select id="operaRegion" class="sel-mini" disabled>
+                <option value="EU" data-i18n="operaEU">Европа (EU)</option>
+                <option value="AM" data-i18n="operaAM">Америка (AM)</option>
+                <option value="AS" data-i18n="operaAS">Азия (AS)</option>
+              </select>
+              <button type="button" class="btn btn-blue" id="operaToggle" data-act="opera_toggle" disabled data-i18n="operaEnable">Включить</button>
+            </div>
+          </section>
         </div>
 
         <div class="glass panel-card">
@@ -1884,7 +1912,7 @@
           </div>
           <div class="grid-2" style="font-size:12.5px;">
             <div class="sub-pill" style="border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;">
-              <strong data-i18n="webPanel">Веб-панель FSR (lighttpd)</strong>
+              <strong id="panelService" data-i18n="webPanel">Веб-панель FSR (lighttpd)</strong>
               <div style="display:flex;gap:6px;align-items:center;">
                 <input id="inpPortFsr" dir="ltr" class="inp tabular" type="number" min="1024" max="65535" placeholder="8095" style="max-width:110px;" />
                 <button class="btn btn-green" onclick="applyServicePort('fsr')" data-i18n="apply">Применить</button>
@@ -2178,6 +2206,9 @@
       let sdnsFormInit = false;
       let selectedSdnsMode = "external";
       let csrfToken = "";
+      let isOpenWrt = false;
+      let operaBusy = false;
+      let operaChoice = "";
       let activeTab = "overview";
       let pollTimer = null;
       let netConfirmTimer = null;
@@ -2339,11 +2370,15 @@
             const sr = await fetch("/cgi-bin/api.cgi?action=status&lite=1", { cache: "no-store" });
             const sd = await sr.json();
             if (sd && sd.csrf_token) csrfToken = sd.csrf_token;
+            if (sd && sd.system) isOpenWrt = sd.system.platform === "openwrt";
           } catch (_) {}
         }
+        const headers = { "Content-Type": "application/json" };
+        if (isOpenWrt) headers.Authorization = "Bearer " + csrfToken;
+        else headers["X-FSR-Token"] = csrfToken;
         const r = await fetch("/cgi-bin/api.cgi?action=" + encodeURIComponent(action), {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-FSR-Token": csrfToken || "1" },
+          headers,
           body: bodyObj ? JSON.stringify(bodyObj) : "{}"
         });
         const j = await r.json();
@@ -2401,12 +2436,73 @@
         if (mode === "external") return t("externalDns");
         return mode === "system" ? t("systemDns") : mode;
       }
+      function renderOpera() {
+        const op = lastStatus && lastStatus.opera;
+        if (!op) return;
+        const enabled = !!Number(op.enabled) || op.running;
+        const missing = !op.installed;
+        const pending = operaBusy || lastStatus.rollback_armed;
+        const state = operaBusy ? "loading" : op.running ? "running" :
+          missing ? "operaMissing" : enabled ? "operaFailed" : "off";
+        const badge = $("operaStatus");
+        badge.textContent = t(state) + (op.running && op.active_region ? " · " + op.active_region : "");
+        badge.className = "pill-mini " + (op.running ? "ok-txt" : missing || enabled ? "warn-txt" : "muted");
+        $("operaInstall").hidden = !missing;
+        $("operaInstall").textContent = t("operaInstall", (isOpenWrt ? "/usr" : "/opt") + "/bin/opera-proxy");
+        const region = $("operaRegion");
+        if (!operaBusy) region.value = enabled ? op.region : (operaChoice || op.region);
+        region.disabled = missing || pending;
+        const button = $("operaToggle");
+        button.disabled = pending || (missing && !enabled);
+        button.textContent = t(enabled ? "operaDisable" : "operaEnable");
+        button.className = enabled ? "btn btn-red" : "btn btn-blue";
+      }
+
+      async function changeOpera(toggle) {
+        if (operaBusy || !lastStatus || !lastStatus.opera) return;
+        const op = lastStatus.opera;
+        const region = $("operaRegion").value;
+        const enabled = !!Number(op.enabled) || op.running;
+        if (!toggle && !enabled) {
+          operaChoice = region;
+          return;
+        }
+        operaBusy = true;
+        renderOpera();
+        try {
+          const result = toggle
+            ? await apiPost("opera_enable", { enable: enabled ? 0 : 1, region })
+            : await apiPost("opera_region", { region });
+          if (result && result.ok) {
+            operaChoice = "";
+            lastStatus.opera = result.opera;
+            lastStatus.rollback_armed = !!result.armed;
+            toast(t(result.opera.running ? "operaReady" : "operaOff"));
+          } else toast(requestError(result));
+        } catch (_) {
+          toast(t("connectionError"));
+        } finally {
+          operaBusy = false;
+          renderOpera();
+          poll();
+        }
+      }
+      $("operaRegion").addEventListener("change", () => changeOpera(false));
+
       function render(data, refresh = false) {
         lastStatus = data;
         if (data.csrf_token) csrfToken = data.csrf_token;
         const sys = data.system || {};
         const cfg = data.config || {};
         const u = data.usque || {};
+        isOpenWrt = sys.platform === "openwrt";
+        const platformLabel = isOpenWrt ? t("platformOpenWrt") :
+          sys.platform === "keenetic_entware" ? t("platformKeenetic") : t("unknown");
+        const exitLabel = u.up ? [u.colo, u.loc].filter(Boolean).join(" · ") : "";
+        $("panelService").textContent = t(isOpenWrt ? "webPanelOpenWrt" : "webPanel");
+        $("warpReconnect").disabled = u.managed === false;
+        $("warpReconnect").title = u.managed === false ? t("apiFsrManaged") : "";
+        renderOpera();
         const d2k = data.d2k || {};
         const modeName = d2k.mode === "apply" ? t("applying")
           : (d2k.mode === "monitor" ? t("monitoring") : (!d2k.mode || d2k.mode === "off" ? t("off") : d2k.mode));
@@ -2423,19 +2519,21 @@
         if (sTgU && sTgD) {
           sTgU.classList.toggle("active", cfg.tg_backend !== "d2ktg");
           sTgD.classList.toggle("active", cfg.tg_backend === "d2ktg");
+          sTgD.disabled = isOpenWrt;
+          sTgD.title = isOpenWrt ? t("apiFsrD2K") : "";
         }
         setModCard("youtube_iptv", !!cfg.mod_youtube_iptv, stateLabel(cfg.mod_youtube_iptv),
           "usque0 • " + t("subnets", (pre.youtube || 0) + (pre.iptv || 0) + (pre.custom || 0)));
         const dnsModeLbl = cfg.smartdns_mode === "external" ? t("externalShort") : (cfg.mod_smartdns ? t("on") : t("standby"));
         setModCard("smartdns", !!cfg.mod_smartdns || cfg.smartdns_mode === "external", dnsModeLbl,
-          cfg.external_dns_ip ? "AdGuard " + cfg.external_dns_ip : t("localFallback"));
+          cfg.external_dns_ip ? t("externalShort") + " " + cfg.external_dns_ip : t("localFallback"));
 
         // Top bar status
         $("topDot").className = "dot " + (u.up ? "dot-ok" : "dot-off");
-        $("topTunnelTxt").textContent = (u.iface || "usque0") + " " + (u.colo || "") + " • " + (u.up ? t("rules", u.rules_count || 0) : t("off"));
+        $("topTunnelTxt").textContent = [u.iface || "usque0", exitLabel].filter(Boolean).join(" ") + " • " + (u.up ? t("rules", u.rules_count || 0) : t("off"));
 
         // Sidebar Flow Summary
-        $("flColoBadge").textContent = u.up && u.colo ? u.colo : stateLabel(u.up);
+        $("flColoBadge").textContent = exitLabel || stateLabel(u.up);
         $("flDl").textContent = "↓ " + Number(u.dl_mbps || 0).toFixed(1);
         $("flUl").textContent = "↑ " + Number(u.ul_mbps || 0).toFixed(1);
         $("flTotal").textContent = fmtBytes((u.rx_bytes || 0) + (u.tx_bytes || 0));
@@ -2466,7 +2564,7 @@
         $("flTemp").textContent = sys.temp_c ? (sys.temp_c + " °C") : "—";
         $("flDiskTemp").textContent = sys.disk_temp_c ? t("diskTemp", sys.disk_temp_c) : t("diskNA");
         const disk = sys.disk_opt || {};
-        $("flOpt").textContent = "/opt " + t("mb", (disk.used_mb || 0) + "/" + (disk.total_mb || 0));
+        $("flOpt").textContent = (isOpenWrt ? "/ " : "/opt ") + t("mb", (disk.used_mb || 0) + "/" + (disk.total_mb || 0));
         $("flCt").textContent = "CT " + (sys.conntrack_cur || 0) + "/" + Math.round((sys.conntrack_max || 0) / 1000) + "k";
 
         $("sideModel").textContent = sys.model || "Keenetic / Netcraze";
@@ -2496,7 +2594,7 @@
         $("hlYt").textContent = scMap.youtube ? message(scMap.youtube.detail) : t(u.up ? "masqueActive" : "tunnelOff");
         $("hlYt").className = scMap.youtube && scMap.youtube.status === "fail" ? "warn-txt" : "health-txt";
         $("hlWan").textContent = scMap.wan_direct ? message(scMap.wan_direct.detail) + " · " + t("failOpen") : t("failOpenActive");
-        $("hlDns").textContent = (cfg.external_dns_ip ? cfg.external_dns_ip : (dnsName(cfg.smartdns_mode) || "NDM")) + " · " + (u.colo || "—");
+        $("hlDns").textContent = (cfg.external_dns_ip ? cfg.external_dns_ip : (dnsName(cfg.smartdns_mode) || "NDM")) + " · " + (exitLabel || "—");
         const age = typeof d2k.live_age_sec === "number" ? d2k.live_age_sec : -1;
         $("hlD2k").textContent = age >= 0 ? t("fresh", age, modeName) : t("noData");
         $("hlD2k").className = age >= 0 && age < 60 ? "health-txt" : "warn-txt";
@@ -2638,9 +2736,9 @@
         });
         const sumRss = procs.reduce((a, p) => a + (p.running ? Number(p.rss_mb || 0) : 0), 0);
         $("procSumLbl").textContent = t("rss", t("mb", sumRss.toFixed(1)));
-        const restartMap = { usque: "usque", d2kd: "d2k", lighttpd: "lighttpd", smartdns: "smartdns" };
+        const restartMap = { usque: "usque", d2kd: "d2k", uhttpd: "uhttpd", lighttpd: "lighttpd", smartdns: "smartdns" };
         $("procTable").innerHTML = procs.map((p) => {
-          const svc = restartMap[p.name];
+          const svc = p.name === "usque" && u.managed === false ? null : restartMap[p.name];
           const actBtn = svc
             ? `<button class="btn btn-sm btn-blue" data-act="restart_svc" data-v1="${esc(svc)}">${t("restart")}</button>`
             : `<span class="muted" style="font-size:11px;">${t("viaD2k")}</span>`;
@@ -2707,11 +2805,15 @@
         // Expert Tab: Transport & limits
         ["auto", "h3", "h2"].forEach((tr) => {
           const b = $("trBtn-" + tr);
-          if (b) b.classList.toggle("active", (cfg.usque_transport || "auto") === tr);
+          if (b) {
+            b.classList.toggle("active", (cfg.usque_transport || "auto") === tr);
+            b.disabled = u.managed === false;
+            b.title = u.managed === false ? t("apiFsrManaged") : "";
+          }
         });
         $("expertInfoGrid").innerHTML = `
-          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: ${esc(u.colo || "—")}<br>${t("endpoint")}: <bdi>${esc(u.endpoint || t("automatic"))}</bdi></div></div>
-          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("policies")}</strong><div class="muted" style="margin-top:6px;">${t("profile")}: ${esc(sys.profile)}<br>GOMEMLIMIT: ${esc(t("mib", cfg.gomemlimit_mb))}<br>${t("tgBackend")}: ${esc(cfg.tg_backend)}<br>${t("dnsMode")}: <bdi>${esc(dnsName(cfg.smartdns_mode))} ${esc(cfg.external_dns_ip || "")}</bdi><br>${t("panelAccess")}: <bdi>http://${esc(sys.lan_ip)}:${esc(sys.port)}</bdi> (${t("lanOnly")})</div></div>
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: <bdi dir="ltr">${esc(exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.endpoint || t("automatic"))}</bdi></div></div>
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("policies")}</strong><div class="muted" style="margin-top:6px;">${t("platform")}: <bdi>${esc(platformLabel)}</bdi><br>${t("profile")}: ${esc(sys.profile)}<br>GOMEMLIMIT: ${esc(t("mib", cfg.gomemlimit_mb))}<br>${t("tgBackend")}: ${esc(cfg.tg_backend)}<br>${t("dnsMode")}: <bdi>${esc(dnsName(cfg.smartdns_mode))} ${esc(cfg.external_dns_ip || "")}</bdi><br>${t("panelAccess")}: <bdi>http://${esc(sys.lan_ip)}:${esc(sys.port)}</bdi> (${t("lanOnly")})</div></div>
         `;
       }
 
@@ -3861,7 +3963,8 @@
         const v2 = btn.getAttribute("data-v2") || "";
         const v3 = btn.getAttribute("data-v3") || "";
         const v4 = btn.getAttribute("data-v4") || "";
-        if (act === "restart_svc") window.restartService(v1);
+        if (act === "opera_toggle") changeOpera(true);
+        else if (act === "restart_svc") window.restartService(v1);
         else if (act === "open_family") window.openFamModal(Number(v1));
         else if (act === "install_d2k") window.installD2kUpdate();
         else if (act === "probe_dns") { window.closeProbeModal(); window.openSmartdnsSettings(); }

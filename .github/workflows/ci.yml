@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main, feat/i18n ]
+    branches: [ main, feat/i18n, feat/v030-openwrt-opera ]
   pull_request:
     branches: [ main ]
 
@@ -19,18 +19,18 @@ jobs:
       - name: Install tools (shellcheck, jq, busybox-static)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck jq busybox-static
+          sudo apt-get install -y -qq shellcheck jq busybox-static nftables iproute2 gcc
 
       - name: POSIX syntax check (sh -n)
         run: |
-          for f in install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh; do
+          for f in install.sh uninstall.sh bin/fsr etc/init.d/S96fsr etc/init.d/fsr.openwrt scripts/*.sh www/cgi-bin/api.cgi tests/*.sh; do
             echo "Checking sh -n: $f"
             sh -n "$f"
           done
 
       - name: ShellCheck (POSIX sh, error severity)
         run: |
-          shellcheck -s sh -S error install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh
+          shellcheck -s sh -S error install.sh uninstall.sh bin/fsr etc/init.d/S96fsr etc/init.d/fsr.openwrt scripts/*.sh www/cgi-bin/api.cgi tests/*.sh
 
       - name: Secret & private key scan
         run: |
@@ -45,3 +45,8 @@ jobs:
         run: |
           sh tests/run-tests.sh
           busybox sh tests/run-tests.sh
+
+      - name: Isolated Linux network, CGI and installer tests
+        timeout-minutes: 3
+        run: |
+          sudo unshare --net --pid --fork --mount-proc sh tests/linux-netns.sh "$(readlink /proc/self/ns/net)"

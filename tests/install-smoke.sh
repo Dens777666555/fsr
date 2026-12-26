@@ -1,0 +1,89 @@
+#!/bin/sh
+# Offline chroot smoke test. No mounts or host services used. Requires busybox-static.
+set -eu
+root="$(mktemp -d)"
+trap 'rm -rf "$root"' 0
+mkdir -p "$root/bin" "$root/sbin" "$root/usr/bin" "$root/usr/sbin" "$root/etc/init.d" \
+  "$root/etc/config" "$root/etc/ssl/certs" "$root/lib/functions" "$root/tmp" "$root/dev" "$root/src"
+cp "$(command -v busybox)" "$root/bin/busybox"
+for app in sh cat chmod basename cp date dirname grep sort head tail cut awk sed ls \
+           mv rm tr ln mkdir rmdir sha256sum uname wc sleep touch readlink; do
+  ln -s busybox "$root/bin/$app"
+done
+cp -R scripts etc bin www install.sh uninstall.sh "$root/src/"
+run_image() {
+  env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$root" "$@"
+}
+: > "$root/dev/null"
+printf '%032d' 1 > "$root/dev/urandom"
+printf '24.10\n' > "$root/etc/openwrt_release"
+printf 'fixture\n' > "$root/etc/ssl/certs/ca-certificates.crt"
+printf 'owner\n' > "$root/etc/config/uhttpd"
+printf 'owner\n' > "$root/etc/config/firewall"
+: > "$root/lib/functions/procd.sh"
+
+# Record the procd arguments. PID 1 is this CI namespace's shell, only probed with kill -0.
+cat > "$root/etc/rc.common" <<'RC'
+#!/bin/sh
+extra_command() { :; }
+procd_open_instance() { echo "instance $*" >> /tmp/params; }
+procd_close_instance() { :; }
+procd_set_param() {
+  echo "$*" >> /tmp/params
+  if [ "$1" = pidfile ]; then echo 1 > "$2"; fi
+}
+. "$1"
+case "$2" in
+  enable|disable) echo "$2" >> /tmp/params ;;
+  restart) start_service ;;
+  stop) stop_service ;;
+  *) exit 1 ;;
+esac
+RC
+cat > "$root/usr/sbin/ip" <<'IP'
+#!/bin/sh
+case "$*" in
+  '-4 addr show br-lan') echo 'inet 192.0.2.1/24 scope global br-lan' ;;
+  '-4 route show dev br-lan proto kernel scope link') echo '192.0.2.0/24 dev br-lan' ;;
+  'route show table 199') echo 'default via 192.0.2.254' ;;
+  'route show table '*|'rule show') exit 0 ;;
+  *) exit 1 ;;
+esac
+IP
+cat > "$root/usr/sbin/nft" <<'NFT'
+#!/bin/sh
+[ "$*" = 'list tables' ]
+NFT
+cat > "$root/usr/bin/opkg" <<'OPKG'
+#!/bin/sh
+[ "$1" = print-architecture ] && { echo 'arch aarch64_generic 10'; exit 0; }
+echo "$*" >> /tmp/unexpected
+exit 1
+OPKG
+for binary in curl jq uhttpd iptables; do
+  printf '#!/bin/sh\necho "$0" >> /tmp/unexpected\nexit 1\n' > "$root/usr/sbin/$binary"
+done
+chmod 755 "$root/usr/sbin/"* "$root/usr/bin/opkg" "$root/etc/rc.common"
+
+run_image /bin/sh /src/install.sh --dry-run --adopt
+[ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] || exit 1
+run_image /bin/sh /src/install.sh --adopt
+grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params"
+grep -q '^LAN_IFACE="br-lan"' "$root/etc/fsr/fsr.conf"
+grep -q '^ROUTE_TABLE="198"' "$root/etc/fsr/fsr.conf"
+grep -q '^OPERA_ENABLED="0"' "$root/etc/fsr/fsr.conf"
+[ ! -e "$root/usr/bin/opera-proxy" ] && [ ! -e "$root/usr/share/fsr/bin/usque" ] || exit 1
+[ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
+cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
+printf 'owner\n' > "$root/usr/bin/opera-proxy"
+printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
+run_image /bin/sh /src/install.sh
+grep -q '192.0.2.78' "$root/etc/fsr/presets/custom.list"
+run_image /bin/sh /usr/share/fsr/uninstall.sh
+[ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] && [ ! -e "$root/etc/init.d/fsr" ] || exit 1
+grep -q '^disable' "$root/tmp/params"
+for foreign in etc/config/uhttpd etc/config/firewall usr/bin/opera-proxy; do
+  grep -qx owner "$root/$foreign"
+done
+if [ -e "$root/tmp/unexpected" ]; then cat "$root/tmp/unexpected"; exit 1; fi
+echo 'PASS: offline OpenWrt install, procd arguments, adoption, upgrade and uninstall'

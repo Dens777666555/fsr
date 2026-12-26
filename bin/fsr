@@ -3,37 +3,44 @@
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-. /opt/share/fsr/scripts/lib.sh
+FSR_LIB="$(dirname "$0")/../share/fsr/scripts/lib.sh"
+. "$FSR_LIB"
 fsr_load_conf
 
 case "${1:-status}" in
   status)
-    echo "FSR v0.2.8 — $(fsr_detect_model) ($(fsr_detect_arch), $(fsr_detect_ram_mb) MB RAM, profile=$PROFILE)"
+    echo "FSR — $FSR_PLATFORM, $(fsr_detect_model) ($(fsr_detect_arch), $(fsr_detect_ram_mb) MB RAM, profile=$PROFILE)"
     echo "Web UI    : http://$(fsr_detect_lan_ip "$LAN_IFACE"):$FSR_PORT"
-    echo -n "Panel     : "; /opt/etc/init.d/S96fsr status
-    if [ -x /opt/etc/init.d/S97usque ]; then
+    echo -n "Panel     : "; "$FSR_INIT" status
+    if [ "$FSR_PLATFORM" = openwrt ]; then
+      ip link show "$USQUE_IFACE" 2>/dev/null || echo "$USQUE_IFACE: down"
+    elif [ -x /opt/etc/init.d/S97usque ]; then
       echo "usque0    : $(/opt/etc/init.d/S97usque status | tr '\n' ' ')"
     fi
-    if pidof d2kd >/dev/null 2>&1; then
+    printf 'Opera     : '
+    "$FSR_SCRIPTS/opera-proxy.sh" status
+    if [ "$FSR_PLATFORM" = openwrt ]; then
+      exit 0
+    elif pidof d2kd >/dev/null 2>&1; then
       echo "D2K       : running ($(cat /opt/d2k/release-id 2>/dev/null || echo unknown))"
     else
       echo "D2K       : stopped"
     fi
     ;;
   start|stop|restart)
-    /opt/etc/init.d/S96fsr "$1"
+    "$FSR_INIT" "$1"
     ;;
   sync)
-    /opt/share/fsr/scripts/routes-sync.sh up
+    "$FSR_SCRIPTS/routes-sync.sh" up
     ;;
   selfcheck)
-    /opt/share/fsr/scripts/selfcheck.sh
+    "$FSR_SCRIPTS/selfcheck.sh"
     ;;
   backup)
     fsr_backup_create
     ;;
   rollback)
-    /opt/share/fsr/scripts/rollback.sh "${2:-}"
+    "$FSR_SCRIPTS/rollback.sh" "${2:-}"
     ;;
   *)
     echo "Usage: fsr {status|start|stop|restart|sync|selfcheck|backup|rollback [label]}"

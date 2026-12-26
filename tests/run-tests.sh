@@ -1,12 +1,12 @@
 #!/bin/sh
-# FSR v0.2.5 POSIX unit & security test suite
+# FSR POSIX unit & security test suite
 set -eu
 
 PASS=0
 FAIL=0
 ROOT_DIR="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 TMP_TEST="$(mktemp -d "${TMPDIR:-/tmp}/fsr-test.XXXXXX")"
-trap 'rm -rf "$TMP_TEST"' EXIT
+trap 'rm -rf "$TMP_TEST"' 0
 
 ok()   { PASS=$((PASS + 1)); printf '[PASS] %s\n' "$1"; }
 fail() { FAIL=$((FAIL + 1)); printf '[FAIL] %s\n' "$1" >&2; }
@@ -14,7 +14,7 @@ fail() { FAIL=$((FAIL + 1)); printf '[FAIL] %s\n' "$1" >&2; }
 # 1. Syntax check across all shell scripts
 SYN_OK=1
 for f in "$ROOT_DIR"/install.sh "$ROOT_DIR"/uninstall.sh "$ROOT_DIR"/bin/fsr \
-         "$ROOT_DIR"/etc/init.d/S96fsr "$ROOT_DIR"/scripts/*.sh \
+         "$ROOT_DIR"/etc/init.d/S96fsr "$ROOT_DIR"/etc/init.d/fsr.openwrt "$ROOT_DIR"/scripts/*.sh \
          "$ROOT_DIR"/www/cgi-bin/api.cgi; do
   if ! sh -n "$f" 2>/dev/null; then
     fail "sh -n failed: $f"
@@ -33,7 +33,8 @@ export FSR_RUN="$TMP_TEST/run"
 mkdir -p "$FSR_ETC" "$FSR_PRESETS" "$FSR_BACKUP"
 
 # shellcheck source=../scripts/lib.sh
-. "$ROOT_DIR/scripts/lib.sh"
+FSR_LIB="$ROOT_DIR/scripts/lib.sh"
+. "$FSR_LIB"
 
 # 3. Command injection safety + inline comments in fsr_load_conf
 PWN_MARKER="$TMP_TEST/pwned"
@@ -193,6 +194,122 @@ if grep -q 'fw_up || RULE_ERR=1' "$ROOT_DIR/scripts/routes-sync.sh" && grep -q '
 else
   fail "Missing fw_up check or require_checkpoint_and_arm enforcement"
 fi
+
+# 18. Platform inventory uses only fixtures. OpenWrt takes priority on hybrid hosts.
+PLATFORM_ROOT="$TMP_TEST/router"
+mkdir -p "$PLATFORM_ROOT/opt/bin" "$PLATFORM_ROOT/etc" "$PLATFORM_ROOT/tmp/resolv.conf.d"
+printf '#!/bin/sh\nexit 0\n' > "$PLATFORM_ROOT/opt/bin/opkg"
+chmod +x "$PLATFORM_ROOT/opt/bin/opkg"
+reset_paths() {
+  unset FSR_ETC FSR_SHARE FSR_BIN FSR_CONF FSR_WWW FSR_PID FSR_PRESETS FSR_BACKUP FSR_SCRIPTS
+}
+if (
+  reset_paths
+  fsr_platform_init "$(fsr_detect_platform "$PLATFORM_ROOT")"
+  [ "$FSR_PLATFORM:$FSR_ETC:$FSR_WWW:$FSR_BIN" = keenetic_entware:/opt/etc/fsr:/opt/share/fsr/www:/opt/bin ] || exit 1
+  [ "$(fsr_detect_lan_iface)" = br0 ] && [ "$FSR_HTTPD" = lighttpd ] || exit 1
+  ndmc() {
+    case "$2" in
+      'show ip hotspot') printf 'host:\n ip: 192.168.1.7\n mac: 02:00:00:00:00:07\n name: TV Box\n active: yes\n' ;;
+      'show dns-proxy') printf 'dns_server = 192.168.1.2\n' ;;
+      *) return 1 ;;
+    esac
+  }
+  [ "$(fsr_detect_ext_dns)" = 192.168.1.2 ] || exit 1
+  [ "$(fsr_list_lan_devices_tsv)" = "$(printf '192.168.1.7\tTV Box\t02:00:00:00:00:07\t1')" ]
+); then ok "Keenetic paths, br0, ndmc devices and DNS"; else fail "Keenetic platform adapter"; fi
+
+printf 'DISTRIB_RELEASE="24.10"\n' > "$PLATFORM_ROOT/etc/openwrt_release"
+if (
+  reset_paths
+  fsr_platform_init "$(fsr_detect_platform "$PLATFORM_ROOT")"
+  [ "$FSR_PLATFORM:$FSR_ETC:$FSR_SHARE:$FSR_WWW:$FSR_BIN" = openwrt:/etc/fsr:/usr/share/fsr:/usr/share/fsr/www:/usr/bin ] || exit 1
+  [ "$FSR_HTTPD:$FSR_INIT" = uhttpd:/etc/init.d/fsr ] || exit 1
+  uci() {
+    case "$3" in
+      network.lan.device) echo "${DEVICE:-br-lan}" ;;
+      network.wan.dns) echo "${SERVERS:-}" ;;
+      *) return 1 ;;
+    esac
+  }
+  DEVICE='bad/device'
+  [ "$(fsr_detect_lan_iface)" = br-lan ] || exit 1
+  DEVICE='br-home'
+  LAN_IFACE="$(fsr_detect_lan_iface)"
+  [ "$LAN_IFACE" = br-home ] || exit 1
+  ip() {
+    case "$*" in
+      '-4 neigh show dev br-home')
+        printf '10.0.0.5 lladdr 02:00:00:00:00:05 REACHABLE\n10.0.0.8 lladdr 02:00:00:00:00:08 STALE\n10.0.0.9 FAILED\n' ;;
+      '-4 addr show br-home') echo 'inet 10.0.0.1/22 brd 10.0.3.255 scope global br-home' ;;
+      '-4 route show dev br-home proto kernel scope link') echo '10.0.0.0/22 dev br-home proto kernel scope link' ;;
+      *) return 1 ;;
+    esac
+  }
+  [ "$(fsr_detect_lan_ip)" = 10.0.0.1 ] && [ "$(fsr_detect_lan_subnet)" = 10.0.0.0/22 ] || exit 1
+  leases="$PLATFORM_ROOT/tmp/dhcp.leases"
+  printf '0 02:00:00:00:00:05 10.0.0.5 tv *\n1 02:00:00:00:00:06 10.0.0.6 expired *\n' > "$leases"
+  _expect="$(printf '10.0.0.5\ttv\t02:00:00:00:00:05\t1\n10.0.0.8\t10.0.0.8\t02:00:00:00:00:08\t0')"
+  [ "$(fsr_list_lan_devices_tsv "$leases")" = "$_expect" ] || exit 1
+  printf 'nameserver 127.0.0.1\nnameserver ::1\nnameserver 192.0.2.53\n' > "$PLATFORM_ROOT/tmp/resolv.conf.d/resolv.conf.auto"
+  [ "$(fsr_detect_ext_dns "$PLATFORM_ROOT")" = 192.0.2.53 ] || exit 1
+  SERVERS="0.0.0.0 300.1.2.3 10.0.0.2"
+  [ "$(fsr_detect_ext_dns "$PLATFORM_ROOT")" = 10.0.0.2 ]
+); then ok "OpenWrt priority, UCI, leases + neighbours, upstream DNS"; else fail "OpenWrt platform adapter"; fi
+
+# 19. No downloads, no public listener, no signal sent for a stale PID.
+if (
+  FSR_BIN="$TMP_TEST/no-opera"
+  FSR_CONF="$FSR_ETC/opera.conf"
+  export FSR_BIN FSR_CONF
+  printf 'OPERA_REGION="invalid"\nOPERA_ENABLED="yes"\n' > "$FSR_CONF"
+  . "$ROOT_DIR/scripts/opera-proxy.sh"
+  fsr_load_conf
+  [ "$OPERA_ENABLED:$OPERA_REGION" = 0:EU ] || exit 1
+  fsr_opera_status | grep -q '"installed":false,"enabled":0,"running":false.*127.0.0.1:18080' || exit 1
+  rc=0
+  (fsr_opera_main configure 1 XX) || rc=$?
+  [ "$rc" = 2 ] || exit 1
+  rc=0
+  (fsr_opera_main configure 1 EU) || rc=$?
+  [ "$rc" = 3 ] || exit 1
+  [ ! -e "$FSR_BIN/opera-proxy" ] && [ ! -f "$FSR_RUN/opera-proxy.pid" ] || exit 1
+  (fsr_opera_main configure 0 AM) || exit 1
+  fsr_load_conf
+  [ "$OPERA_ENABLED:$OPERA_REGION" = 0:AM ] || exit 1
+  mkdir "$FSR_RUN/opera.lock"
+  rc=0
+  (fsr_opera_main configure 0 AS) || rc=$?
+  rmdir "$FSR_RUN/opera.lock"
+  [ "$rc" = 8 ] || exit 1
+  kill() { touch "$TMP_TEST/signal"; return 1; }
+  printf '%s\n' "$$" > "$FSR_RUN/opera-proxy.pid"
+  printf 'stale EU /unrelated\n' > "$FSR_RUN/opera-proxy.owner"
+  (fsr_opera_main stop) || exit 1
+  [ ! -f "$FSR_RUN/opera-proxy.pid" ] && [ ! -f "$TMP_TEST/signal" ]
+); then ok "Opera disabled by default, validated settings, lock, missing binary and stale PID"; else fail "Opera manager"; fi
+
+# 20. Only public, verified WARP data survives in the trace cache.
+if (
+  trace_count="$TMP_TEST/trace-count"
+  trace_mode=on
+  fsr_warp_trace() {
+    [ "$1" = fsrtest0 ] || return 1
+    echo probe >> "$trace_count"
+    printf 'ip=192.0.2.2\r\nwarp=%s\r\ncolo=FRA\r\nloc=DE\r\n' "$trace_mode"
+  }
+  fsr_warp_location fsrtest0 true || exit 1
+  fsr_warp_location fsrtest0 true || exit 1
+  [ "$USQUE_LOC:$USQUE_COLO" = DE:FRA ] && [ "$(wc -l < "$trace_count" | tr -d ' ')" = 1 ] || exit 1
+  if grep -q '192.0.2.2' "$FSR_RUN/usque-loc"; then exit 1; fi
+  printf '1 fsrtest0:0 XX OLD\n' > "$FSR_RUN/usque-loc"
+  trace_mode=off
+  fsr_warp_location fsrtest0 true || exit 1
+  fsr_warp_location fsrtest0 true || exit 1
+  [ -z "$USQUE_LOC$USQUE_COLO" ] && [ "$(wc -l < "$trace_count" | tr -d ' ')" = 2 ] || exit 1
+  fsr_warp_location fsrtest0 false
+  [ ! -f "$FSR_RUN/usque-loc" ]
+); then ok "WARP loc + colo cache, expiry, negative caching and reset"; else fail "WARP trace cache"; fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

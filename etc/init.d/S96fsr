@@ -3,7 +3,8 @@
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-. /opt/share/fsr/scripts/lib.sh
+FSR_LIB=/opt/share/fsr/scripts/lib.sh
+. "$FSR_LIB"
 fsr_load_conf
 
 LIGHTTPD_BIN=""
@@ -49,6 +50,9 @@ stop_watchdog() {
 start() {
   fsr_ensure_run_dir
   fsr_ensure_csrf_token >/dev/null
+  if [ "$OPERA_ENABLED" = 1 ]; then
+    "$FSR_SCRIPTS/opera-proxy.sh" apply || fsr_log "FSR: Opera Proxy unavailable"
+  fi
   if [ -f "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null; then
     start_watchdog
     echo "fsr web already running (pid $(cat "$FSR_PID"))"
@@ -75,6 +79,7 @@ start() {
 
 stop() {
   stop_watchdog
+  "$FSR_SCRIPTS/opera-proxy.sh" stop || fsr_log "FSR: Opera Proxy stop failed"
   [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh stop >/dev/null 2>&1 || true
   if [ -f "$FSR_PID" ]; then
     pid="$(cat "$FSR_PID")"
