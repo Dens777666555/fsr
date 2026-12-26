@@ -197,10 +197,20 @@ cmp "$backup/S97usque" "$root/opt/etc/init.d/S97usque"
 [ "$(stat -c %a "$root/opt/etc/init.d/S97usque")" = 755 ]
 grep -qx restart "$root/tmp/restored-init"
 echo 'PASS: rollback restored config, service, isolated DNS and HTTP modes'
+# Legacy backups can omit ROUTE_TABLE. Uninstall must remove the FSR default
+# while preserving the independent route in the fallback table.
+sed '/^ROUTE_TABLE=/d' "$root/opt/etc/fsr/fsr.conf" > "$backup/fsr.conf"
+run_image /bin/sh /opt/share/fsr/scripts/rollback.sh restore-test
+run_image /bin/sh -c 'ip link set usque0 up && ip route add default dev usque0 table 199'
 [ ! -e "$root/opt/bin/opera-proxy" ]
 run_image /bin/sh /opt/share/fsr/uninstall.sh
 [ ! -e "$root/opt/etc/fsr" ] && [ ! -e "$root/opt/share/fsr" ] || exit 1
 [ -x "$root/opt/sbin/lighttpd" ]
+run_image /bin/sh -c 'ip route show table 199' > "$root/tmp/routes-after"
+grep -Fq '203.0.113.0/24 dev br-lan' "$root/tmp/routes-after"
+if grep -q 'default dev usque0' "$root/tmp/routes-after"; then exit 1; fi
+run_image /bin/sh -c 'ip link set usque0 down'
+echo 'PASS: restoring a legacy backup retained the peer route and removed only the FSR default'
 grep -q 'fsr-masque' "$root/tmp/iptables-calls"
 if [ -e "$root/tmp/unexpected" ]; then cat "$root/tmp/unexpected"; exit 1; fi
 echo 'PASS: offline Entware panel install, paths and uninstall'

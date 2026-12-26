@@ -110,11 +110,9 @@ rules_flush_table() {
   while ip rule del priority 1500 lookup "$TABLE" 2>/dev/null; do :; done
   while ip rule del priority 1510 lookup "$TABLE" 2>/dev/null; do :; done
   clear_fsr_excl_rules
-  if [ "$FSR_PLATFORM" = openwrt ]; then
-    ip route del default dev "$IFACE" table "$TABLE" 2>/dev/null || true
-  else
-    ip route flush table "$TABLE" 2>/dev/null || true
-  fi
+  # FSR installs only this default route. An older restored configuration
+  # can select a table that also contains routes installed by other services.
+  ip route del default dev "$IFACE" table "$TABLE" 2>/dev/null || true
 }
 
 add_rule_if_missing() {
@@ -131,7 +129,7 @@ sync_up() {
   set -f
   # Fail-Open check: interface must exist AND have UP flag
   if ! iface_is_up; then
-    fsr_log "routes-sync: $IFACE is down -> Fail-Open (clearing table $TABLE)"
+    fsr_log "routes-sync: $IFACE is down -> Fail-Open (removing FSR routes from table $TABLE)"
     rules_flush_table
     if [ "$FSR_PLATFORM" = openwrt ]; then nft_down || true; fi
     set +f
@@ -198,7 +196,7 @@ case "${1:-up}" in
   down)
     rules_flush_table
     fw_down_fsr_only || exit 1
-    fsr_log "routes-sync: Fail-Open down (table $TABLE cleared)"
+    fsr_log "routes-sync: Fail-Open down (removed FSR routes from table $TABLE)"
     ;;
   fw)
     iface_is_up && fw_up
