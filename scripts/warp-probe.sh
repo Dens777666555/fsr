@@ -27,7 +27,13 @@ fsr_probe_udp() {
   _start="$(awk '{print $1}' /proc/uptime 2>/dev/null)" || return 1
   # Record the first datagram, not nc's subsequent idle timeout.
   (
-    if command -v timeout >/dev/null 2>&1; then
+    if [ "$_udp_tool" = socat ]; then
+      if command -v timeout >/dev/null 2>&1; then
+        timeout 2 socat -T 1 - "UDP4:$1:$2" < "$_work/request" 2>/dev/null
+      else
+        socat -T 1 - "UDP4:$1:$2" < "$_work/request" 2>/dev/null
+      fi
+    elif command -v timeout >/dev/null 2>&1; then
       timeout 2 nc -u -w 1 "$1" "$2" < "$_work/request" 2>/dev/null
     else
       nc -u -w 1 "$1" "$2" < "$_work/request" 2>/dev/null &
@@ -95,8 +101,15 @@ fsr_probe_run() (
     "$FSR_USQUE_DIR/config.json" > "$_work/pub.pem" 2>/dev/null; then
     rm -f "$_work/pub.pem"
   fi
-  if [ "$_curl3" = false ] && command -v nc >/dev/null 2>&1 &&
-     (command -v hexdump >/dev/null 2>&1 || command -v od >/dev/null 2>&1) && nc -h 2>&1 | grep -q -- '-u'; then
+  _udp_tool=""
+  if [ "$_curl3" = false ] && (command -v hexdump >/dev/null 2>&1 || command -v od >/dev/null 2>&1); then
+    if command -v nc >/dev/null 2>&1 && nc -h 2>&1 | grep -q -- '-u'; then
+      _udp_tool=nc
+    elif command -v socat >/dev/null 2>&1; then
+      _udp_tool=socat
+    fi
+  fi
+  if [ -n "$_udp_tool" ]; then
     _ids="$(head -c 16 /dev/urandom 2>/dev/null | sha256sum 2>/dev/null | awk '{print substr($1,1,16)}')"
     [ "${#_ids}" = 16 ] || _ids="$(od -An -tx1 -N 8 /dev/urandom 2>/dev/null | tr -d ' \n')"
     if [ "${#_ids}" = 16 ]; then

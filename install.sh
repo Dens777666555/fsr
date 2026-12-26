@@ -77,12 +77,18 @@ USQ_LATEST=""
 echo "[1/5] $MODEL | arch=$ARCH | RAM=${RAM_MB} МБ | $PROFILE (GOMEMLIMIT=${GOMEM}MiB)"
 
 install_deps() {
-  [ -n "$MISSING_PKGS" ] || return 0
-  echo "[3/5] Устанавливаю:$MISSING_PKGS"
-  opkg update >/dev/null 2>&1 || true
-  for pkg in $MISSING_PKGS; do
-    opkg install "$pkg"
-  done
+  if [ -n "$MISSING_PKGS" ]; then
+    echo "[3/5] Устанавливаю:$MISSING_PKGS"
+    opkg update >/dev/null 2>&1 || true
+    for pkg in $MISSING_PKGS; do
+      opkg install "$pkg"
+    done
+  fi
+  if [ "$FSR_PLATFORM" = keenetic_entware ] && command -v opkg >/dev/null 2>&1 && ! command -v socat >/dev/null 2>&1; then
+    if ! (command -v nc >/dev/null 2>&1 && nc -h 2>&1 | grep -q -- '-u'); then
+      opkg install netcat >/dev/null 2>&1 || true
+    fi
+  fi
 }
 
 inventory_openwrt() {

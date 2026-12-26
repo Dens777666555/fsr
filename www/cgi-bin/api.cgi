@@ -1511,6 +1511,10 @@ EOF
       REC_ACTION="warp"
       REC_TITLE="ТСПУ режет поток (16 КБ) — лучше в WARP"
       REC_TEXT="Заголовок может открываться, но D2K зафиксировал обрыв по объёму (~16 КБ). Заверните домен${CDN_DOMS:+ вместе с CDN ($CDN_DOMS)} в WARP."
+    elif [ "$DIR_ST" = "warn" ] && [ "$WARP_ST" != "ok" ]; then
+      REC_ACTION="geoblock"
+      REC_TITLE="Геоблок со стороны сайта (HTTP $DIR_CODE)"
+      REC_TEXT="Сайт сам ограничивает доступ из вашей страны (не блокировка провайдера). D2K и обычный WARP с выходом RU здесь не помогут — нужен зарубежный IP (смена страны выхода WARP или зарубежный DNS/прокси)."
     elif [ "$DIR_ST" = "fail" ] && [ "$WARP_ST" != "ok" ]; then
       REC_ACTION="d2k"
       REC_TITLE="Недоступен и напрямую, и через WARP"
