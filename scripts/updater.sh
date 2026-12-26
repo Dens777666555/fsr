@@ -58,6 +58,13 @@ fsr_update_release() {
 }
 
 fsr_update_usque_owned() {
+  case "$FSR_PLATFORM" in
+    keenetic_entware)
+      [ -f "$FSR_ETC/usque.owned" ] && [ ! -L "$FSR_ETC/usque.owned" ] &&
+        grep -qx 'Managed by FSR' "$FSR_ETC/usque.owned" || return 1 ;;
+    openwrt) ;;
+    *) return 1 ;;
+  esac
   fsr_usque_managed && [ -f "$FSR_USQUE_BIN" ] && [ -x "$FSR_USQUE_BIN" ] &&
     [ ! -L "$FSR_USQUE_BIN" ]
 }
@@ -104,8 +111,8 @@ fsr_update_dns_safe() {
 # The package index is shared with upgrades. Never race them or report a stale
 # index as proof that the local version is current.
 fsr_update_smartdns_latest() (
-  mkdir "$FSR_RUN/updater.lock" 2>/dev/null || exit 3
-  trap 'rmdir "$FSR_RUN/updater.lock" 2>/dev/null || true' 0
+  fsr_update_lock || exit 3
+  trap 'fsr_update_unlock' 0
   trap 'exit 1' HUP INT TERM
   opkg update >/dev/null 2>&1 || exit 12
   _upgrades="$(opkg list-upgradable 2>/dev/null)" || exit 12
@@ -263,7 +270,101 @@ fsr_update_fetch() {
 fsr_update_cleanup() {
   [ -z "$UPD_SWAP" ] || rm -rf "$UPD_SWAP"
   [ -z "$UPD_WORK" ] || rm -rf "$UPD_WORK"
-  rmdir "$FSR_RUN/updater.lock" 2>/dev/null || true
+  if [ "$UPD_DISCARD_PREV" = 1 ]; then rm -rf "$UPD_PREV"; fi
+  fsr_update_unlock
+}
+
+# Only fixed state names and a validated release tag reach the status endpoint.
+fsr_update_panel_status() {
+  jq -cn --arg state "$1" --arg version "$UPD_TAG" --arg error "${2:-}" \
+    '{state:$state,version:$version,error:(if $error=="" then null else $error end)}' \
+    > "$FSR_RUN/updater.status.$$" &&
+    mv -f "$FSR_RUN/updater.status.$$" "$FSR_RUN/updater.status"
+}
+
+# The template and optional firewall hook are deployed outside FSR_SHARE.
+fsr_update_keenetic_files() {
+  [ "$FSR_PLATFORM" = keenetic_entware ] || return 0
+  for _asset in "$FSR_ETC/lighttpd.conf.template" /opt/etc/ndm/netfilter.d/114-fsr-fw.sh; do
+    _saved="$UPD_PREV/${_asset##*/}"
+    if [ "$1" = save ]; then
+      [ ! -L "$_asset" ] || return 1
+      if [ -e "$_asset" ]; then
+        [ -f "$_asset" ] && cp -p "$_asset" "$_saved" || return 1
+      fi
+    elif [ -f "$_saved" ]; then
+      fsr_restore_file "$_saved" "$_asset" || return 1
+    else
+      rm -f "$_asset" || return 1
+    fi
+  done
+}
+
+fsr_update_save_panel() {
+  # Refuse to overwrite a snapshot left for manual recovery.
+  [ -d "$FSR_SHARE" ] && [ ! -L "$FSR_SHARE" ] &&
+    [ -f "$FSR_BIN/fsr" ] && [ ! -L "$FSR_BIN/fsr" ] &&
+    [ -f "$FSR_INIT" ] && [ ! -L "$FSR_INIT" ] || return 1
+  mkdir "$UPD_PREV" || return 1
+  UPD_DISCARD_PREV=1
+  cp -Rp "$FSR_SHARE" "$UPD_PREV/share" &&
+    cp -p "$FSR_BIN/fsr" "$UPD_PREV/fsr" &&
+    cp -p "$FSR_INIT" "$UPD_PREV/init" &&
+    fsr_update_keenetic_files save
+}
+
+fsr_update_restore_panel() (
+  # Replace the whole tree, including deleted files and excluding new ones.
+  # Prepare on the target volume before moving the failed installation aside.
+  _dir="$(mktemp -d "$FSR_SHARE.restore.XXXXXX")" || exit 1
+  trap 'rm -rf "$_dir"' 0
+  cp -Rp "$UPD_PREV/share" "$_dir/share" || exit 1
+  if [ -e "$FSR_SHARE" ] || [ -L "$FSR_SHARE" ]; then
+    mv "$FSR_SHARE" "$_dir/failed" || exit 1
+  fi
+  if ! mv "$_dir/share" "$FSR_SHARE"; then
+    if [ -d "$_dir/failed" ]; then mv "$_dir/failed" "$FSR_SHARE" || trap - 0; fi
+    exit 1
+  fi
+  fsr_restore_file "$UPD_PREV/fsr" "$FSR_BIN/fsr" &&
+    fsr_restore_file "$UPD_PREV/init" "$FSR_INIT" &&
+    fsr_update_keenetic_files restore || exit 1
+  umask 022
+  "$FSR_INIT" restart
+)
+
+fsr_update_panel_ready() {
+  case "$FSR_PORT" in ''|*[!0-9]*) return 1 ;; esac
+  _url="http://127.0.0.1:$FSR_PORT/cgi-bin/api.cgi?action=status&lite=1"
+  _deadline=$(( $(date +%s) + 10 ))
+  # Bound both individual attempts and the entire retry window. A redirect
+  # or a 200 from an HTTP proxy must not count as a healthy local panel.
+  for _try in 1 2 3 4 5 6 7 8 9 10; do
+    _left=$(( _deadline - $(date +%s) ))
+    [ "$_left" -gt 0 ] || break
+    [ "$_left" -le 3 ] || _left=3
+    if _code="$(curl -q -sS --noproxy '*' -m "$_left" -o /dev/null -w '%{http_code}' "$_url")" &&
+       [ "$_code" = 200 ]; then return 0; fi
+    [ "$(date +%s)" -lt "$_deadline" ] || break
+    sleep 1
+  done
+  return 1
+}
+
+fsr_update_recover_panel() {
+  trap '' INT TERM
+  echo "FSR $UPD_TAG: $1, restoring the previous installation"
+  if fsr_update_restore_panel; then
+    UPD_DISCARD_PREV=1
+    fsr_update_panel_status rolled_back "$1"
+    fsr_log "updater: FSR $UPD_TAG failed ($1), previous program restored"
+    echo "FSR: previous program restored and restarted"
+  else
+    fsr_update_panel_status recovery_failed "$1"
+    fsr_log "updater: FSR $UPD_TAG failed ($1), manual recovery required from $UPD_PREV"
+    echo "FSR: recovery failed, snapshot retained in $UPD_PREV"
+  fi
+  exit 1
 }
 
 fsr_update_panel() {
@@ -277,22 +378,29 @@ fsr_update_panel() {
   [ ! -s "$UPD_WORK/warnings" ] && [ -s "$UPD_WORK/panel/install.sh" ] &&
     sh -n "$UPD_WORK/panel/install.sh" 2>/dev/null || return 7
   fsr_update_checkpoint "Перед обновлением FSR" || return 8
-  # Hand ownership of staging and the lock to a detached subshell. Never keep
-  # CGI pipes open while the installer replaces the files and restarts HTTP.
   : > "$FSR_RUN/updater.log" || return 9
+  if ! fsr_update_save_panel >> "$FSR_RUN/updater.log" 2>&1; then
+    fsr_update_panel_status snapshot_failed snapshot_failed
+    fsr_log "updater: FSR snapshot failed, installation cancelled"
+    return 9
+  fi
+  fsr_update_panel_status installing || return 9
+  # The detached worker owns the snapshot and lock until verification or
+  # recovery completes. It runs the old, already loaded shell functions.
   (
     trap '' HUP
     trap 'fsr_update_cleanup' 0
-    trap 'exit 1' INT TERM
-    cd "$UPD_WORK/panel" || exit 1
+    UPD_DISCARD_PREV=0
+    trap 'fsr_update_recover_panel interrupted' INT TERM
     sleep 1
-    umask 022
-    if FSR_SELF_UPDATE=1 sh install.sh --adopt; then
-      fsr_log "updater: FSR $UPD_TAG installed"
-    else
-      fsr_log "updater: FSR $UPD_TAG installation failed (see $FSR_RUN/updater.log)"
-      exit 1
+    if ! (cd "$UPD_WORK/panel" && umask 022 && FSR_SELF_UPDATE=1 sh install.sh --adopt); then
+      fsr_update_recover_panel install_failed
     fi
+    fsr_update_panel_ready || fsr_update_recover_panel http_failed
+    trap '' INT TERM
+    UPD_DISCARD_PREV=1
+    fsr_update_panel_status installed
+    fsr_log "updater: FSR $UPD_TAG installed, HTTP 200"
   ) </dev/null >> "$FSR_RUN/updater.log" 2>&1 &
   trap - 0 HUP INT TERM
 }
@@ -329,17 +437,45 @@ fsr_update_usque() {
   fsr_log "updater: usque $UPD_TAG installed"
 }
 
+# Match the UDP listener to the FSR process, not just any daemon on this port.
+# /proc/net/udp encodes the IPv4 loopback address in host byte order.
+fsr_update_dns_socket() (
+  _pid="$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null)" && fsr_owns_smartdns "$_pid" || exit 1
+  _port="$(printf '%04X' "$(fsr_smartdns_port)")" || exit 1
+  ls -l "/proc/$_pid/fd" 2>/dev/null | awk -v port="$_port" '
+    FILENAME!="-" {
+      if (($2=="0100007F:" port || $2=="7F000001:" port) && $4=="07")
+        listener["socket:[" $10 "]"]=1
+      next
+    }
+    $NF in listener {found=1}
+    END {exit !found}' /proc/net/udp - 2>/dev/null
+)
+
 fsr_update_smartdns() {
-  [ -n "$(fsr_update_smartdns_version)" ] || return 5
+  _before="$(fsr_update_smartdns_version)" && [ -n "$_before" ] || return 5
   fsr_update_dns_safe || return 14
   fsr_update_checkpoint "Перед обновлением SmartDNS" || return 8
   (umask 022; opkg update) >/dev/null 2>&1 || return 15
   fsr_update_dns_safe || return 14
   (umask 022; opkg upgrade smartdns) >/dev/null 2>&1 || return 12
+  _after="$(fsr_update_smartdns_version)" && [ -n "$_after" ] || return 18
+  if [ "$_after" = "$_before" ]; then
+    fsr_log "updater: SmartDNS version unchanged ($_before)"
+    return 16
+  fi
   if [ "$SMARTDNS_MODE" = local ] && [ "$MOD_SMARTDNS" = 1 ]; then
     "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1 || return 11
+    for _try in 1 2 3; do
+      if fsr_update_dns_socket; then break; fi
+      if [ "$_try" = 3 ]; then
+        fsr_log "updater: SmartDNS $_after missing local UDP socket"
+        return 17
+      fi
+      sleep 1
+    done
   fi
-  fsr_log "updater: SmartDNS package upgraded"
+  fsr_log "updater: SmartDNS upgraded from $_before to $_after"
 }
 
 fsr_update_run() {
@@ -347,12 +483,15 @@ fsr_update_run() {
   umask 077
   unset TAR_OPTIONS UNZIP UNZIPOPT ZIPINFO ZIPINFOOPT
   fsr_ensure_run_dir || return 9
-  mkdir "$FSR_RUN/updater.lock" 2>/dev/null || return 3
+  fsr_update_lock || return 3
+  UPD_PREV="$FSR_RUN/prev-fsr"
+  UPD_DISCARD_PREV=0
   UPD_WORK=""
   UPD_SWAP=""
   trap 'fsr_update_cleanup' 0
   trap 'exit 1' HUP INT TERM
   [ ! -f "$FSR_RUN/arm.state" ] || return 3
+  if fsr_d2k_busy; then return 3; fi
   fsr_load_conf
   if [ "$1" != smartdns ]; then
     UPD_WORK="$(mktemp -d "$FSR_RUN/update.XXXXXX")" || return 9

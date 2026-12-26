@@ -140,7 +140,7 @@ fi
 _dns_target="127.0.0.1"
 _dns_label="через роутер"
 if [ "${SMARTDNS_MODE:-external}" = "local" ]; then
-  _sd_p="${SMARTDNS_PORT:-5354}"
+  _sd_p="$(fsr_smartdns_port)"
   _sd_pid="$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null | tr -cd '0-9')"
   _sd_sock=0
   (netstat -tuln 2>/dev/null || ss -tuln 2>/dev/null || true) | grep -q "127\.0\.0\.1:${_sd_p} " && _sd_sock=1
@@ -218,8 +218,7 @@ elif [ "$TG_BACKEND" = "d2ktg" ]; then
     add_check "telegram" "fail" "Telegram" "d2ktg не запущен" "Трафик к дата-центрам Telegram идёт выбранным способом"
   fi
 else
-  _tg_rules="$(ip rule show 2>/dev/null | grep -c '^1510:' || echo 0)"
-  _tg_rules="$(printf '%s' "$_tg_rules" | tr -d ' \t\r\n')"
+  _tg_rules="$(ip rule show 2>/dev/null | awk '/^1510:/ {n++} END {print n + 0}')"
   if [ "${_tg_rules:-0}" -gt 0 ] 2>/dev/null; then
     add_check "telegram" "ok" "Telegram" "$_tg_rules подсетей DC через $IFACE" "Трафик к дата-центрам Telegram идёт выбранным способом"
   else

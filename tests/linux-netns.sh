@@ -15,14 +15,8 @@ ip link add usque0 type dummy
 ip link set usque0 up
 
 # Load the shipping CGI and scripts from a private installation with synthetic OS discovery.
-export FSR_SHARE="$box/share" FSR_ETC="$box/etc" FSR_BIN="$box/bin" FSR_RUN="$box/run" FSR_LOG="$box/log"
-mkdir -p "$FSR_SHARE/www/cgi-bin" "$FSR_ETC/presets" "$FSR_BIN" "$FSR_RUN"
-cp -R scripts "$FSR_SHARE/"
-cp www/cgi-bin/api.cgi "$FSR_SHARE/www/cgi-bin/"
-printf '\nfsr_detect_platform() { echo "$TEST_PLATFORM"; }\n' >> "$FSR_SHARE/scripts/platform.sh"
-export TEST_PLATFORM=openwrt
-FSR_LIB="$FSR_SHARE/scripts/lib.sh"
-. "$FSR_LIB"
+. "$ROOT/tests/cgi-fixture.sh"
+setup_cgi
 printf 'LAN_SUBNET="192.0.2.0/24"\nMOD_D2K="0"\n' > "$FSR_CONF"
 printf '198.51.100.0/24\n' > "$FSR_PRESETS/custom.list"
 printf '192.0.2.4\n' > "$FSR_PRESETS/exclude_clients.list"
@@ -50,27 +44,7 @@ ip -4 rule show | grep -q 'from 192.0.2.4 lookup main'
 fsr_cache_warp_trace usque0 "$(printf 'warp=on\nloc=NL\ncolo=AMS\n')"
 
 # CGI checks using real jq. No external DNS, proxy account or network required.
-printf 'fixture-token' > "$FSR_RUN/csrf.token"
-cgi() {
-  body="${3:-}"
-  printf '%s' "$body" | REQUEST_METHOD="$1" QUERY_STRING="action=$2&lite=1" \
-    CONTENT_LENGTH="${#body}" HTTP_HOST=router HTTP_ORIGIN="${origin:-http://router}" \
-    HTTP_X_FSR_TOKEN="${token:-}" HTTP_AUTHORIZATION="${bearer:-}" \
-    "$FSR_WWW/cgi-bin/api.cgi" > "$box/response"
-  sed '1,/^[[:space:]]*$/d' "$box/response" > "$box/json"
-  jq -e 'type=="object" and has("ok")' "$box/json" >/dev/null
-}
-expect_failure() {
-  grep -q "^Status: $1 " "$box/response"
-  jq -e '.ok==false and (.error|length)>0' "$box/json" >/dev/null
-}
-confirm_change() {
-  token_value="$(jq -er 'select(.ok and .armed) | .arm_token' "$box/json")"
-  [ -s "$FSR_RUN/arm.state" ]
-  cgi POST confirm_net "{\"token\":\"$token_value\"}"
-  jq -e '.ok and .confirmed' "$box/json" >/dev/null
-  [ ! -e "$FSR_RUN/arm.state" ]
-}
+
 cgi GET status
 jq -e '.system.platform=="openwrt" and .usque.loc=="NL" and .usque.colo=="AMS" and .opera.installed==false' "$box/json" >/dev/null
 cgi GET opera_status
@@ -144,4 +118,24 @@ ip route add 203.0.113.0/24 dev br-lan table 199
 sh tests/install-smoke.sh "$1"
 ip route show table 199 | grep -Fq '203.0.113.0/24 dev br-lan'
 [ "$peer" = "$(nft list table inet fsr_test_peer)" ]
+# Probe an actual CGI endpoint over loopback in the private network namespace.
+mkdir -p "$box/probe/cgi-bin"
+cat > "$box/probe/cgi-bin/api.cgi" <<'PROBE'
+#!/bin/sh
+if [ "$QUERY_STRING" != 'action=status&lite=1' ]; then exit 1; fi
+printf 'Content-Type: application/json\r\n\r\n{"ok":true}\n'
+PROBE
+printf 'echo hit >> "%s/probe.log"\n' "$box" >> "$box/probe/cgi-bin/api.cgi"
+chmod 755 "$box/probe/cgi-bin/api.cgi"
+busybox httpd -f -p 127.0.0.1:18095 -h "$box/probe" &
+web_pid=$!
+(
+  . "$FSR_SCRIPTS/updater.sh"
+  FSR_PORT=18095
+  fsr_update_panel_ready
+)
+kill "$web_pid"
+wait "$web_pid" 2>/dev/null || true
+grep -qx hit "$box/probe.log"
+echo 'PASS: actual loopback HTTP status CGI responds on the configured panel port'
 . "$ROOT/tests/updater-integration.sh"

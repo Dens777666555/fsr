@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR isolated SmartDNS manager (v0.2.2)
+# FSR isolated SmartDNS manager (v0.3)
 # Uses dedicated /opt/etc/fsr/smartdns.conf and /tmp/fsr-run/smartdns.pid —
 # NEVER overwrites foreign /opt/etc/smartdns/smartdns.conf, S38smartdns, or kills foreign smartdns processes!
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -12,9 +12,7 @@ fsr_ensure_run_dir
 
 SD_CONF="$FSR_ETC/smartdns.conf"
 SD_PID="$FSR_RUN/smartdns.pid"
-SD_PORT="${SMARTDNS_PORT:-5354}"
-case "$SD_PORT" in ''|*[!0-9]*) SD_PORT="5354" ;; esac
-[ "$SD_PORT" = "5353" ] && SD_PORT="5354"
+SD_PORT="$(fsr_smartdns_port)"
 
 provider_doh_url() {
   case "${1:-comss}" in

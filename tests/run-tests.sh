@@ -396,5 +396,144 @@ if (
   exit 0
 ); then ok "Updater rejects traversal, absolute paths, TAR links and duplicate ZIP executables"; else fail "Archive checks"; fi
 
+# 24. Recovery covers old files, hidden entries and removal of newly added code.
+if (
+  root="$TMP_TEST/panel"
+  FSR_PLATFORM=openwrt
+  FSR_SHARE="$root/share"
+  FSR_BIN="$root/bin"
+  FSR_RUN="$root/run"
+  FSR_INIT="$root/init"
+  UPD_PREV="$FSR_RUN/prev-fsr"
+  mkdir -p "$FSR_SHARE/scripts" "$FSR_BIN" "$FSR_RUN" || exit 1
+  echo old > "$FSR_SHARE/scripts/test"
+  echo hidden > "$FSR_SHARE/.installed"
+  printf '#!/bin/sh\necho cli\n' > "$FSR_BIN/fsr"
+  printf '#!/bin/sh\necho "$1" > "$FSR_RUN/restarted"\n' > "$FSR_INIT"
+  chmod 755 "$FSR_INIT" "$FSR_BIN/fsr"
+  fsr_update_save_panel || exit 1
+  echo changed > "$FSR_SHARE/scripts/test"
+  echo added > "$FSR_SHARE/extra"
+  rm "$FSR_SHARE/.installed" "$FSR_INIT" "$FSR_BIN/fsr"
+  fsr_update_restore_panel || exit 1
+  [ "$(cat "$FSR_RUN/restarted")" = restart ] && [ -x "$FSR_BIN/fsr" ] &&
+    [ "$("$FSR_BIN/fsr")" = cli ] && [ "$(cat "$FSR_SHARE/scripts/test")" = old ] &&
+    [ "$(cat "$FSR_SHARE/.installed")" = hidden ] && [ ! -e "$FSR_SHARE/extra" ]
+); then ok "Panel snapshot restores the exact tree, CLI and init before restart"; else fail "Panel recovery"; fi
+
+# 25. Simulate elapsed time in the worker without sleeping or contacting a router.
+if (
+  FSR_PORT=18095
+  tick=0
+  date() { echo "$tick"; }
+  sleep() { tick=$((tick + $1)); }
+  curl() {
+    case "$*" in
+      *"--noproxy *"*"http://127.0.0.1:18095/cgi-bin/api.cgi?action=status&lite=1") ;;
+      *) return 1 ;;
+    esac
+    if [ "$tick" = "$ready" ]; then echo 200; else echo 302; fi
+  }
+  ready=2
+  fsr_update_panel_ready && [ "$tick" = 2 ] || exit 1
+  tick=0
+  ready=10
+  if fsr_update_panel_ready; then exit 1; fi
+  [ "$tick" = 10 ]
+); then ok "HTTP 200 required on loopback within ten seconds"; else fail "Panel health timeout"; fi
+
+# 26. Only the owner releases the lock. A pending network change blocks upgrades too.
+if (
+  FSR_RUN="$TMP_TEST/shared-lock"
+  mkdir "$FSR_RUN" && fsr_update_lock || exit 1
+  for component in fsr usque smartdns; do
+    rc=0; (fsr_update_run "$component") || rc=$?
+    [ "$rc" = 3 ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
+  done
+  fsr_update_unlock
+  : > "$FSR_RUN/arm.state"
+  rc=0; (fsr_update_run fsr) || rc=$?
+  [ "$rc" = 3 ] && [ ! -e "$FSR_RUN/update.lock" ]
+); then ok "Shared component lock and network checkpoint exclusion"; else fail "Shared lock"; fi
+
+# 27. Having a tunnel service alone does not make the executable ours.
+if (
+  FSR_PLATFORM=keenetic_entware
+  FSR_ETC="$TMP_TEST/owned"
+  mkdir "$FSR_ETC"
+  FSR_USQUE_BIN="$FSR_ETC/usque"
+  printf '#!/bin/sh\necho foreign\n' > "$FSR_USQUE_BIN"
+  chmod 755 "$FSR_USQUE_BIN"
+  fsr_usque_managed() { return 0; }
+  fsr_update_usque_version() { echo unexpected > "$FSR_ETC/called"; return 1; }
+  rc=0; fsr_update_usque || rc=$?
+  [ "$rc" = 5 ] && [ ! -e "$FSR_ETC/called" ] || exit 1
+  echo unrelated > "$FSR_ETC/usque.owned"
+  if fsr_update_usque_owned; then exit 1; fi
+  echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
+  fsr_update_usque_owned
+); then ok "Keenetic refuses unowned usque before execution"; else fail "usque ownership"; fi
+
+# 28. opkg may return success without changing the installed package.
+if (
+  FSR_RUN="$TMP_TEST/dns-upgrade"
+  FSR_SCRIPTS="$FSR_RUN"
+  mkdir "$FSR_RUN"
+  printf '#!/bin/sh\necho "$1" > "$FSR_RUN/apply"\n' > "$FSR_SCRIPTS/smartdns-sync.sh"
+  chmod 755 "$FSR_SCRIPTS/smartdns-sync.sh"
+  fsr_update_dns_safe() { return 0; }
+  fsr_update_checkpoint() { return 0; }
+  fsr_update_dns_socket() { [ -f "$FSR_RUN/socket" ]; }
+  sleep() { :; }
+  opkg() {
+    case "$*" in
+      "status smartdns") printf 'Version: %s\nStatus: install user installed\n' "$(cat "$FSR_RUN/version")" ;;
+      update) return 0 ;;
+      "upgrade smartdns") echo "$next" > "$FSR_RUN/version" ;;
+      *) return 1 ;;
+    esac
+  }
+  SMARTDNS_MODE=local
+  MOD_SMARTDNS=1
+  echo 1 > "$FSR_RUN/version"
+  next=1
+  rc=0; fsr_update_smartdns || rc=$?
+  [ "$rc" = 16 ] && [ ! -e "$FSR_RUN/apply" ] || exit 1
+  next=2
+  rc=0; fsr_update_smartdns || rc=$?
+  [ "$rc" = 17 ] && [ "$(cat "$FSR_RUN/apply")" = apply ] || exit 1
+  next=3
+  : > "$FSR_RUN/socket"
+  fsr_update_smartdns
+); then ok "SmartDNS requires a changed version and a working local socket"; else fail "SmartDNS result"; fi
+
+# 29. Run only the counter from the real self-check, with no network probes.
+if (
+  sed -n '/^  _tg_rules=/p' "$ROOT_DIR/scripts/selfcheck.sh" > "$TMP_TEST/rules.sh"
+  ip() { printf '%s\n' "$rules"; }
+  rules='15100: ignored'
+  . "$TMP_TEST/rules.sh"
+  [ "$_tg_rules" = 0 ] || exit 1
+  rules="$(printf '1510: first\n1511: ignored\n1510: second\n')"
+  . "$TMP_TEST/rules.sh"
+  [ "$_tg_rules" = 2 ]
+); then ok "Telegram selfcheck counts only rule 1510 and prints a single zero"; else fail "Rule 1510"; fi
+
+# 30. Interrupt the final rename. A partial copy must not replace a live file.
+if (
+  FSR_RUN="$TMP_TEST/restore"
+  mkdir "$FSR_RUN"
+  src="$TMP_TEST/saved-conf"
+  dst="$TMP_TEST/current-conf"
+  echo new > "$src"
+  echo old > "$dst"
+  if (
+    mv() { if [ "$3" = "$dst" ]; then return 1; fi; command mv "$@"; }
+    fsr_restore_file "$src" "$dst" 600
+  ); then exit 1; fi
+  [ "$(cat "$dst")" = old ] && [ -z "$(ls -A "$FSR_RUN")" ] || exit 1
+  fsr_restore_file "$src" "$dst" 600 && [ "$(cat "$dst")" = new ]
+); then ok "Rollback preserves live files when the final rename fails"; else fail "Atomic rollback"; fi
+
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

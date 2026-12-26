@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR idempotent routes & firewall sync (Fail-Open safe, hardened v0.2)
+# FSR idempotent routes & firewall sync (Fail-Open safe, hardened v0.3)
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 

@@ -8,7 +8,7 @@ mkdir -p "$root/bin" "$root/sbin" "$root/usr/bin" "$root/usr/sbin" "$root/etc/in
   "$root/etc/config" "$root/etc/ssl/certs" "$root/lib/functions" "$root/tmp" "$root/dev" "$root/src"
 cp "$(command -v busybox)" "$root/bin/busybox"
 for app in sh cat chmod basename cp date dirname grep sort head tail cut awk sed ls \
-           ip mv rm tr ln mkdir rmdir sha256sum uname wc sleep touch readlink; do
+           ip mv rm tr ln mkdir rmdir mktemp unzip sha256sum uname wc sleep touch readlink; do
   ln -s busybox "$root/bin/$app"
 done
 cp -R scripts etc bin www install.sh uninstall.sh "$root/src/"
@@ -67,7 +67,7 @@ run_image /bin/sh /src/install.sh --dry-run --adopt
 run_image /bin/sh -c 'ip route show table 199' | grep -F '203.0.113.0/24 dev br-lan'
 run_image /bin/sh /src/install.sh --adopt
 echo 'Checking procd parameters and installed settings'
-grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params" ||
+grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -p 127.0.0.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params" ||
   { echo 'bad panel command' >&2; exit 1; }
 for expected in 'LAN_IFACE="br-lan"' 'ROUTE_TABLE="198"' 'OPERA_ENABLED="0"'; do
   grep -q "^$expected" "$root/etc/fsr/fsr.conf" || { echo "missing $expected" >&2; exit 1; }
@@ -82,13 +82,13 @@ printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
 run_image /bin/sh /src/install.sh
 grep -q '192.0.2.78' "$root/etc/fsr/presets/custom.list"
 # A panel update passes --adopt even on a managed installation. Do not change ownership.
-mkdir -p "$root/tmp/fsr-run/updater.lock"
+mkdir -p "$root/tmp/fsr-run/update.lock"
 rm "$root/etc/fsr/adopt"
 cp "$root/etc/fsr/fsr.conf" "$root/tmp/before"
 run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
 cmp "$root/tmp/before" "$root/etc/fsr/fsr.conf"
 [ ! -e "$root/etc/fsr/adopt" ]
-rmdir "$root/tmp/fsr-run/updater.lock"
+rmdir "$root/tmp/fsr-run/update.lock"
 mv "$root/usr/share/fsr/.installed" "$root/tmp/installed"
 printf 'unknown\n' > "$root/usr/share/fsr/.installed"
 if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
@@ -128,11 +128,72 @@ run_image /bin/sh /src/install.sh --adopt
 grep -q '^LAN_IFACE="br0"' "$root/opt/etc/fsr/fsr.conf"
 cmp www/i18n.js "$root/opt/share/fsr/www/i18n.js"
 [ -x "$root/opt/share/fsr/scripts/updater.sh" ]
-mkdir -p "$root/tmp/fsr-run/updater.lock"
+mkdir -p "$root/tmp/fsr-run/update.lock"
 cp "$root/opt/etc/fsr/fsr.conf" "$root/tmp/before"
 run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
 cmp "$root/tmp/before" "$root/opt/etc/fsr/fsr.conf"
+rmdir "$root/tmp/fsr-run/update.lock"
+[ ! -e "$root/opt/etc/fsr/usque.owned" ]
+# Feed the real install_usque path an offline ZIP and its SHA-256 manifest.
+# A pre-existing init stub keeps this test from starting a real tunnel.
+mkdir -p "$root/opt/etc/usque"
+echo '{}' > "$root/opt/etc/usque/config.json"
+printf '#!/bin/sh\nexit 0\n' > "$root/opt/etc/init.d/S97usque"
+chmod 755 "$root/opt/etc/init.d/S97usque"
+printf '#!/bin/sh\necho "usque version: v2.0.0"\n' > "$root/tmp/usque"
+(cd "$root/tmp" && zip -q usque_2.0.0_linux_mipsle.zip usque && sha256sum usque_2.0.0_linux_mipsle.zip > checksums.txt)
+cat > "$root/opt/bin/curl" <<'CURL'
+#!/bin/sh
+case "$*" in
+  *"--proto =https --proto-redir =https"*) ;;
+  *) echo 'unrestricted curl' >> /tmp/unexpected; exit 1 ;;
+esac
+case "$*" in
+  *https://api.github.com/*) echo '{}' ;;
+  *https://fixture/*) cp "/tmp/${7##*/}" "$9" ;;
+  *) exit 1 ;;
+esac
+CURL
+cat > "$root/opt/bin/jq" <<'JQ'
+#!/bin/sh
+case "$*" in
+  *tag_name*) echo v2.0.0 ;;
+  *checksums.txt*) echo https://fixture/checksums.txt ;;
+  *browser_download_url*) echo https://fixture/usque_2.0.0_linux_mipsle.zip ;;
+  *endswith*) echo usque_2.0.0_linux_mipsle.zip ;;
+esac
+JQ
+chmod 755 "$root/opt/bin/curl" "$root/opt/bin/jq"
+run_image /bin/sh /src/install.sh
+grep -qx 'Managed by FSR' "$root/opt/etc/fsr/usque.owned"
+cmp "$root/tmp/usque" "$root/opt/sbin/usque"
+# Self-updating from 0.3.1 passes --adopt and holds the old lock.
+mkdir -p "$root/tmp/fsr-run/updater.lock"
+run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
 rmdir "$root/tmp/fsr-run/updater.lock"
+grep -qx 'Managed by FSR' "$root/opt/etc/fsr/usque.owned"
+run_image /bin/sh /src/install.sh --adopt
+[ ! -e "$root/opt/etc/fsr/usque.owned" ]
+echo 'PASS: Entware HTTPS installer, usque ownership, legacy handover and explicit adoption'
+
+# Restore all four protected paths with a private no-op service.
+backup="$root/opt/etc/fsr/backup/restore-test"
+mkdir -p "$backup"
+printf 'SMARTDNS_MODE="system"\nFSR_PORT="8095"\n' > "$backup/fsr.conf"
+printf '#!/bin/sh\necho "$1" > /tmp/restored-init\n' > "$backup/S97usque"
+echo old-http > "$backup/lighttpd.conf"
+echo old-dns > "$backup/fsr-smartdns.conf"
+run_image /bin/sh /opt/share/fsr/scripts/rollback.sh restore-test
+for file in fsr.conf lighttpd.conf smartdns.conf; do
+  source="$file"
+  if [ "$file" = smartdns.conf ]; then source=fsr-smartdns.conf; fi
+  cmp "$backup/$source" "$root/opt/etc/fsr/$file"
+  [ "$(stat -c %a "$root/opt/etc/fsr/$file")" = 600 ]
+done
+cmp "$backup/S97usque" "$root/opt/etc/init.d/S97usque"
+[ "$(stat -c %a "$root/opt/etc/init.d/S97usque")" = 755 ]
+grep -qx restart "$root/tmp/restored-init"
+echo 'PASS: rollback restored config, service, isolated DNS and HTTP modes'
 [ ! -e "$root/opt/bin/opera-proxy" ]
 run_image /bin/sh /opt/share/fsr/uninstall.sh
 [ ! -e "$root/opt/etc/fsr" ] && [ ! -e "$root/opt/share/fsr" ] || exit 1

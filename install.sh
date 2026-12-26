@@ -29,9 +29,12 @@ FSR_LIB="$SRC_DIR/scripts/lib.sh"
 die() { echo "[FSR] $*" >&2; exit 1; }
 # A verified, panel-only update must preserve the existing tunnel owner and
 # DNS settings. The updater holds its lock and already took the checkpoint.
+EXPLICIT_ADOPT="$ADOPT"
 PANEL_UPDATE=0
 if [ "${FSR_SELF_UPDATE:-0}" = 1 ]; then
-  [ "$ADOPT" = 1 ] && [ -s "$FSR_CONF" ] && [ -d "$FSR_RUN/updater.lock" ] ||
+  # 0.3.1 invokes this installer under the legacy lock during its own upgrade.
+  [ "$ADOPT" = 1 ] && [ -s "$FSR_CONF" ] &&
+    { [ -d "$FSR_RUN/update.lock" ] || [ -d "$FSR_RUN/updater.lock" ]; } ||
     die "Обновление панели требует действующей установки FSR и блокировки обновления."
   PANEL_UPDATE=1
 fi
@@ -123,7 +126,7 @@ inventory_entware() {
   USQ_STATE="не установлен"
   USQ_ACTION="скачать $ARCH (с проверкой SHA-256) + WARP + S97usque"
   if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    USQ_LATEST="$(curl -s -m 4 -H 'User-Agent: FSR-Installer' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null || echo '')"
+    USQ_LATEST="$(curl -q -s --proto '=https' --proto-redir '=https' -m 4 -H 'User-Agent: FSR-Installer' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null || echo '')"
   fi
   if [ -x /opt/sbin/usque ]; then
     USQ_CUR="$(/opt/sbin/usque version 2>/dev/null | awk 'NR==1 {print $NF; exit}' | tr -d '\r\n')"
@@ -271,7 +274,7 @@ install_usque() {
     USQ_API_URL="https://api.github.com/repos/Diniboy1123/usque/releases/latest"
     [ -n "${USQUE_VERSION:-}" ] && USQ_API_URL="https://api.github.com/repos/Diniboy1123/usque/releases/tags/${USQUE_VERSION}"
     echo "      Загружаю Diniboy1123/usque ($ARCH) с обязательной проверкой SHA-256..."
-    REL_JSON="$(curl -fsSL -H 'User-Agent: FSR-Installer' "$USQ_API_URL" 2>/dev/null || true)"
+    REL_JSON="$(curl -q -fsSL --proto '=https' --proto-redir '=https' -H 'User-Agent: FSR-Installer' "$USQ_API_URL" 2>/dev/null || true)"
     USQUE_NAME="$(printf '%s' "$REL_JSON" | jq -r --arg a "$ARCH" '.assets[] | select(.name | endswith("_linux_" + $a + ".zip")) | .name' | head -n 1 || true)"
     USQUE_URL="$(printf '%s' "$REL_JSON" | jq -r --arg n "$USQUE_NAME" '.assets[] | select(.name == $n) | .browser_download_url' | head -n 1 || true)"
     SUMS_URL="$(printf '%s' "$REL_JSON" | jq -r '.assets[] | select(.name == "checksums.txt") | .browser_download_url' | head -n 1 || true)"
@@ -285,12 +288,12 @@ install_usque() {
       TMP_U="$(mktemp -d "$FSR_RUN/usque-dl.XXXXXX" 2>/dev/null || printf '%s/usque-dl.%s' "$FSR_RUN" "$$")"
       mkdir -p "$TMP_U"
       chmod 700 "$TMP_U"
-      curl -fsSL "$USQUE_URL" -o "$TMP_U/$USQUE_NAME"
+      curl -q -fsSL --proto '=https' --proto-redir '=https' "$USQUE_URL" -o "$TMP_U/$USQUE_NAME"
 
       # Fail-closed SHA-256 verification against official release checksums.txt
       SHA_OK=0
       if [ -n "$SUMS_URL" ] && command -v sha256sum >/dev/null 2>&1; then
-        if curl -fsSL "$SUMS_URL" -o "$TMP_U/checksums.txt" 2>/dev/null; then
+        if curl -q -fsSL --proto '=https' --proto-redir '=https' "$SUMS_URL" -o "$TMP_U/checksums.txt" 2>/dev/null; then
           EXP_SHA="$(awk -v fn="$USQUE_NAME" '$2 == fn || $2 == "*" fn { print $1; exit }' "$TMP_U/checksums.txt")"
           ACT_SHA="$(sha256sum "$TMP_U/$USQUE_NAME" | awk '{print $1}')"
           if [ -n "$EXP_SHA" ] && [ "$EXP_SHA" = "$ACT_SHA" ]; then
@@ -316,6 +319,12 @@ install_usque() {
           cp "$TMP_U/usque" "$FSR_USQUE_BIN.new"
           chmod 755 "$FSR_USQUE_BIN.new"
           mv -f "$FSR_USQUE_BIN.new" "$FSR_USQUE_BIN"
+          # Reusing a pre-existing executable never transfers ownership.
+          if [ "$FSR_PLATFORM" = keenetic_entware ]; then
+            _owner="$(mktemp "$FSR_ETC/usque.owned.XXXXXX")"
+            printf 'Managed by FSR\n' > "$_owner"
+            mv -f "$_owner" "$FSR_ETC/usque.owned"
+          fi
         fi
       fi
       rm -rf "$TMP_U"
@@ -370,6 +379,9 @@ elif [ "$FSR_PLATFORM" = openwrt ]; then
   fi
   "$FSR_INIT" enable
 elif [ "$ADOPT" = "1" ]; then
+  # Explicitly adopting a tunnel relinquishes any earlier claim. A panel-only
+  # upgrade and automatic detection of D2K must preserve existing ownership.
+  if [ "$EXPLICIT_ADOPT" = 1 ]; then rm -f "$FSR_ETC/usque.owned"; fi
   if [ "$PROFILE" = "full" ] && pidof d2ktg >/dev/null 2>&1; then
     fsr_set_conf TG_BACKEND "d2ktg"
   elif [ "$PROFILE" = "lite" ] || [ "$PROFILE" = "standard" ]; then
