@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=2"></script>
+  <script src="/i18n.js?v=3"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -1044,6 +1044,7 @@
     .sc-line1 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
     .sc-name { font-size: 13.5px; font-weight: 700; }
     .sc-detail { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    #updList .sc-detail, #updList .sc-what { overflow-wrap: anywhere; }
     .sc-what { font-size: 12px; color: var(--muted); margin-top: 3px; }
     .sc-loading {
       padding: 28px 16px; text-align: center;
@@ -1393,7 +1394,7 @@
             <div id="sideUptime" class="muted" style="font-size:11px;margin-top:3px;" data-i18n="uptimeEmpty">Аптайм —</div>
             <div class="ok-txt" style="font-size:11px;font-weight:700;margin-top:4px;" data-i18n="failOpenOn">● Fail-Open активен</div>
           </div>
-          <button class="btn btn-green btn-full" onclick="checkAllUpdates()" data-i18n="checkAll">Проверить все обновления</button>
+          <button class="btn btn-green btn-full" data-act="check_updates" data-i18n="checkAll">Проверить все обновления</button>
         </div>
 
       </div>
@@ -1609,7 +1610,7 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-green" onclick="checkD2kUpdate()" data-i18n="checkUpdates">Проверить обновления</button>
-              <button class="btn btn-blue" onclick="installD2kUpdate()" data-i18n="installUpdate">Установить обновление</button>
+              <button class="btn btn-blue" data-act="install_d2k" data-i18n="installUpdate">Установить обновление</button>
               <button class="btn btn-blue" onclick="restartD2k()" data-i18n="restart">Перезапуск</button>
               <button class="btn btn-amber" onclick="clearD2kFound()" data-i18n="clearPlans">Очистить подобранное</button>
               <button id="btnD2kPower2" class="btn btn-red" onclick="stopD2k()" data-i18n="stopD2k">Остановить D2K</button>
@@ -2031,21 +2032,21 @@
   </div>
 
   <!-- Unified Updates Modal (#9) -->
-  <div id="updModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="updTitle" onclick="if(event.target===this)closeUpdModal()">
+  <div id="updModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="updTitle">
     <div class="glass sc-card" style="width:min(560px,100%);">
       <div class="sc-head">
         <div>
           <h2 id="updTitle" class="sc-title" data-i18n="updates">Обновления компонентов</h2>
           <div id="updSummary" class="sc-sub" data-i18n="versions">Проверка версий FSR, D2K, usque и SmartDNS</div>
         </div>
-        <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" onclick="closeUpdModal()">✕</button>
+        <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" data-act="close_updates">✕</button>
       </div>
       <div class="scroll-clip sub-pill no-fade">
         <div id="updList" class="sc-list"></div>
       </div>
       <div class="sc-foot">
-        <button class="btn btn-blue" onclick="checkAllUpdates()" data-i18n="checkAgain">Проверить снова</button>
-        <button class="btn btn-primary" onclick="closeUpdModal()" data-i18n="close">Закрыть</button>
+        <button class="btn btn-blue" data-act="check_updates" data-i18n="checkAgain">Проверить снова</button>
+        <button class="btn btn-primary" data-act="close_updates" data-i18n="close">Закрыть</button>
       </div>
     </div>
   </div>
@@ -2383,7 +2384,11 @@
         });
         const j = await r.json();
         if (j && j.armed && j.arm_token && action !== "confirm_net") {
-          scheduleNetConfirm(j.arm_token);
+          if (action === "fsr_update_install" && j.ok && j.started) {
+            // Confirm from this tab after the new HTTP server is reachable.
+            try { sessionStorage.setItem("fsr_update_arm", j.arm_token); }
+            catch (_) { scheduleNetConfirm(j.arm_token); }
+          } else scheduleNetConfirm(j.arm_token);
         }
         return j;
       }
@@ -3490,36 +3495,94 @@
 
       // #9 Unified Updates Modal
       window.closeUpdModal = function () { $("updModal").classList.remove("open"); };
+      $("updModal").addEventListener("click", e => {
+        if (e.target === e.currentTarget) window.closeUpdModal();
+      });
+      const updateActions = {
+        fsr: "fsr_update_install", d2k: "d2k_update_install",
+        usque: "usque_update_install", smartdns: "smartdns_update_install"
+      };
+      const canUpdate = it => it.available === true &&
+        Object.prototype.hasOwnProperty.call(updateActions, it.id);
+      let updateBusy = false;
+
+      function setUpdateBusy(busy) {
+        updateBusy = busy;
+        document.querySelectorAll('[data-act="update_component"], [data-act="install_d2k"], [data-act="check_updates"]')
+          .forEach(button => { button.disabled = busy; });
+      }
+
       function renderUpdates(r) {
-        const hasUpd = r.items.some((x) => x.available);
-        $("updSummary").textContent = (hasUpd ? t("available") : t("upToDate")) + " • " + (r.ts || "");
-        $("updList").innerHTML = r.items.map((it) => `
-          <div class="sc-row ${it.available ? 'warn' : ''}">
-            <span class="sc-ico ${it.available ? 'warn' : 'ok'}">${it.available ? '↑' : '✓'}</span>
+        const summary = [];
+        if (r.items.some(canUpdate)) summary.push(t("available"));
+        if (r.items.some(it => it.failed)) summary.push(t("partialCheck"));
+        if (!summary.length) summary.push(t(r.items.some(it => it.result) ? "checkAgain" : "upToDate"));
+        $("updSummary").textContent = [...summary, r.ts].filter(Boolean).join(" • ");
+        $("updList").innerHTML = r.items.map(it => {
+          const available = canUpdate(it);
+          const flag = it.failed ? "fail" : available ? "warn" : "ok";
+          const note = it.result ? t(it.result, it.name) : message(it.note);
+          return `<div class="sc-row ${flag}">
+            <span class="sc-ico ${flag}">${it.failed ? "!" : available ? "↑" : "✓"}</span>
             <div class="sc-body">
               <div class="sc-line1">
                 <span class="sc-name">${esc(message(it.name))}</span>
-                <span class="sc-detail" dir="ltr">${esc(message(it.current))}${it.available ? ' → ' + esc(message(it.latest)) : ''}</span>
+                <span class="sc-detail" dir="ltr">${esc(message(it.current))}${available ? ' → ' + esc(message(it.latest)) : ''}</span>
               </div>
-              <div class="sc-what">${esc(message(it.note))}</div>
+              <div class="sc-what">${esc(note)}</div>
             </div>
-            ${it.id === 'd2k' && it.available ? `<button class="btn btn-sm btn-green" data-act="install_d2k">${t("refresh")}</button>` : ''}
-          </div>`).join("");
+            ${available ? `<button class="btn btn-sm btn-green" data-act="update_component" data-v1="${it.id}" ${updateBusy ? "disabled" : ""}>${t("componentUpdate")}</button>` : ""}
+          </div>`;
+        }).join("");
+      }
+
+      async function installComponent(id, standalone = false) {
+        if (updateBusy) return;
+        const item = lastUpdates && lastUpdates.items.find(it => it.id === id);
+        if (standalone ? id !== "d2k" : !item || !canUpdate(item)) return;
+        if (!confirm(id === "d2k" ? t("askUpdateD2k") : t("askComponentUpdate", message(item.name)))) return;
+        setUpdateBusy(true);
+        let reloading = false;
+        try {
+          const r = await apiPost(updateActions[id]);
+          if (!r || !r.ok) return toast(requestError(r, "updatesError"));
+          if (id === "fsr") {
+            reloading = true;
+            toast(t("panelUpdating"));
+            setTimeout(() => window.location.reload(), 8000);
+            return;
+          }
+          const result = id === "d2k" ? "updatingD2k" : "componentUpdated";
+          toast(t(result, item && item.name));
+          if (item) {
+            item.available = false;
+            item.result = result;
+            if (r.updated) item.current = item.latest;
+            renderUpdates(lastUpdates);
+          }
+        } catch (_) {
+          toast(t("routerError"));
+        } finally {
+          if (!reloading) setUpdateBusy(false);
+        }
       }
       window.checkAllUpdates = async function () {
+        if (updateBusy) return;
+        setUpdateBusy(true);
         lastUpdates = null;
         $("updModal").classList.add("open");
         $("updSummary").textContent = t("checkingVersions");
         $("updList").innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>${t("queryVersions")}</div></div>`;
         try {
           const r = await apiPost("check_all_updates");
-          if (!r || !Array.isArray(r.items)) throw new Error("bad");
+          if (!r || !r.ok || !Array.isArray(r.items)) throw new Error("bad");
           lastUpdates = r;
           renderUpdates(r);
-
         } catch (_) {
           $("updSummary").textContent = t("checkError");
           $("updList").innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">${t("updateCheckError")}</div></div></div>`;
+        } finally {
+          setUpdateBusy(false);
         }
       };
 
@@ -3833,12 +3896,6 @@
         } catch (_) { toast(t("updatesError")); }
       };
 
-      window.installD2kUpdate = async function () {
-        if (!confirm(t("askUpdateD2k"))) return;
-        const r = await apiPost("d2k_update_install");
-        toast(r.ok ? t("updatingD2k") : (requestError(r)));
-      };
-
       window.restartD2k = async function () {
         const r = await apiPost("d2k_restart");
         toast(r.ok ? t("restartingD2k") : (requestError(r)));
@@ -3966,7 +4023,10 @@
         if (act === "opera_toggle") changeOpera(true);
         else if (act === "restart_svc") window.restartService(v1);
         else if (act === "open_family") window.openFamModal(Number(v1));
-        else if (act === "install_d2k") window.installD2kUpdate();
+        else if (act === "install_d2k") installComponent("d2k", true);
+        else if (act === "update_component") installComponent(v1);
+        else if (act === "check_updates") window.checkAllUpdates();
+        else if (act === "close_updates") window.closeUpdModal();
         else if (act === "probe_dns") { window.closeProbeModal(); window.openSmartdnsSettings(); }
         else if (act === "probe_d2k") { window.closeProbeModal(); window.setMode("expert"); window.openTab("d2k", true); }
         else if (act === "restore_backup") window.restoreBackup(v1);
@@ -4031,10 +4091,14 @@
       poll().then(() => {
         try {
           const params = new URLSearchParams(window.location.search);
-          const armTok = params.get("confirm_arm");
+          let armTok = params.get("confirm_arm");
+          if (!armTok) {
+            armTok = sessionStorage.getItem("fsr_update_arm");
+            sessionStorage.removeItem("fsr_update_arm");
+          }
           if (armTok) {
             scheduleNetConfirm(armTok);
-            window.history.replaceState({}, "", window.location.pathname);
+            if (params.has("confirm_arm")) window.history.replaceState({}, "", window.location.pathname);
           }
         } catch (_) {}
         schedulePoll();

@@ -324,5 +324,77 @@ if (
   [ ! -f "$FSR_RUN/usque-loc" ]
 ); then ok "WARP loc + colo cache, expiry, negative caching and reset"; else fail "WARP trace cache"; fi
 
+# 21. Compare release versions without sort -V or jq regex support.
+. "$ROOT_DIR/scripts/updater.sh"
+if (
+  fsr_update_newer v0.10.0 0.9.12 || exit 1
+  fsr_update_newer 1.0.0 1.0.0-rc.12 || exit 1
+  fsr_update_newer 1.0.0-rc.10 1.0.0-rc.2 || exit 1
+  fsr_update_newer 9007199254740993.2.0 9007199254740992.2.0 || exit 1
+  for tag in v1.2.3 1.2.3+build.2 1.2.3-alpha 0.99.99; do
+    rc=0; fsr_update_newer "$tag" 1.2.3 || rc=$?
+    [ "$rc" = 1 ] || exit 1
+  done
+  for tag in v1.02.3 v1.2.3-01 1.0 2.0.0+ 'v2.0.0/../file'; do
+    rc=0; fsr_update_newer "$tag" 1.2.3 || rc=$?
+    [ "$rc" = 2 ] || exit 1
+  done
+); then ok "Updater compares SemVer and rejects invalid tags"; else fail "Updater SemVer"; fi
+
+# 22. Exercise the real downloader boundary, verifier and lock without network access.
+if (
+  FSR_RUN="$TMP_TEST/updater"
+  fixtures="$TMP_TEST/releases"
+  mkdir -p "$fixtures" "$FSR_RUN/updater.lock" || exit 1
+  FSR_VERSION=1.0.0
+  asset=fsr-v1.1.0.tar.gz
+  fsr_update_release() { UPD_TAG=v1.1.0; }
+  fsr_update_download() { cp "$fixtures/$1" "$UPD_WORK/$1"; }
+  fsr_auto_checkpoint() { echo reached > "$fixtures/checkpoint"; return 1; }
+  expect_update_error() {
+    rc=0; (fsr_update_run "$1") || rc=$?
+    [ "$rc" = "$2" ] || { echo "Expected $1 rc $2, got $rc" >&2; return 1; }
+  }
+  for component in fsr usque smartdns; do
+    expect_update_error "$component" 3 && [ -d "$FSR_RUN/updater.lock" ] || exit 1
+  done
+  rmdir "$FSR_RUN/updater.lock" || exit 1
+  printf '#!/bin/sh\nexit 1\n' > "$fixtures/install.sh"
+  (cd "$fixtures" && tar -czf "$asset" install.sh && sha256sum "$asset" > good) || exit 1
+  printf '%064d  %s\n' 0 "$asset" > "$fixtures/SHA256SUMS"
+  expect_update_error fsr 6 || exit 1
+  printf '%064d  other.tar.gz\n' 0 > "$fixtures/SHA256SUMS"
+  expect_update_error fsr 6 || exit 1
+  cat "$fixtures/good" "$fixtures/good" > "$fixtures/SHA256SUMS"
+  expect_update_error fsr 6 || exit 1
+  [ ! -e "$fixtures/checkpoint" ] || exit 1
+  cp "$fixtures/good" "$fixtures/SHA256SUMS"
+  expect_update_error fsr 8 || exit 1
+  [ -e "$fixtures/checkpoint" ] && [ -z "$(ls -A "$FSR_RUN")" ]
+); then ok "Updater lock, wrong/missing/duplicate SHA-256, failed checkpoint and cleanup"; else fail "Updater guard"; fi
+
+# 23. Portable listing fixtures. CI also runs the CGI against real TARs and ZIPs.
+if (
+  UPD_WORK="$TMP_TEST/listings"
+  mkdir "$UPD_WORK" || exit 1
+  tar() {
+    printf '%s\n' '-rwxr-xr-x 0/0 10 2026-01-01 00:00 install.sh'
+    printf '%s 0/0 10 2026-01-01 00:00 %s\n' "$kind" "$member"
+  }
+  unzip() {
+    printf '  10  01-01-2026 00:00 usque\n  10  01-01-2026 00:00 %s\n  20  2 files\n' "$member"
+  }
+  member=README.md; kind=-rw-r--r--
+  fsr_update_tar_safe test && fsr_update_zip_safe test || exit 1
+  for member in ../file /tmp/file a/../../file '..\file' 'C:\temp\file'; do
+    if fsr_update_tar_safe test || fsr_update_zip_safe test; then exit 1; fi
+  done
+  member=link; kind=lrwxrwxrwx
+  if fsr_update_tar_safe test; then exit 1; fi
+  member=usque
+  if fsr_update_zip_safe test; then exit 1; fi
+  exit 0
+); then ok "Updater rejects traversal, absolute paths, TAR links and duplicate ZIP executables"; else fail "Archive checks"; fi
+
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

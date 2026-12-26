@@ -28,14 +28,15 @@ provider_doh_url() {
   esac
 }
 
+# Verify the process even when the PID file is stale.
 stop_fsr_smartdns() {
   # Stop ONLY the FSR-owned smartdns process recorded in SD_PID
   if [ -f "$SD_PID" ]; then
-    _p="$(cat "$SD_PID" 2>/dev/null | tr -cd '0-9')"
-    if [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; then
+    _p="$(cat "$SD_PID" 2>/dev/null)"
+    if fsr_owns_smartdns "$_p"; then
       kill "$_p" 2>/dev/null || true
       sleep 1
-      kill -0 "$_p" 2>/dev/null && kill -9 "$_p" 2>/dev/null || true
+      fsr_owns_smartdns "$_p" && kill -9 "$_p" 2>/dev/null || true
     fi
     rm -f "$SD_PID"
   fi
@@ -118,8 +119,8 @@ start_fsr_smartdns() {
   smartdns -c "$SD_CONF" -p "$SD_PID" >/dev/null 2>&1 || return 1
   sleep 1
   if [ -f "$SD_PID" ]; then
-    _p="$(cat "$SD_PID" 2>/dev/null | tr -cd '0-9')"
-    if [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; then
+    _p="$(cat "$SD_PID" 2>/dev/null)"
+    if fsr_owns_smartdns "$_p"; then
       return 0
     fi
   fi
@@ -133,7 +134,7 @@ case "${1:-apply}" in
     ;;
   apply)
     if [ "${SMARTDNS_MODE:-external}" = "local" ] && [ "${MOD_SMARTDNS:-0}" = "1" ]; then
-      generate_conf
+      generate_conf || exit 1
       if start_fsr_smartdns; then
         fsr_log "smartdns-sync: FSR smartdns started on 127.0.0.1:${SD_PORT} (ai=${SMARTDNS_AI_PROVIDER:-comss}, doh=${SMARTDNS_DOH_ENABLED:-0})"
         exit 0

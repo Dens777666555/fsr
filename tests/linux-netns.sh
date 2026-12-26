@@ -144,3 +144,4 @@ ip route add 203.0.113.0/24 dev br-lan table 199
 sh tests/install-smoke.sh "$1"
 ip route show table 199 | grep -Fq '203.0.113.0/24 dev br-lan'
 [ "$peer" = "$(nft list table inet fsr_test_peer)" ]
+. "$ROOT/tests/updater-integration.sh"

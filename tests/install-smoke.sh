@@ -75,11 +75,20 @@ done
 echo 'Checking optional binaries, CGI permissions and static assets'
 [ ! -e "$root/usr/bin/opera-proxy" ] && [ ! -e "$root/usr/share/fsr/bin/usque" ] || exit 1
 [ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
+[ -x "$root/usr/share/fsr/scripts/updater.sh" ]
 cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
 printf 'owner\n' > "$root/usr/bin/opera-proxy"
 printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
 run_image /bin/sh /src/install.sh
 grep -q '192.0.2.78' "$root/etc/fsr/presets/custom.list"
+# A panel update passes --adopt even on a managed installation. Do not change ownership.
+mkdir -p "$root/tmp/fsr-run/updater.lock"
+rm "$root/etc/fsr/adopt"
+cp "$root/etc/fsr/fsr.conf" "$root/tmp/before"
+run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
+cmp "$root/tmp/before" "$root/etc/fsr/fsr.conf"
+[ ! -e "$root/etc/fsr/adopt" ]
+rmdir "$root/tmp/fsr-run/updater.lock"
 mv "$root/usr/share/fsr/.installed" "$root/tmp/installed"
 printf 'unknown\n' > "$root/usr/share/fsr/.installed"
 if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
@@ -118,6 +127,12 @@ run_image /bin/sh /src/install.sh --adopt
 [ -x "$root/opt/etc/init.d/S96fsr" ] && [ -x "$root/opt/bin/fsr" ] || exit 1
 grep -q '^LAN_IFACE="br0"' "$root/opt/etc/fsr/fsr.conf"
 cmp www/i18n.js "$root/opt/share/fsr/www/i18n.js"
+[ -x "$root/opt/share/fsr/scripts/updater.sh" ]
+mkdir -p "$root/tmp/fsr-run/updater.lock"
+cp "$root/opt/etc/fsr/fsr.conf" "$root/tmp/before"
+run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
+cmp "$root/tmp/before" "$root/opt/etc/fsr/fsr.conf"
+rmdir "$root/tmp/fsr-run/updater.lock"
 [ ! -e "$root/opt/bin/opera-proxy" ]
 run_image /bin/sh /opt/share/fsr/uninstall.sh
 [ ! -e "$root/opt/etc/fsr" ] && [ ! -e "$root/opt/share/fsr" ] || exit 1
