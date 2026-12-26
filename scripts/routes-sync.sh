@@ -9,8 +9,48 @@ fsr_load_conf
 
 TABLE="${ROUTE_TABLE:-199}"
 IFACE="${USQUE_IFACE:-usque0}"
-LAN="${LAN_IFACE:-br0}"
+LAN="${LAN_IFACE:-$FSR_LAN_DEFAULT}"
 LAN_NET="${LAN_SUBNET:-$(fsr_detect_lan_subnet "$LAN")}"
+
+# fw4 remains authoritative. Never flush the ruleset or edit inet fw4.
+# Rebuild our own table in one nft transaction, refusing a name collision.
+nft_owned() {
+  _table="$(nft list table inet fsr_masque 2>/dev/null)" || {
+    _tables="$(nft list tables 2>/dev/null)" || return 2
+    if printf '%s\n' "$_tables" | grep -qx 'table inet fsr_masque'; then return 2; fi
+    return 1
+  }
+  printf '%s\n' "$_table" | grep -Fq 'comment "fsr-masque-forward"' || return 2
+}
+
+nft_up() {
+  fsr_valid_ifname "$LAN" && fsr_valid_ifname "$IFACE" || return 1
+  _delete=""
+  if nft_owned; then
+    _delete="delete table inet fsr_masque"
+  elif [ "$?" != 1 ]; then
+    fsr_log "nft: cannot verify ownership of inet fsr_masque"
+    return 1
+  fi
+  nft -f - <<EOF
+$_delete
+create table inet fsr_masque
+add chain inet fsr_masque fsr_forward { type filter hook forward priority -5; policy accept; }
+add rule inet fsr_masque fsr_forward meta nfproto ipv4 oifname "$IFACE" tcp flags & (syn | rst) == syn tcp option maxseg size set 1240
+add rule inet fsr_masque fsr_forward meta nfproto ipv4 iifname "$LAN" oifname "$IFACE" counter accept comment "fsr-masque-forward"
+add rule inet fsr_masque fsr_forward meta nfproto ipv4 iifname "$IFACE" oifname "$LAN" ct state established,related counter accept comment "fsr-masque-return"
+add chain inet fsr_masque fsr_nat { type nat hook postrouting priority srcnat - 1; policy accept; }
+add rule inet fsr_masque fsr_nat meta nfproto ipv4 oifname "$IFACE" counter masquerade comment "fsr-masque-nat"
+EOF
+}
+
+nft_down() {
+  if nft_owned; then
+    nft delete table inet fsr_masque
+  else
+    [ "$?" = 1 ]
+  fi
+}
 
 iface_is_up() {
   ip link show "$IFACE" 2>/dev/null | grep -q 'UP'
@@ -23,6 +63,7 @@ fw_has_usque_forward() {
 }
 
 fw_up() {
+  if [ "$FSR_PLATFORM" = openwrt ]; then nft_up; return $?; fi
   _fwe=0
   if ! fw_has_usque_forward; then
     iptables -I FORWARD 1 -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null || _fwe=1
@@ -40,6 +81,7 @@ fw_up() {
 }
 
 fw_down_fsr_only() {
+  if [ "$FSR_PLATFORM" = openwrt ]; then nft_down; return $?; fi
   for tag in fsr-masque; do
     while iptables -D FORWARD -i "$LAN" -o "$IFACE" -m comment --comment "$tag" -j ACCEPT 2>/dev/null; do :; done
     while iptables -D FORWARD -i "$IFACE" -o "$LAN" -m state --state RELATED,ESTABLISHED -m comment --comment "$tag" -j ACCEPT 2>/dev/null; do :; done
@@ -64,10 +106,15 @@ clear_fsr_excl_rules() {
 }
 
 rules_flush_table() {
+  rm -f "$FSR_RUN/usque-loc"
   while ip rule del priority 1500 lookup "$TABLE" 2>/dev/null; do :; done
   while ip rule del priority 1510 lookup "$TABLE" 2>/dev/null; do :; done
   clear_fsr_excl_rules
-  ip route flush table "$TABLE" 2>/dev/null || true
+  if [ "$FSR_PLATFORM" = openwrt ]; then
+    ip route del default dev "$IFACE" table "$TABLE" 2>/dev/null || true
+  else
+    ip route flush table "$TABLE" 2>/dev/null || true
+  fi
 }
 
 add_rule_if_missing() {
@@ -86,6 +133,7 @@ sync_up() {
   if ! iface_is_up; then
     fsr_log "routes-sync: $IFACE is down -> Fail-Open (clearing table $TABLE)"
     rules_flush_table
+    if [ "$FSR_PLATFORM" = openwrt ]; then nft_down || true; fi
     set +f
     return 1
   fi
@@ -130,17 +178,26 @@ sync_up() {
   fi
 
   fw_up || RULE_ERR=1
+  if [ "$FSR_PLATFORM" = openwrt ] && [ "$RULE_ERR" != 0 ]; then
+    rules_flush_table
+    nft_down || true
+  fi
   cnt="$(ip rule show 2>/dev/null | awk -v t="lookup $TABLE" 'index($0, t) > 0 { n++ } END { print n + 0 }')"
   fsr_log "routes-sync: table $TABLE synced ($cnt rules, lan=$LAN_NET, tg_backend=$TG_BACKEND, err=$RULE_ERR)"
   set +f
   return "$RULE_ERR"
 }
 
+if [ "$FSR_PLATFORM" = openwrt ]; then
+  fsr_valid_ifname "$LAN" && fsr_valid_ifname "$IFACE" && fsr_valid_ipv4_or_cidr "$LAN_NET" || exit 1
+  case "$TABLE" in ''|*[!0-9]*|0|25[345]) exit 1 ;; esac
+fi
+
 case "${1:-up}" in
   up|sync) sync_up ;;
   down)
     rules_flush_table
-    fw_down_fsr_only
+    fw_down_fsr_only || exit 1
     fsr_log "routes-sync: Fail-Open down (table $TABLE cleared)"
     ;;
   fw)

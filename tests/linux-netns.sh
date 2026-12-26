@@ -1,0 +1,146 @@
+#!/bin/sh
+# Development only. The CI parent creates a fresh private network and PID namespace.
+set -eu
+[ "$$" = 1 ] && [ "$(readlink /proc/self/ns/net)" != "${1:?parent network namespace required}" ] ||
+  { echo 'Run through the CI unshare command, never on a router.' >&2; exit 1; }
+
+ROOT="$(pwd)"
+box="$(mktemp -d)"
+trap 'rm -rf "$box"' 0
+ip link set lo up
+ip link add br-lan type dummy
+ip address add 192.0.2.1/24 dev br-lan
+ip link set br-lan up
+ip link add usque0 type dummy
+ip link set usque0 up
+
+# Load the shipping CGI and scripts from a private installation with synthetic OS discovery.
+export FSR_SHARE="$box/share" FSR_ETC="$box/etc" FSR_BIN="$box/bin" FSR_RUN="$box/run" FSR_LOG="$box/log"
+mkdir -p "$FSR_SHARE/www/cgi-bin" "$FSR_ETC/presets" "$FSR_BIN" "$FSR_RUN"
+cp -R scripts "$FSR_SHARE/"
+cp www/cgi-bin/api.cgi "$FSR_SHARE/www/cgi-bin/"
+printf '\nfsr_detect_platform() { echo "$TEST_PLATFORM"; }\n' >> "$FSR_SHARE/scripts/platform.sh"
+export TEST_PLATFORM=openwrt
+FSR_LIB="$FSR_SHARE/scripts/lib.sh"
+. "$FSR_LIB"
+printf 'LAN_SUBNET="192.0.2.0/24"\nMOD_D2K="0"\n' > "$FSR_CONF"
+printf '198.51.100.0/24\n' > "$FSR_PRESETS/custom.list"
+printf '192.0.2.4\n' > "$FSR_PRESETS/exclude_clients.list"
+routes="$FSR_SCRIPTS/routes-sync.sh"
+manager="$FSR_SCRIPTS/opera-proxy.sh"
+
+nft add table inet fsr_test_peer
+nft add chain inet fsr_test_peer untouched
+peer="$(nft list table inet fsr_test_peer)"
+nft add table inet fsr_masque
+if "$routes" fw; then echo 'foreign table overwritten' >&2; exit 1; fi
+nft list table inet fsr_masque >/dev/null
+nft delete table inet fsr_masque
+
+# Idempotent reload, NAT, MSS, counter, route and removal against real Linux kernel APIs.
+"$routes" up
+"$routes" up
+nft list table inet fsr_masque > "$box/nft"
+grep -q 'masquerade' "$box/nft"
+grep -q 'maxseg size set 1240' "$box/nft"
+[ "$(grep -c 'fsr-masque-forward' "$box/nft")" = 1 ]
+ip -4 route show table 199 | grep -q 'default dev usque0'
+[ "$(ip -4 rule show | grep -c '198.51.100.0/24 lookup 199')" = 1 ]
+ip -4 rule show | grep -q 'from 192.0.2.4 lookup main'
+fsr_cache_warp_trace usque0 "$(printf 'warp=on\nloc=NL\ncolo=AMS\n')"
+
+# CGI checks using real jq. No external DNS, proxy account or network required.
+printf 'fixture-token' > "$FSR_RUN/csrf.token"
+cgi() {
+  body="${3:-}"
+  printf '%s' "$body" | REQUEST_METHOD="$1" QUERY_STRING="action=$2&lite=1" \
+    CONTENT_LENGTH="${#body}" HTTP_HOST=router HTTP_ORIGIN="${origin:-http://router}" \
+    HTTP_X_FSR_TOKEN="${token:-}" HTTP_AUTHORIZATION="${bearer:-}" \
+    "$FSR_WWW/cgi-bin/api.cgi" > "$box/response"
+  sed '1,/^[[:space:]]*$/d' "$box/response" > "$box/json"
+  jq -e 'type=="object" and has("ok")' "$box/json" >/dev/null
+}
+expect_failure() {
+  grep -q "^Status: $1 " "$box/response"
+  jq -e '.ok==false and (.error|length)>0' "$box/json" >/dev/null
+}
+confirm_change() {
+  token_value="$(jq -er 'select(.ok and .armed) | .arm_token' "$box/json")"
+  [ -s "$FSR_RUN/arm.state" ]
+  cgi POST confirm_net "{\"token\":\"$token_value\"}"
+  jq -e '.ok and .confirmed' "$box/json" >/dev/null
+  [ ! -e "$FSR_RUN/arm.state" ]
+}
+cgi GET status
+jq -e '.system.platform=="openwrt" and .usque.loc=="NL" and .usque.colo=="AMS" and .opera.installed==false' "$box/json" >/dev/null
+cgi GET opera_status
+jq -e '.opera.enabled==0 and .opera.region=="EU" and (.opera.running | not)' "$box/json" >/dev/null
+cgi GET opera_enable
+expect_failure 405
+cgi POST opera_enable '{"enable":1}'
+expect_failure 403
+bearer="Bearer fixture-token"
+origin=http://elsewhere
+cgi POST opera_region '{"region":"AS"}'
+expect_failure 403
+origin=http://router
+for body in '{"region":"AS!"}' '{"region":"as"}' '{"region":"EU"}{}' '{}' 'null' 'invalid'; do
+  cgi POST opera_region "$body"
+  expect_failure 400
+done
+cgi POST opera_enable '{"enable":"true"}'
+expect_failure 400
+cgi POST opera_enable '{"enable":true}'
+expect_failure 503
+[ ! -e "$FSR_RUN/arm.state" ]
+TEST_PLATFORM=keenetic_entware
+cgi POST opera_region '{"region":"AM"}'
+expect_failure 403
+token=fixture-token
+cgi POST opera_region '{"region":"AM"}'
+jq -e '.opera.region=="AM" and .opera.enabled==0' "$box/json" >/dev/null
+confirm_change
+TEST_PLATFORM=openwrt
+token=""
+
+# A real, inert loopback listener stands in for the user-supplied binary.
+cc -Wall -Wextra -Werror "$ROOT/tests/opera-listener.c" -o "$FSR_BIN/opera-proxy"
+"$FSR_BIN/opera-proxy" -bind-address 127.0.0.1:18080 -country EU &
+peer_pid=$!
+sleep 1
+cgi POST opera_enable '{"enable":1,"region":"EU"}'
+expect_failure 409
+kill -0 "$peer_pid"
+kill "$peer_pid"
+wait "$peer_pid" 2>/dev/null || true
+[ ! -e "$FSR_RUN/arm.state" ]
+cgi POST opera_enable '{"enable":1,"region":"EU"}'
+jq -e '.opera.running and .opera.active_region=="EU"' "$box/json" >/dev/null
+confirm_change
+old_pid="$(cat "$FSR_RUN/opera-proxy.pid")"
+"$manager" apply
+[ "$(cat "$FSR_RUN/opera-proxy.pid")" = "$old_pid" ]
+cgi POST opera_region '{"region":"AS"}'
+jq -e '.opera.running and .opera.active_region=="AS"' "$box/json" >/dev/null
+confirm_change
+[ "$(cat "$FSR_RUN/opera-proxy.pid")" != "$old_pid" ]
+cgi POST opera_enable '{"enable":false}'
+jq -e '.opera.enabled==0 and .opera.region=="AS" and (.opera.running|not)' "$box/json" >/dev/null
+confirm_change
+[ ! -e "$FSR_RUN/opera-proxy.pid" ]
+if grep -q ':46A0 .* 0A ' /proc/net/tcp; then exit 1; fi
+
+ip link set usque0 down
+if "$routes" up; then echo 'expected fail-open' >&2; exit 1; fi
+"$routes" down
+if nft list table inet fsr_masque >/dev/null 2>&1; then exit 1; fi
+if ip -4 rule show | grep -q 'lookup 199'; then exit 1; fi
+[ "$peer" = "$(nft list table inet fsr_test_peer)" ]
+[ ! -e "$FSR_RUN/usque-loc" ]
+echo 'PASS: isolated nftables, policy routes, CGI/CSRF and Opera lifecycle'
+# BusyBox ash can run its own ip applet before a mock in PATH. Seed an actual
+# competing route and verify that neither installer nor uninstaller changes it.
+ip route add 203.0.113.0/24 dev br-lan table 199
+sh tests/install-smoke.sh "$1"
+ip route show table 199 | grep -Fq '203.0.113.0/24 dev br-lan'
+[ "$peer" = "$(nft list table inet fsr_test_peer)" ]

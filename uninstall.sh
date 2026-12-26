@@ -18,7 +18,34 @@ for arg in "$@"; do
   esac
 done
 
+if [ -f /etc/openwrt_release ]; then
+  PATH=/usr/sbin:/usr/bin:/sbin:/bin
+  if [ -L /usr/share/fsr ] || [ -L /etc/fsr ] || [ -L /etc/init.d/fsr ] ||
+     ! grep -qx 'FSR OpenWrt' /usr/share/fsr/.installed 2>/dev/null; then
+    echo "[FSR] Не найдена установка FSR для OpenWrt. Ничего не удалено." >&2
+    exit 1
+  fi
+  FSR_LIB=/usr/share/fsr/scripts/lib.sh
+  . "$FSR_LIB"
+  if [ -x "$FSR_INIT" ]; then
+    "$FSR_INIT" disable
+    "$FSR_INIT" stop
+  fi
+  # procd stop is best effort. Verify cleanup before removing the manager.
+  "$FSR_SCRIPTS/opera-proxy.sh" stop
+  "$FSR_SCRIPTS/routes-sync.sh" down
+  rm -f /etc/init.d/fsr /usr/bin/fsr
+  rm -rf /usr/share/fsr /etc/fsr /tmp/fsr-run
+  rm -f /tmp/fsr.log /tmp/fsr-last-selfcheck.json
+  echo "[FSR] FSR удалён. Внешний туннель, opera-proxy и системные службы сохранены."
+  exit 0
+fi
+
+[ -d /opt/share/fsr ] || { echo "[FSR] Не найдена установка FSR." >&2; exit 1; }
 echo "[FSR] Останавливаю веб-панель FSR, сторожок и локальный SmartDNS FSR..."
+if [ -x /opt/share/fsr/scripts/opera-proxy.sh ]; then
+  /opt/share/fsr/scripts/opera-proxy.sh stop
+fi
 [ -x /opt/etc/init.d/S96fsr ] && /opt/etc/init.d/S96fsr stop >/dev/null 2>&1 || true
 [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh stop >/dev/null 2>&1 || true
 
@@ -31,17 +58,6 @@ if [ "$WITH_USQUE" = "1" ]; then
   rm -f /opt/etc/init.d/S97usque /opt/sbin/usque
 fi
 
-# Restore S80lighttpd if it was executable before FSR installation, or warn v0.1.0 upgraders
-if [ -f /opt/etc/fsr/backup/initial/s80lighttpd.was_exec ]; then
-  if [ "$(cat /opt/etc/fsr/backup/initial/s80lighttpd.was_exec)" = "1" ] && [ -f /opt/etc/init.d/S80lighttpd ]; then
-    chmod +x /opt/etc/init.d/S80lighttpd 2>/dev/null || true
-    /opt/etc/init.d/S80lighttpd start >/dev/null 2>&1 || true
-    echo "[FSR] Штатный S80lighttpd восстановлен и запущен."
-  fi
-elif [ -f /opt/etc/init.d/S80lighttpd ] && [ ! -x /opt/etc/init.d/S80lighttpd ]; then
-  echo "[FSR] ВНИМАНИЕ: найден отключённый /opt/etc/init.d/S80lighttpd без отметки исходного состояния (возможно, от v0.1.0)."
-  echo "      Если он нужен вам, включите его вручную: chmod +x /opt/etc/init.d/S80lighttpd && /opt/etc/init.d/S80lighttpd start"
-fi
 
 echo "[FSR] Удаляю файлы FSR..."
 rm -f /opt/etc/init.d/S96fsr /opt/etc/ndm/netfilter.d/114-fsr-fw.sh /opt/bin/fsr

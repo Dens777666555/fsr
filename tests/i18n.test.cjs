@@ -48,7 +48,7 @@ test("saved language, browser locale, fallback, direction and unavailable storag
 test("offline script, installer, dictionary coverage and matching placeholders", () => {
   assert.match(html, /<script src="\/i18n\.js(?:\?[^"]*)?"><\/script>/);
   assert.doesNotMatch(html, /<(?:script|link)\b[^>]+(?:src|href)="(?:https?:)?\/\//i);
-  assert.match(read("install.sh"), /cp .*"\$SRC_DIR\/www\/i18n\.js".*\/opt\/share\/fsr\/www\//);
+  assert.match(read("install.sh"), /cp .*"\$SRC_DIR\/www\/i18n\.js".*"\$FSR_WWW\/"/);
   const keys = new Set();
   const slots = s => (s.match(/\{\d+\}/g) || []).sort();
   for (const [, key, json] of source.matchAll(/^\s*(\w+): (\[".*"\]),$/gm)) {
@@ -88,6 +88,29 @@ test("every router check has a localized title and explanation selected by ID", 
     assert.match(check({ id: "usque_iface", title: "Интерфейс usque7" }).title, /usque7/);
     const unknown = { id: "future", title: "extra", detail: "<router>" };
     assert.deepEqual(check(unknown), unknown);
+  }
+});
+
+test("Opera Proxy, platform, CGI failures and uhttpd details in all four languages", () => {
+  const raw = Array.from(read("www/cgi-bin/api.cgi").matchAll(/opera_error "[^"]+" \w+ "([^"]+)"/g), m => m[1]);
+  assert.ok(raw.length >= 8);
+  const region = html.match(/<select id="operaRegion"[\s\S]*?<\/select>/)[0];
+  for (const lang of languages) {
+    const { t, message, check } = load(lang);
+    for (const code of ["EU", "AM", "AS"]) {
+      assert.ok(region.includes('value="' + code + '" data-i18n="opera' + code + '"'));
+      assert.match(t("opera" + code), new RegExp("\\(" + code + "\\)"));
+    }
+    assert.match(t("platformOpenWrt"), /OpenWrt/);
+    assert.match(t("platformKeenetic"), /Keenetic/);
+    assert.match(t("operaInstall", "/usr/bin/opera-proxy"), /\/usr\/bin\/opera-proxy/);
+    for (const text of raw) {
+      if (lang !== "en") assert.notEqual(message(text), text, text);
+    }
+    const panel = check({id: "panel", detail: "uhttpd pid 333, порт 8095"});
+    assert.match(panel.what, /uhttpd/);
+    assert.match(panel.detail, /333.*8095/);
+    if (lang !== "ru") assert.doesNotMatch(panel.detail, /порт/);
   }
 });
 
