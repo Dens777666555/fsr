@@ -341,10 +341,7 @@ fsr_backup_create() {
       fi
     done
   fi
-  if [ -d /opt/etc/smartdns ]; then
-    mkdir -p "$dest/smartdns"
-    cp -f /opt/etc/smartdns/*.conf "$dest/smartdns/" 2>/dev/null || true
-  fi
+  [ -f "$FSR_ETC/smartdns.conf" ] && cp -f "$FSR_ETC/smartdns.conf" "$dest/fsr-smartdns.conf" && chmod 600 "$dest/fsr-smartdns.conf" 2>/dev/null || true
   [ -f /opt/d2k/config ] && cp -f /opt/d2k/config "$dest/d2k.config"
   [ -f /opt/etc/init.d/S97usque ] && cp -f /opt/etc/init.d/S97usque "$dest/S97usque" && chmod 700 "$dest/S97usque" 2>/dev/null || true
   [ -f /opt/etc/fsr/lighttpd.conf ] && cp -f /opt/etc/fsr/lighttpd.conf "$dest/lighttpd.conf" && chmod 600 "$dest/lighttpd.conf" 2>/dev/null || true
@@ -357,10 +354,15 @@ fsr_backup_create() {
   printf 'TS=%s\nLABEL=%s\nREASON=%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')" "$label" "$reason" > "$dest/meta.txt"
   rm -f "$FSR_BACKUP/latest"
   ln -s "$dest" "$FSR_BACKUP/latest" 2>/dev/null || printf '%s\n' "$dest" > "$FSR_BACKUP/latest.path"
+  _arm_keep=""
+  [ -f "$FSR_RUN/arm.state" ] && _arm_keep="$(awk '{print $2}' "$FSR_RUN/arm.state" 2>/dev/null || echo '')"
   _cnt=0
   for _d in $(ls -1dt "$FSR_BACKUP"/auto-* 2>/dev/null); do
     _cnt=$((_cnt + 1))
-    [ "$_cnt" -gt 8 ] && rm -rf "$_d" 2>/dev/null || true
+    if [ "$_cnt" -gt 8 ]; then
+      [ -n "$_arm_keep" ] && [ "$(basename "$_d")" = "$_arm_keep" ] && continue
+      rm -rf "$_d" 2>/dev/null || true
+    fi
   done
   fsr_log "backup created: $label ($reason)"
   echo "$dest"
@@ -368,7 +370,13 @@ fsr_backup_create() {
 
 fsr_auto_checkpoint() {
   reason="${1:-Авто-точка}"
-  lbl="auto-$(date '+%Y%m%d-%H%M%S')"
+  _base="auto-$(date '+%Y%m%d-%H%M%S')-$$"
+  lbl="$_base"
+  _seq=1
+  while [ -d "$FSR_BACKUP/$lbl" ]; do
+    lbl="${_base}-${_seq}"
+    _seq=$((_seq + 1))
+  done
   fsr_backup_create "$lbl" "$reason" >/dev/null 2>&1 || true
   echo "$lbl"
 }

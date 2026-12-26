@@ -188,8 +188,8 @@ if [ ! -f /opt/etc/fsr/fsr.conf ]; then
     _rt=$((_rt - 1))
   done
   if [ "$_rt_found" = "0" ]; then
-    echo "[FSR] ВНИМАНИЕ: таблицы маршрутов 190-199 заняты; оставляю 199 (проверьте ROUTE_TABLE в /opt/etc/fsr/fsr.conf)."
-    _rt=199
+    echo "[FSR] ОШИБКА: все таблицы маршрутов 190-199 заняты сторонними правилами. Освободите одну из них или укажите свободную ROUTE_TABLE вручную; установка остановлена, чтобы не повредить сеть." >&2
+    exit 1
   fi
   fsr_set_conf ROUTE_TABLE "$_rt"
   if [ "$PROFILE" = "lite" ] || [ "$PROFILE" = "standard" ]; then

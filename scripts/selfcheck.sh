@@ -135,10 +135,12 @@ _dns_label="через роутер"
 if [ "${SMARTDNS_MODE:-external}" = "local" ]; then
   _sd_p="${SMARTDNS_PORT:-5354}"
   _sd_pid="$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null | tr -cd '0-9')"
-  if [ -n "$_sd_pid" ] && kill -0 "$_sd_pid" 2>/dev/null; then
-    add_check "dns" "ok" "Локальный SmartDNS" "127.0.0.1:${_sd_p} (pid $_sd_pid)" "Локальный резолвер SmartDNS FSR запущен и слушает порт ${_sd_p}"
+  _sd_sock=0
+  (netstat -tuln 2>/dev/null || ss -tuln 2>/dev/null || true) | grep -q "127\.0\.0\.1:${_sd_p} " && _sd_sock=1
+  if [ -n "$_sd_pid" ] && kill -0 "$_sd_pid" 2>/dev/null && [ "$_sd_sock" = "1" ]; then
+    add_check "dns" "ok" "Локальный SmartDNS" "127.0.0.1:${_sd_p} слушает (pid $_sd_pid)" "Локальный резолвер SmartDNS FSR запущен и принимает запросы на 127.0.0.1:${_sd_p}"
   else
-    add_check "dns" "fail" "Локальный SmartDNS" "процесс не запущен (порт ${_sd_p})" "Локальный резолвер SmartDNS FSR запущен и слушает порт ${_sd_p}"
+    add_check "dns" "fail" "Локальный SmartDNS" "не отвечает на 127.0.0.1:${_sd_p}" "Локальный резолвер SmartDNS FSR запущен и принимает запросы на 127.0.0.1:${_sd_p}"
   fi
 else
   if [ -n "$EXTERNAL_DNS_IP" ]; then

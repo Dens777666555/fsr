@@ -72,7 +72,7 @@ build_diag_text() {
       echo "=== FSR Full Diagnostic Bundle (Expert, sanitized for GitHub Issues) ==="
     fi
     echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)"
-    echo "FSR Version: 0.2.2 | Scope: $_scope"
+    echo "FSR Version: 0.2.3 | Scope: $_scope"
     echo "Model: $(fsr_detect_model)"
     echo "Arch: $(fsr_detect_arch) | RAM: $(fsr_detect_ram_mb) MB | Profile: $PROFILE"
     echo "Uptime: $(cat /proc/uptime 2>/dev/null) | Load: $(cat /proc/loadavg 2>/dev/null)"
@@ -508,7 +508,7 @@ EOF
   cat <<EOF
 {
   "ok": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "csrf_token": $CSRF_JSON,
   "rollback_armed": $ARMED_ROLLBACK,
   "ts": $NOW_TS,
@@ -625,7 +625,12 @@ case "$ACTION" in
         _atok="$(arm_rollback "$_cp")"
         fsr_set_conf MOD_TELEGRAM "$EN"
         fsr_load_conf
-        /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+        if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+          if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+            printf '{"ok":false,"error":"Не удалось применить маршруты Telegram"}\n'
+            exit 0
+          fi
+        fi
         fsr_log "toggle telegram -> $EN (backend=$TG_BACKEND)"
         printf '{"ok":true,"module":"%s","enable":%s,"armed":true,"arm_token":"%s"}\n' "$MOD" "$EN" "$_atok"
         exit 0
@@ -635,7 +640,12 @@ case "$ACTION" in
         _atok="$(arm_rollback "$_cp")"
         fsr_set_conf MOD_YOUTUBE_IPTV "$EN"
         fsr_load_conf
-        /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+        if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+          if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+            printf '{"ok":false,"error":"Не удалось применить маршруты WARP"}\n'
+            exit 0
+          fi
+        fi
         fsr_log "toggle youtube_iptv -> $EN"
         printf '{"ok":true,"module":"%s","enable":%s,"armed":true,"arm_token":"%s"}\n' "$MOD" "$EN" "$_atok"
         exit 0
@@ -654,7 +664,12 @@ case "$ACTION" in
       smartdns)
         fsr_set_conf MOD_SMARTDNS "$EN"
         fsr_load_conf
-        [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
+        if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
+          if ! /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1; then
+            printf '{"ok":false,"error":"Не удалось применить состояние локального SmartDNS"}\n'
+            exit 0
+          fi
+        fi
         fsr_log "toggle smartdns -> $EN (mode=$SMARTDNS_MODE)"
         ;;
       *)
@@ -734,7 +749,12 @@ case "$ACTION" in
         _atok="$(arm_rollback "$_cp")"
         fsr_set_conf TG_BACKEND "$BK"
         fsr_load_conf
-        /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+        if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+          if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+            printf '{"ok":false,"error":"Не удалось перестроить маршруты Telegram"}\n'
+            exit 0
+          fi
+        fi
         fsr_log "Telegram backend -> $BK"
         printf '{"ok":true,"backend":"%s","armed":true,"arm_token":"%s"}\n' "$BK" "$_atok"
         ;;
@@ -1326,12 +1346,15 @@ case "$ACTION" in
         fi
         ;;
       smartdns)
-        if [ -x /opt/etc/init.d/S38smartdns ]; then
-          /opt/etc/init.d/S38smartdns restart >/dev/null 2>&1 &
-          fsr_log "service restart: S38smartdns"
-          printf '{"ok":true,"service":"smartdns"}\n'
+        if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
+          if /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1; then
+            fsr_log "service restart: FSR isolated smartdns"
+            printf '{"ok":true,"service":"smartdns"}\n'
+          else
+            printf '{"ok":false,"error":"Не удалось перезапустить локальный SmartDNS FSR"}\n'
+          fi
         else
-          printf '{"ok":false,"error":"SmartDNS не установлен локально"}\n'
+          printf '{"ok":false,"error":"smartdns-sync.sh не найден"}\n'
         fi
         ;;
       *)
@@ -1588,7 +1611,7 @@ case "$ACTION" in
         ok: true,
         ts: $ts,
         items: [
-          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:$fsr_cur, available:false, note:"Локальная сборка v0.2.2"},
+          {id:"fsr", name:"FSR Панель", current:$fsr_cur, latest:$fsr_cur, available:false, note:"Локальная сборка v0.2.3"},
           {id:"d2k", name:"D2K (DPI)", current:$d2k_cur, latest:$d2k_lat, available:$d2k_av, note:$d2k_note},
           {id:"usque", name:"usque (MASQUE)", current:$usq_cur, latest:$usq_lat, available:$usq_av, note:$usq_note},
           {id:"smartdns", name:"SmartDNS", current:$sd_cur, latest:$sd_lat, available:$sd_av, note:$sd_note}
@@ -1635,7 +1658,12 @@ case "$ACTION" in
       _cp="$(fsr_auto_checkpoint "Перед правкой $FILE.list")"
       _atok="$(arm_rollback "$_cp")"
       mv "$TMP" "$TARGET"
-      /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1 || true
+      if ip link show "${USQUE_IFACE:-usque0}" 2>/dev/null | grep -q 'UP'; then
+        if ! /opt/share/fsr/scripts/routes-sync.sh up >/dev/null 2>&1; then
+          printf '{"ok":false,"error":"Список сохранён, но не удалось применить маршруты"}\n'
+          exit 0
+        fi
+      fi
       fsr_log "preset updated: $FILE.list"
       printf '{"ok":true,"name":"%s","armed":true,"arm_token":"%s"}\n' "$FILE" "$_atok"
     else
@@ -1723,7 +1751,12 @@ case "$ACTION" in
         _cp="$(fsr_auto_checkpoint "Перед сменой порта SmartDNS ($NP)")"
         fsr_set_conf SMARTDNS_PORT "$NP"
         fsr_load_conf
-        [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
+        if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
+          if ! /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1; then
+            printf '{"ok":false,"error":"Не удалось перезапустить SmartDNS на порту %s"}\n' "$NP"
+            exit 0
+          fi
+        fi
         fsr_log "SMARTDNS_PORT changed -> $NP"
         printf '{"ok":true,"service":"smartdns","port":%s}\n' "$NP"
         ;;

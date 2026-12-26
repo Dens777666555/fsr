@@ -147,5 +147,35 @@ else
   ok "api.cgi uses dynamic CSRF token validation"
 fi
 
+# 12. Two auto-checkpoints within the same second MUST get distinct directories
+CP1="$(fsr_auto_checkpoint "first")"
+CP2="$(fsr_auto_checkpoint "second")"
+if [ -n "$CP1" ] && [ -n "$CP2" ] && [ "$CP1" != "$CP2" ] && [ -d "$FSR_BACKUP/$CP1" ] && [ -d "$FSR_BACKUP/$CP2" ]; then
+  ok "fsr_auto_checkpoint produces unique directories within same second ($CP1 vs $CP2)"
+else
+  fail "fsr_auto_checkpoint collision: CP1=$CP1 CP2=$CP2"
+fi
+
+# 13. rollback.sh never touches foreign /opt/etc/smartdns
+if grep -q '/opt/etc/smartdns' "$ROOT_DIR/scripts/rollback.sh"; then
+  fail "rollback.sh still references foreign /opt/etc/smartdns"
+else
+  ok "rollback.sh is isolated from foreign /opt/etc/smartdns"
+fi
+
+# 14. S96fsr manages isolated SmartDNS lifecycle on start/stop
+if grep -q 'smartdns-sync.sh apply' "$ROOT_DIR/etc/init.d/S96fsr" && grep -q 'smartdns-sync.sh stop' "$ROOT_DIR/etc/init.d/S96fsr"; then
+  ok "S96fsr starts/stops isolated SmartDNS on boot/shutdown"
+else
+  fail "S96fsr missing smartdns-sync.sh lifecycle hooks"
+fi
+
+# 15. install.sh refuses to proceed if all route tables 190-199 are busy
+if grep -q 'exit 1' "$ROOT_DIR/install.sh" && grep -q '_rt_found' "$ROOT_DIR/install.sh"; then
+  ok "install.sh aborts safely when route tables 190-199 are exhausted"
+else
+  fail "install.sh missing safe abort for exhausted route tables"
+fi
+
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

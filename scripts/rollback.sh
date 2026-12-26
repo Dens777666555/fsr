@@ -68,8 +68,8 @@ fi
 if [ -f "$src/lighttpd.conf" ]; then
   cp -f "$src/lighttpd.conf" /opt/etc/fsr/lighttpd.conf && chmod 600 /opt/etc/fsr/lighttpd.conf 2>/dev/null || true
 fi
-if [ -d "$src/smartdns" ] && [ -d /opt/etc/smartdns ]; then
-  cp -f "$src/smartdns"/*.conf /opt/etc/smartdns/ 2>/dev/null || true
+if [ -f "$src/fsr-smartdns.conf" ]; then
+  cp -f "$src/fsr-smartdns.conf" "$FSR_ETC/smartdns.conf" && chmod 600 "$FSR_ETC/smartdns.conf" 2>/dev/null || ERR=1
 fi
 [ -f "$src/d2k.config" ] && [ -d /opt/d2k ] && cp -f "$src/d2k.config" /opt/d2k/config
 
@@ -83,7 +83,7 @@ elif [ -x /opt/etc/init.d/S97usque ]; then
   /opt/etc/init.d/S97usque restart >/dev/null 2>&1 || ERR=1
 fi
 if [ -x /opt/share/fsr/scripts/smartdns-sync.sh ]; then
-  /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
+  /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || ERR=1
 fi
 if [ "${FSR_PORT:-8095}" != "$OLD_PORT" ]; then
   LAN_IP="$(fsr_detect_lan_ip)"

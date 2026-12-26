@@ -64,6 +64,7 @@ start() {
   sleep 1
   if [ -f "$FSR_PID" ] && kill -0 "$(cat "$FSR_PID")" 2>/dev/null; then
     start_watchdog
+    [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
     fsr_log "web panel started on http://$(fsr_detect_lan_ip "$LAN_IFACE"):$FSR_PORT (pid $(cat "$FSR_PID"))"
     echo "fsr web started (pid $(cat "$FSR_PID"))"
   else
@@ -74,6 +75,7 @@ start() {
 
 stop() {
   stop_watchdog
+  [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh stop >/dev/null 2>&1 || true
   if [ -f "$FSR_PID" ]; then
     pid="$(cat "$FSR_PID")"
     kill "$pid" 2>/dev/null || true
