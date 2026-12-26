@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.4.2
+FSR_VERSION=0.4.3
 
 fsr_ensure_run_dir() {
   [ ! -L "$FSR_RUN" ] || return 1

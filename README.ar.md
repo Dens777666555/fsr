@@ -19,7 +19,7 @@
 
 - **خفيفة جداً دون Python:** `lighttpd` (أو `uhttpd` على OpenWrt) + POSIX `sh` + `jq` (حوالي 1.5–2 ميجابايت RAM).
 - **واجهة محلية بـ 5 لغات (مع دعم RTL الكامل):** الروسية، الإنجليزية، الصينية، العربية، والفارسية.
-- يعرض **FSR `v0.4.2`** مراحل تشغيل وكيل Opera وأسباب الإخفاق ويقترح خطوات لاستعادة الاتصال في الفحص الذاتي. تُجرى الاختبارات الـ49 على كل من POSIX sh وBusyBox sh. شغّل `sh install.sh --dry-run` قبل التثبيت.
+- يعرض **FSR `v0.4.3`** مراحل تشغيل وكيل Opera وأسباب الإخفاق ويقترح خطوات لاستعادة الاتصال في الفحص الذاتي. تُجرى الاختبارات الـ49 على كل من POSIX sh وBusyBox sh. شغّل `sh install.sh --dry-run` قبل التثبيت.
 
 ---
 
@@ -46,7 +46,7 @@
 
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.4.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.4.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run
 sh /tmp/fsr-src/install.sh
 ```
@@ -54,12 +54,12 @@ sh /tmp/fsr-src/install.sh
 </div>
 
 ### الطريقة ب: من أرشيف الإصدار مع التحقق من SHA-256
-نزّل **`fsr-v0.4.2.tar.gz`** و**`SHA256SUMS`** من [صفحة الإصدار v0.4.2](https://github.com/Dens777666555/fsr/releases/tag/v0.4.2)، انسخهما إلى `/tmp/` ثم نفّذ:
+نزّل **`fsr-v0.4.3.tar.gz`** و**`SHA256SUMS`** من [صفحة الإصدار v0.4.3](https://github.com/Dens777666555/fsr/releases/tag/v0.4.3)، انسخهما إلى `/tmp/` ثم نفّذ:
 
 <div dir="ltr">
 
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.2.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.3.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 </div>
@@ -76,7 +76,7 @@ http://192.168.1.1:8095
 
 ### الترقية اليدوية عبر SSH من إصدار سابق
 
-على أجهزة Keenetic أو Netcraze المزودة بنظام Entware، ضع الإصدار v0.4.2 في `/tmp/fsr-src`. لنقل إدارة `S97usque` الحالي إلى FSR استخدم الأمرين التاليين بدلاً من التثبيت المعتاد. يعرض الأول خطة التنفيذ فقط.
+على أجهزة Keenetic أو Netcraze المزودة بنظام Entware، ضع الإصدار v0.4.3 في `/tmp/fsr-src`. لنقل إدارة `S97usque` الحالي إلى FSR استخدم الأمرين التاليين بدلاً من التثبيت المعتاد. يعرض الأول خطة التنفيذ فقط.
 
 <div dir="ltr">
 

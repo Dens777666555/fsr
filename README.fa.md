@@ -19,7 +19,7 @@
 
 - **بسیار سبک و بدون Python:** `lighttpd` (یا `uhttpd` در OpenWrt) + POSIX `sh` + `jq` (حدود ۱.۵ تا ۲ مگابایت RAM).
 - **رابط آفلاین ۵ زبانه (با پشتیبانی کامل RTL):** روسی، انگلیسی، چینی ساده، عربی و فارسی.
-- **FSR `v0.4.2`** مراحل راه‌اندازی پراکسی Opera و دلیل خطاها را نشان می‌دهد و در بخش عیب‌یابی راه‌های بازیابی دسترسی را پیشنهاد می‌کند. هر ۴۹ آزمون در POSIX sh و BusyBox sh اجرا می‌شوند. پیش از نصب `sh install.sh --dry-run` را اجرا کنید.
+- **FSR `v0.4.3`** مراحل راه‌اندازی پراکسی Opera و دلیل خطاها را نشان می‌دهد و در بخش عیب‌یابی راه‌های بازیابی دسترسی را پیشنهاد می‌کند. هر ۴۹ آزمون در POSIX sh و BusyBox sh اجرا می‌شوند. پیش از نصب `sh install.sh --dry-run` را اجرا کنید.
 
 ---
 
@@ -46,7 +46,7 @@
 
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.4.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.4.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run
 sh /tmp/fsr-src/install.sh
 ```
@@ -54,12 +54,12 @@ sh /tmp/fsr-src/install.sh
 </div>
 
 ### روش ب: نصب از آرشیو انتشار با بررسی SHA-256
-فایل‌های **`fsr-v0.4.2.tar.gz`** و **`SHA256SUMS`** را از [صفحه انتشار v0.4.2](https://github.com/Dens777666555/fsr/releases/tag/v0.4.2) دریافت کرده، در `/tmp/` کپی کنید و اجرا نمایید:
+فایل‌های **`fsr-v0.4.3.tar.gz`** و **`SHA256SUMS`** را از [صفحه انتشار v0.4.3](https://github.com/Dens777666555/fsr/releases/tag/v0.4.3) دریافت کرده، در `/tmp/` کپی کنید و اجرا نمایید:
 
 <div dir="ltr">
 
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.2.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.4.3.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 </div>
@@ -76,7 +76,7 @@ http://192.168.1.1:8095
 
 ### ارتقای دستی نسخه‌های قبلی از طریق SSH
 
-روی روترهای Keenetic یا Netcraze با Entware، نسخهٔ v0.4.2 را در `/tmp/fsr-src` قرار دهید. برای سپردن مدیریت `S97usque` موجود به FSR، به‌جای نصب عادی دستورهای زیر را اجرا کنید. دستور اول فقط تغییرات را نمایش می‌دهد.
+روی روترهای Keenetic یا Netcraze با Entware، نسخهٔ v0.4.3 را در `/tmp/fsr-src` قرار دهید. برای سپردن مدیریت `S97usque` موجود به FSR، به‌جای نصب عادی دستورهای زیر را اجرا کنید. دستور اول فقط تغییرات را نمایش می‌دهد.
 
 <div dir="ltr">
 

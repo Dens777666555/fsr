@@ -1277,7 +1277,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.2</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.3</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -4018,7 +4018,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.4.2");
+        $("fsrVersion").textContent = "v" + (data.version || "0.4.3");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -4307,12 +4307,18 @@
           return;
         }
         const nodes = Array.isArray(res.nodes) ? res.nodes.slice() : [];
-        const score = (n) => {
-          const vals = [Number(n.h3_ms) || 0, Number(n.h2_ms) || 0].filter((v) => v > 0);
-          return vals.length ? Math.min(...vals) : 999999;
+        const mode = (lastStatus && lastStatus.config && lastStatus.config.usque_transport) || "auto";
+        const pickNode = (n) => {
+          const h3 = Number(n.h3_ms) || 0, h2 = Number(n.h2_ms) || 0;
+          if (mode === "h2") return h2 > 0 ? { tr: "h2", ms: h2 } : null;
+          if (mode === "h3") return h3 > 0 ? { tr: "h3", ms: h3 } : null;
+          if (h3 > 0 && (!h2 || h3 <= h2)) return { tr: "h3", ms: h3 };
+          if (h2 > 0) return { tr: "h2", ms: h2 };
+          return null;
         };
+        const score = (n) => { const p = pickNode(n); return p ? p.ms : 999999; };
         nodes.sort((a, b) => score(a) - score(b));
-        const okNodes = nodes.filter((n) => score(n) < 999999);
+        const okNodes = nodes.filter((n) => !!pickNode(n));
         const caps = res.capabilities || {};
         const capInfo = "HTTP/3: " + (caps.h3 ? "OK" : "—") + " · HTTP/2: " + (caps.h2 ? "OK" : "—");
         $("warpProbeSub").textContent = capInfo + " · " + okNodes.length + " / " + nodes.length;
@@ -4321,8 +4327,9 @@
         if (res.best) {
           const b = res.best;
           const bProto = b.transport === "h2" ? "HTTP/2" : "HTTP/3";
+          const bMs = b.latency_ms ?? b.ms ?? "";
           $("warpProbeBest").hidden = false;
-          $("warpProbeBest").innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"><div><strong class="ok-txt" dir="ltr">${esc(b.endpoint)}:${esc(b.port)}</strong> <span class="muted">(${esc(bProto)} · ${esc(b.ms)} ms)</span></div></div>`;
+          $("warpProbeBest").innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"><div><strong class="ok-txt" dir="ltr">${esc(b.endpoint)}:${esc(b.port)}</strong> <span class="muted">(${esc(bProto)} · ${esc(bMs)} ms)</span></div></div>`;
           $("warpProbeBestApply").hidden = false;
           $("warpProbeBestApply").disabled = !!lastStatus.rollback_armed;
         } else {
@@ -4332,10 +4339,9 @@
         }
         $("warpProbeList").innerHTML = nodes.map((n) => {
           const h3 = Number(n.h3_ms) || 0, h2 = Number(n.h2_ms) || 0;
-          const ok = h3 > 0 || h2 > 0;
-          const bestMs = ok ? (h3 > 0 && (!h2 || h3 <= h2) ? h3 : h2) : 0;
-          const bestTr = ok ? (h3 > 0 && (!h2 || h3 <= h2) ? "h3" : "h2") : "";
-          const det = ok
+          const picked = pickNode(n);
+          const ok = !!picked;
+          const det = (h3 > 0 || h2 > 0)
             ? ((h3 > 0 ? "H3 " + h3 + " ms" : "") + (h3 > 0 && h2 > 0 ? " · " : "") + (h2 > 0 ? "H2 " + h2 + " ms" : ""))
             : "—";
           return `<div class="sc-row ${ok ? "ok" : "skip"}">
@@ -4344,7 +4350,7 @@
               <div class="sc-what" dir="ltr">${esc(n.endpoint)}:${esc(n.port)}</div>
               <div class="sc-det" dir="ltr">${esc(det)}</div>
             </div>
-            ${ok ? `<button type="button" class="btn btn-sm btn-green" data-act="warp_apply_pick" data-v1="${esc(n.endpoint)}" data-v2="${esc(n.port)}" data-v3="${esc(bestTr)}" data-v4="${esc(bestMs)}">${esc(t("apply"))}</button>` : ""}
+            ${ok ? `<button type="button" class="btn btn-sm btn-green" data-act="warp_apply_pick" data-v1="${esc(n.endpoint)}" data-v2="${esc(n.port)}" data-v3="${esc(picked.tr)}" data-v4="${esc(picked.ms)}">${esc(t("apply"))}</button>` : ""}
           </div>`;
         }).join("");
       }
@@ -4403,7 +4409,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.4.2") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.4.3") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -4758,7 +4764,7 @@
           if (!btn.disabled) runRecommendation(act);
         } else if (act === "warp_apply_pick") {
           if (!btn.disabled && v1 && v2) {
-            nodeTest = Object.assign({}, nodeTest || {}, { best: { endpoint: v1, port: Number(v2), transport: v3 || "h3", ms: Number(v4) || 1 } });
+            nodeTest = Object.assign({}, nodeTest || {}, { best: { endpoint: v1, port: Number(v2), transport: v3 || "h3", latency_ms: Number(v4) || 1 } });
             transportAction("warp_apply");
           }
         } else if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_migrate_test"].includes(act)) {

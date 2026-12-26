@@ -172,14 +172,29 @@ fsr_probe_cache() (
 
 fsr_probe_requested() {
   _cache="$FSR_RUN/warp-probe.json"
-  [ -f "$_cache" ] && [ ! -L "$_cache" ] && fsr_probe_pick "$_cache" || return 1
-  _ts="$(jq -er '.ts | select(type=="number")' "$_cache")" || return 1
+  [ -f "$_cache" ] && [ ! -L "$_cache" ] || return 1
+  _ts="$(jq -er 'select(.ok==true) | .ts | select(type=="number")' "$_cache" 2>/dev/null)" || return 1
   case "$_ts" in ''|*[!0-9]*) return 1 ;; esac
   _now="$(date +%s)" || return 1
   [ "$_now" -ge "$_ts" ] && [ $((_now - _ts)) -le 300 ] || return 1
-  jq -se --arg ip "$PICK_IP" --argjson port "$PICK_PORT" --arg mode "$PICK_MODE" '
-    length==1 and (.[0] | type=="object" and .endpoint==$ip and .port==$port and .transport==$mode)
-  ' >/dev/null 2>&1
+  _pick="$(jq -sr '
+    select(length==1) | .[0] |
+    select(type=="object" and (.endpoint|type)=="string" and (.port|type)=="number" and .port==(.port|floor) and (.transport|type)=="string") |
+    "\(.endpoint) \(.port) \(.transport)"
+  ' 2>/dev/null)" || return 1
+  [ -n "$_pick" ] || return 1
+  read -r PICK_IP PICK_PORT PICK_MODE <<EOF
+$_pick
+EOF
+  fsr_warp_pair "$PICK_IP" "$PICK_PORT" || return 1
+  case "$PICK_MODE" in h2|h3) ;; *) return 1 ;; esac
+  [ "$USQUE_TRANSPORT" = auto ] || [ "$USQUE_TRANSPORT" = "$PICK_MODE" ] || return 1
+  jq -e --arg ip "$PICK_IP" --argjson port "$PICK_PORT" --arg mode "$PICK_MODE" '
+    any((.nodes // [])[];
+      .endpoint==$ip and .port==$port and
+      (($mode=="h3" and ((.h3_ms // 0) | type=="number") and (.h3_ms // 0) > 0) or
+       ($mode=="h2" and ((.h2_ms // 0) | type=="number") and (.h2_ms // 0) > 0)))
+  ' "$_cache" >/dev/null 2>&1
 }
 
 # The optional client is a one-shot test, never a manager for the live tunnel.
