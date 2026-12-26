@@ -19,6 +19,7 @@ case "${1:-status}" in
     sec="${3:-60}"
     case "$sec" in ''|*[!0-9]*) sec=60 ;; esac
     [ -n "$bid" ] || exit 1
+    [ ! -d "$ARM_FILE" ] && [ ! -L "$ARM_FILE" ] || exit 1
     # Preserve earliest unconfirmed checkpoint so chained changes roll back to last confirmed state
     orig_bid="$bid"
     if [ -f "$ARM_FILE" ]; then
@@ -27,7 +28,10 @@ case "${1:-status}" in
     fi
     token="${bid}-$(date +%s 2>/dev/null || echo 1)-$$"
     (umask 077; printf '%s %s\n' "$token" "$orig_bid" > "$ARM_FILE.$$") &&
-      mv -f "$ARM_FILE.$$" "$ARM_FILE" || exit 1
+      mv -f "$ARM_FILE.$$" "$ARM_FILE" || { rm -f "$ARM_FILE.$$"; exit 1; }
+    if [ ! -f "$ARM_FILE" ] || [ -L "$ARM_FILE" ] || [ "$(awk '{print $1}' "$ARM_FILE" 2>/dev/null || echo '')" != "$token" ]; then
+      exit 1
+    fi
     (
       sleep "$sec"
       # A confirmation or a newer timer can cancel this one while an update
@@ -51,7 +55,7 @@ case "${1:-status}" in
   confirm)
     req_tok="$(printf '%s' "${2:-}" | tr -cd 'A-Za-z0-9_-')"
     [ -n "$req_tok" ] || exit 1
-    if [ -f "$ARM_FILE" ]; then
+    if [ -f "$ARM_FILE" ] && [ ! -L "$ARM_FILE" ]; then
       cur_tok="$(awk '{print $1}' "$ARM_FILE" 2>/dev/null || echo '')"
       if [ "$cur_tok" = "$req_tok" ]; then
         rm "$ARM_FILE" 2>/dev/null || exit 2
@@ -61,7 +65,7 @@ case "${1:-status}" in
         exit 2
       fi
     fi
-    exit 0
+    exit 1
     ;;
   status)
     if [ -f "$ARM_FILE" ]; then

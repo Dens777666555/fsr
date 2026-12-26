@@ -363,7 +363,7 @@ fsr_update_panel_ready() (
 fsr_update_recover_panel() {
   trap '' INT TERM
   echo "FSR $UPD_TAG: $1, restoring the previous installation"
-  if fsr_update_restore_panel && fsr_update_panel_ready; then
+  if fsr_update_restore_panel && fsr_update_panel_ready "$FSR_VERSION"; then
     UPD_DISCARD_PREV=1
     fsr_update_panel_status rolled_back "$1"
     fsr_log "updater: FSR $UPD_TAG failed ($1), previous program restored"
