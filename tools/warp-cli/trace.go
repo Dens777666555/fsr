@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/metacubex/mipstack"
@@ -64,40 +65,66 @@ func parseTrace(r io.Reader) (observation, error) {
 	return exit, nil
 }
 
-// trace owns the CONNECT-IP link. Only the in-process stack has a route to
-// the probe. There is no kernel TUN, DNS lookup, host proxy or direct retry.
-func (p profile) trace(ctx context.Context, link *connectip.Conn) (observation, error) {
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	defer link.Close()
+// The bootstrap TCP socket and the final HTTPS trace both use a private
+// single-address stack. Only the verified final connection can take a host TUN.
+type warpStack struct {
+	ctx        context.Context
+	cancel     context.CancelCauseFunc
+	stack      *mipstack.Stack
+	link       *connectip.Conn
+	active     atomic.Pointer[tunDevice]
+	wg         sync.WaitGroup
+	senderDone chan struct{}
+}
+
+func (b *warpStack) close() {
+	b.cancel(nil)
+	b.stack.Close()
+	b.link.Close()
+	b.wg.Wait()
+}
+
+func (p profile) startStack(ctx context.Context, link *connectip.Conn) (*warpStack, error) {
 	link.SetAllowAnyRoute(true) // WARP does not advertise CONNECT-IP routes
 	stack, err := mipstack.New(mipstack.Config{LocalAddresses: []netip.Prefix{netip.PrefixFrom(p.local, 32)}, MTU: mtu})
 	if err != nil {
-		return observation{}, err
+		link.Close()
+		return nil, err
 	}
-	defer stack.Close()
 	if err := stack.Start(); err != nil {
-		return observation{}, err
+		stack.Close()
+		link.Close()
+		return nil, err
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	wg.Go(func() {
+	b := &warpStack{ctx: ctx, cancel: cancel, stack: stack, link: link, senderDone: make(chan struct{})}
+	b.wg.Go(func() {
 		for {
 			packet, err := link.ReadPacketZeroCopy()
 			if err == nil {
-				_, err = stack.Write([][]byte{packet}, 0)
+				if tun := b.active.Load(); tun != nil {
+					_, err = tun.Write(packet)
+				} else {
+					_, err = stack.Write([][]byte{packet}, 0)
+					if err != nil && b.active.Load() != nil {
+						continue
+					}
+				}
 			}
 			if err != nil {
-				cancel(fmt.Errorf("receive packet: %w", err))
+				cancel(errLoss)
 				return
 			}
 		}
 	})
-	wg.Go(func() {
+	b.wg.Go(func() {
+		defer close(b.senderDone)
 		buf, sizes := make([]byte, mtu), make([]int, 1)
 		for {
 			if _, err := stack.Read([][]byte{buf}, sizes, 0); err != nil {
-				cancel(err)
+				if b.active.Load() == nil {
+					cancel(err)
+				}
 				return
 			}
 			icmp, err := link.WritePacket(buf[:sizes[0]])
@@ -110,7 +137,91 @@ func (p profile) trace(ctx context.Context, link *connectip.Conn) (observation, 
 			}
 		}
 	})
+	return b, nil
+}
 
+// Keep one CONNECT-IP reader across the trace → TUN handoff.
+func (p profile) serve(ctx context.Context, link *connectip.Conn, a *attempt) (observation, error) {
+	b, err := p.startStack(ctx, link)
+	if err != nil {
+		a.diag.failed(ctx, traceExit, err, "stack_failed")
+		return observation{}, err
+	}
+	defer b.close()
+	ctx = b.ctx
+	exit, err := p.observe(ctx, b.stack)
+	if err != nil {
+		code := failureCode(ctx, err, "trace_failed")
+		a.diag.event(traceExit, code)
+		if a.migrated() && (code == "timeout" || errors.Is(context.Cause(ctx), errLoss)) {
+			if code == "timeout" {
+				a.diag.event(quicMigrate, "direct_timeout")
+			} else {
+				a.diag.event(quicMigrate, "direct_failed")
+			}
+			return observation{}, errMigration
+		}
+		return exit, fmt.Errorf("%w: %w", errTrace, err)
+	}
+	if a.migrated() {
+		// The first valid trace proves return traffic after donor shutdown.
+		a.diag.event(quicMigrate, "ok")
+	}
+	if a.expect != "" && exit.loc != a.expect {
+		a.diag.event(traceExit, "country_mismatch")
+		return exit, errMismatch
+	}
+	a.diag.event(traceExit, "ok")
+	if a.tun == "" {
+		return exit, nil
+	}
+	if !a.timer.Stop() || ctx.Err() != nil {
+		return exit, context.DeadlineExceeded
+	}
+	a.started = true
+	open := a.openTun
+	if open == nil {
+		open = openTun
+	}
+	tun, err := open(a.tun, p.local)
+	if err != nil {
+		return exit, errTun
+	}
+	defer tun.Close()
+	b.active.Store(tun)
+	b.stack.Close()
+	<-b.senderDone
+	b.wg.Go(func() {
+		buf := make([]byte, mtu)
+		for {
+			n, err := tun.Read(buf)
+			if err != nil || n == 0 {
+				b.cancel(errLoss)
+				return
+			}
+			icmp, err := link.WritePacket(buf[:n])
+			if err == nil && len(icmp) > 0 {
+				_, err = tun.Write(icmp)
+			}
+			if err != nil {
+				b.cancel(errLoss)
+				return
+			}
+		}
+	})
+	if a.event(ctx, "connected") != nil {
+		return exit, errTun
+	}
+	cleanup, err := a.publish(tun.index, exit)
+	if err != nil {
+		return exit, errTun
+	}
+	defer cleanup()
+	<-ctx.Done()
+	return exit, context.Cause(ctx)
+}
+
+func (p profile) observe(ctx context.Context, stack *mipstack.Stack) (observation, error) {
 	tr := &http.Transport{
 		DisableKeepAlives:  true,
 		DisableCompression: true,

@@ -9,38 +9,134 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"sync"
+	"os"
+	"strings"
 	"sync/atomic"
+	"time"
 )
 
-// Limit the method set: exposing ReadMsgUDP would bypass SOCKS framing.
-type relaySocket interface {
+// For the managed service populate the environment *after* exec. On Linux
+// even an unset inherited password can remain in /proc/PID/environ (ps e).
+// This is a literal three-line file, never a shell script.
+func importDonorEnv(path string) error {
+	data, err := readDonor(path)
+	if err != nil {
+		return errDonor
+	}
+	defer clear(data)
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(lines) != 3 {
+		return errDonor
+	}
+	for i, key := range []string{"WARP_DONOR_ADDR", "WARP_DONOR_USER", "WARP_DONOR_PASS"} {
+		name, value, ok := strings.Cut(lines[i], "=")
+		if !ok || name != key || strings.ContainsAny(value, "\r\x00") || os.Setenv(key, value) != nil {
+			return errDonor
+		}
+	}
+	return nil
+}
+
+type credentials struct{ user, pass string }
+
+func (v credentials) valid() bool {
+	return (v.user == "") == (v.pass == "") && len(v.user) <= 255 && len(v.pass) <= 255
+}
+
+// Offer a single method. A SOCKS proxy cannot downgrade authenticated access.
+func (v credentials) authenticate(c net.Conn) error {
+	if !v.valid() {
+		return errDonor
+	}
+	method := byte(0)
+	if v.user != "" {
+		method = 2
+	}
+	if _, err := c.Write([]byte{5, 1, method}); err != nil {
+		return err
+	}
+	var reply [2]byte
+	if _, err := io.ReadFull(c, reply[:]); err != nil {
+		return err
+	}
+	if reply != [2]byte{5, method} {
+		return errDonor
+	}
+	if method == 0 {
+		return nil
+	}
+	msg := append([]byte{1, byte(len(v.user))}, v.user...)
+	msg = append(msg, byte(len(v.pass)))
+	msg = append(msg, v.pass...)
+	defer clear(msg)
+	if _, err := c.Write(msg); err != nil {
+		return err
+	}
+	if _, err := io.ReadFull(c, reply[:]); err != nil {
+		return err
+	}
+	if reply != [2]byte{1, 0} {
+		return errDonor
+	}
+	return nil
+}
+
+type relaySession struct {
 	net.Conn
-	net.PacketConn
-	SetReadBuffer(int) error
-	SetWriteBuffer(int) error
+	control io.Closer
 }
 
-// association exposes only the WARP peer to QUIC. The connected UDP socket
-// filters traffic from other relays.
+// Only the WARP peer is exposed to QUIC. Retiring the relay releases both
+// the socket and its VPN stack, including any pending read.
 type association struct {
-	relaySocket
-	control   net.Conn
+	active    atomic.Pointer[relaySession]
+	local     net.Addr
 	target    *net.UDPAddr
-	header    [10]byte
-	retired   atomic.Bool
-	done      chan struct{}
-	closeOnce sync.Once
+	header    []byte
+	maxPacket int
 }
 
-func associate(ctx context.Context, donor, target netip.AddrPort) (*association, error) {
+func newAssociation(c net.Conn, control io.Closer, target netip.AddrPort) *association {
+	a := &association{local: c.LocalAddr(), target: net.UDPAddrFromAddrPort(target)}
+	a.active.Store(&relaySession{c, control})
+	return a
+}
+
+func (a *association) LocalAddr() net.Addr { return a.local }
+func (a *association) SetDeadline(t time.Time) error {
+	if s := a.active.Load(); s != nil {
+		return s.SetDeadline(t)
+	}
+	return nil
+}
+func (a *association) SetReadDeadline(t time.Time) error {
+	if s := a.active.Load(); s != nil {
+		return s.SetReadDeadline(t)
+	}
+	return nil
+}
+func (a *association) SetWriteDeadline(t time.Time) error {
+	if s := a.active.Load(); s != nil {
+		return s.SetWriteDeadline(t)
+	}
+	return nil
+}
+
+func (a *association) read(p []byte) (int, error) {
+	if s := a.active.Load(); s != nil {
+		return s.Read(p)
+	}
+	return 0, net.ErrClosed
+}
+
+func (v credentials) associate(ctx context.Context, donor, target netip.AddrPort) (*association, error) {
 	control, err := (&net.Dialer{}).DialContext(ctx, "tcp4", donor.String())
 	if err != nil {
 		return nil, fmt.Errorf("SOCKS5 control: %w", err)
 	}
 	stop := context.AfterFunc(ctx, func() { control.Close() })
 	defer stop()
-	relay, err := negotiate(control, donor.Addr())
+	relay, err := v.negotiate(control, donor.Addr())
 	if err != nil {
 		control.Close()
 		return nil, fmt.Errorf("SOCKS5 UDP ASSOCIATE: %w", err)
@@ -50,28 +146,18 @@ func associate(ctx context.Context, donor, target netip.AddrPort) (*association,
 		control.Close()
 		return nil, err
 	}
-	a := &association{
-		relaySocket: udp, control: control,
-		target: net.UDPAddrFromAddrPort(target), done: make(chan struct{}),
-	}
+	a := newAssociation(udp, control, target)
+	a.header = make([]byte, 10)
 	a.header[3] = 1 // RSV=0, FRAG=0, ATYP=IPv4
 	copy(a.header[4:8], target.Addr().AsSlice())
 	binary.BigEndian.PutUint16(a.header[8:], target.Port())
 	return a, nil
 }
 
-// RFC 1928, IPv4 with no authentication. An unknown client UDP address
-// must be represented by zeros in the UDP ASSOCIATE request.
-func negotiate(c net.Conn, peer netip.Addr) (netip.AddrPort, error) {
-	if _, err := c.Write([]byte{5, 1, 0}); err != nil {
+// RFC 1928 requires zeros for an unknown client UDP address.
+func (v credentials) negotiate(c net.Conn, peer netip.Addr) (netip.AddrPort, error) {
+	if err := v.authenticate(c); err != nil {
 		return netip.AddrPort{}, err
-	}
-	var method [2]byte
-	if _, err := io.ReadFull(c, method[:]); err != nil {
-		return netip.AddrPort{}, err
-	}
-	if method != [2]byte{5, 0} {
-		return netip.AddrPort{}, errors.New("no-auth method rejected")
 	}
 	if _, err := c.Write([]byte{5, 3, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
 		return netip.AddrPort{}, err
@@ -100,31 +186,28 @@ func negotiate(c net.Conn, peer netip.Addr) (netip.AddrPort, error) {
 func (a *association) ReadFrom(p []byte) (int, net.Addr, error) {
 	buf := make([]byte, len(a.header)+len(p)+1)
 	for {
-		n, err := a.Read(buf)
-		if a.retired.Load() {
-			// A read error on the original transport destroys *all* of its
-			// connections. Park its reader until the migrated session ends.
-			<-a.done
+		n, err := a.read(buf)
+		if a.active.Load() == nil {
 			return 0, nil, net.ErrClosed
 		}
 		if err != nil {
 			return 0, nil, err
 		}
-		if n <= len(a.header) || n == len(buf) || !bytes.Equal(buf[:10], a.header[:]) {
+		if n <= len(a.header) || n == len(buf) || !bytes.Equal(buf[:len(a.header)], a.header) {
 			continue // wrong peer, fragmented, truncated or malformed packet
 		}
-		return copy(p, buf[10:n]), a.target, nil
+		return copy(p, buf[len(a.header):n]), a.target, nil
 	}
 }
 
 func (a *association) WriteTo(p []byte, addr net.Addr) (int, error) {
 	dst, ok := addr.(*net.UDPAddr)
 	if !ok || dst.AddrPort() != a.target.AddrPort() {
-		return 0, errors.New("unexpected SOCKS5 destination")
+		return 0, errors.New("unexpected donor destination")
 	}
-	if !a.retired.Load() {
-		_, err := a.Write(append(a.header[:], p...))
-		if err != nil && !a.retired.Load() {
+	if s := a.active.Load(); s != nil {
+		_, err := s.Write(append(a.header[:], p...))
+		if err != nil && a.active.Load() != nil {
 			return 0, err
 		}
 	}
@@ -133,14 +216,13 @@ func (a *association) WriteTo(p []byte, addr net.Addr) (int, error) {
 }
 
 func (a *association) retire() {
-	if !a.retired.Swap(true) {
-		a.control.Close()
-		a.relaySocket.Close()
+	if s := a.active.Swap(nil); s != nil {
+		s.Conn.Close()
+		s.control.Close()
 	}
 }
 
 func (a *association) Close() error {
 	a.retire()
-	a.closeOnce.Do(func() { close(a.done) })
 	return nil
 }

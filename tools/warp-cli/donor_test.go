@@ -64,6 +64,40 @@ func serveDonor(t *testing.T, target netip.AddrPort) (netip.AddrPort, string, <-
 	return addr, relay.String(), closed
 }
 
+func TestStalledDonorHasIndependentLimit(t *testing.T) {
+	for _, tc := range []struct{ timeout, limit time.Duration }{
+		{350 * time.Millisecond, 350 * time.Millisecond},
+		{20 * time.Second, 15 * time.Second},
+	} {
+		t.Run(tc.timeout.String(), func(t *testing.T) {
+			tcp, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tcp.Close()
+			o := options{transport: "h3", donor: tcp.Addr().(*net.TCPAddr).AddrPort(), timeout: tc.timeout}
+			ctx, cancel := context.WithTimeout(t.Context(), tc.limit+3*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			start := time.Now()
+			go func() { done <- run(ctx, profile{}, o, io.Discard, io.Discard) }()
+			tcp.SetDeadline(start.Add(2 * time.Second))
+			c, err := tcp.AcceptTCP()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			c.SetReadDeadline(start.Add(tc.limit + 2*time.Second))
+			// Consume the greeting without returning a selected method.
+			n, err := io.Copy(io.Discard, c)
+			elapsed := time.Since(start)
+			if err != nil || n != 3 || elapsed < tc.limit-30*time.Millisecond || !errors.Is(<-done, context.DeadlineExceeded) || ctx.Err() != nil {
+				t.Fatalf("socket lifetime %v, expected %v", elapsed, tc.limit)
+			}
+		})
+	}
+}
+
 func TestMigration(t *testing.T) {
 	l := newLab(t, true)
 	addr, relay, closed := serveDonor(t, l.p.h3)
@@ -115,7 +149,7 @@ func TestDonorCancellation(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := associate(ctx, addr, netip.MustParseAddrPort("192.0.2.1:443"))
+		_, err := (credentials{}).associate(ctx, addr, netip.MustParseAddrPort("192.0.2.1:443"))
 		done <- err
 	}()
 	ln.SetDeadline(time.Now().Add(2 * time.Second))
@@ -153,7 +187,7 @@ func TestDonorRejection(t *testing.T) {
 			}
 		}()
 		c.SetDeadline(time.Now().Add(time.Second))
-		_, err := negotiate(c, netip.MustParseAddr("127.0.0.1"))
+		_, err := (credentials{}).negotiate(c, netip.MustParseAddr("127.0.0.1"))
 		c.Close()
 		if err == nil || errors.Is(err, io.EOF) || strings.Contains(err.Error(), "timeout") {
 			t.Fatalf("invalid reply %v: %v", reply, err)

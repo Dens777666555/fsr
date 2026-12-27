@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.5.3
+FSR_VERSION=0.6.0
 FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 
 fsr_ensure_run_dir() {
@@ -94,6 +94,7 @@ fsr_valid_conf_key() {
     EXTERNAL_DNS_IP|SMARTDNS_AI_ENABLED|SMARTDNS_AI_PROVIDER|SMARTDNS_DOH_ENABLED|\
     SMARTDNS_GAMING_ENABLED|SMARTDNS_PORT|FSR_LOG_VERBOSE|WARP_AUTO_FAILOVER|\
     WARP_WATCHDOG|USQUE_TRANSPORT|USQUE_ENDPOINT|USQUE_PORT|USQUE_SNI|\
+    WARP_EXIT_MODE|WARP_EXIT_COUNTRY|WARP_EXIT_FALLBACK|\
     WARP_DONOR_SOCKS|OPERA_AUTO_FALLBACK|GOMEMLIMIT_MB|OPERA_ENABLED|OPERA_REGION)
       return 0 ;;
     *)
@@ -192,6 +193,9 @@ fsr_load_conf() {
   USQUE_ENDPOINT=""
   USQUE_PORT=""
   USQUE_SNI=""
+  WARP_EXIT_MODE=auto
+  WARP_EXIT_COUNTRY=""
+  WARP_EXIT_FALLBACK=usque
   WARP_DONOR_SOCKS=""
   WARP_WATCHDOG="1"
   USQUE_TRANSPORT="auto"
@@ -220,6 +224,7 @@ fsr_load_conf() {
       \'*\') _v="${_v#\'}"; _v="${_v%\'}" ;;
     esac
     case "$_k" in
+      WARP_EXIT_MODE|WARP_EXIT_COUNTRY|WARP_EXIT_FALLBACK|\
       USQUE_ENDPOINT|USQUE_PORT|USQUE_SNI|OPERA_AUTO_FALLBACK|WARP_DONOR_SOCKS)
         case "$_v" in *[!A-Za-z0-9.:_-]*) continue ;; esac ;;
     esac
@@ -258,6 +263,9 @@ fsr_load_conf() {
         if [ -z "$_v" ] || fsr_valid_sni "$_v"; then USQUE_SNI="$_v"; fi ;;
       OPERA_AUTO_FALLBACK)     case "$_v" in 0|1) OPERA_AUTO_FALLBACK="$_v" ;; esac ;;
       WARP_DONOR_SOCKS)        if fsr_valid_donor "$_v"; then WARP_DONOR_SOCKS="$_v"; fi ;;
+      WARP_EXIT_MODE)          case "$_v" in auto|vpngate|wg|socks5) WARP_EXIT_MODE="$_v" ;; esac ;;
+      WARP_EXIT_COUNTRY)       case "$_v" in [A-Z][A-Z]|'') WARP_EXIT_COUNTRY="$_v" ;; esac ;;
+      WARP_EXIT_FALLBACK)      case "$_v" in usque|opera) WARP_EXIT_FALLBACK="$_v" ;; esac ;;
       GOMEMLIMIT_MB)           GOMEMLIMIT_MB="$_v" ;;
     esac
   done < "$FSR_CONF"
@@ -267,6 +275,11 @@ fsr_set_conf() (
   key="$1"
   fsr_valid_conf_key "$key" || exit 1
   if [ "$key" = USQUE_SNI ] && [ -n "$2" ]; then fsr_valid_sni "$2" || exit 1; fi
+  case "$key" in
+    WARP_EXIT_MODE) case "$2" in auto|vpngate|wg|socks5) ;; *) exit 1 ;; esac ;;
+    WARP_EXIT_COUNTRY) case "$2" in [A-Z][A-Z]|'') ;; *) exit 1 ;; esac ;;
+    WARP_EXIT_FALLBACK) case "$2" in usque|opera) ;; *) exit 1 ;; esac ;;
+  esac
   val="$(fsr_sanitize_conf_val "$2")" || exit 1
   umask 077
   mkdir -p "${FSR_CONF%/*}" || exit 1
@@ -461,6 +474,7 @@ fsr_snapshot_manifest() (
   set +f
   LC_ALL=C; export LC_ALL
   for _file in fsr.conf presets/*.list fsr-smartdns.conf lighttpd.conf S97usque \
+      warp-exit.files warp-donor.wg warp-donor.env \
       usque/config.json usque/routes.sh usque/on-connect.sh usque/on-disconnect.sh \
       takeover/on-connect.sh takeover/on-disconnect.sh takeover/adopt takeover/usque.owned; do
     [ ! -L "$_file" ] || exit 1
@@ -514,6 +528,11 @@ fsr_backup_create() (
   trap 'exit 1' HUP INT TERM
   mkdir "$stage/presets" || exit 1
   fsr_backup_file "$FSR_CONF" "$stage/fsr.conf" 600 || exit 1
+  # A sealed marker distinguishes "no saved donor" from older snapshots.
+  printf '1\n' > "$stage/warp-exit.files" || exit 1
+  for _name in warp-donor.wg warp-donor.env; do
+    fsr_backup_file "$FSR_ETC/$_name" "$stage/$_name" 600 || exit 1
+  done
   [ ! -L "$FSR_PRESETS" ] || exit 1
   if [ -e "$FSR_PRESETS" ]; then
     [ -d "$FSR_PRESETS" ] && [ -r "$FSR_PRESETS" ] && [ -x "$FSR_PRESETS" ] || exit 1
@@ -608,6 +627,7 @@ fsr_owns_pid() {
   tr '\000' '\n' 2>/dev/null < "/proc/$1/cmdline" |
     awk -v kind="$2" -v etc="$FSR_ETC" -v run="$FSR_RUN" -v www="$FSR_WWW" \
         -v httpd="$FSR_HTTPD" -v wd="$FSR_SCRIPTS/usque-watchdog.sh" \
+        -v cli="$FSR_SBIN/warp-cli" -v iface="${USQUE_IFACE:-usque0}" -v event="$FSR_SCRIPTS/warp-country.sh" \
         -v bin="$FSR_USQUE_BIN" -v dir="$FSR_USQUE_DIR" -v standard="$FSR_WARP_DEFAULT_SNI" '
       NR==1 { exe=$0; name=exe; sub(/^.*\//,"",name) }
       NR==2 { first=$0 }
@@ -619,15 +639,26 @@ fsr_owns_pid() {
       prev=="-c" && ($0==dir "/config.json" || $0==run "/usque-profile.json") {cfg=1}
       prev=="--on-connect" && $0==dir "/on-connect.sh" {hook=1}
       $0=="nativetun" {tun=1}
-      $0=="-s" {sni_flags++}
-      prev=="-s" {sni=$0; sni_values++}
+      exe==cli && NR%2==0 {
+        if ($0 !~ /^-(config|tun|status-file|route-hook|sni|port|endpoint|transport|timeout|donor|ovpn|ovpn-route|wg|expect)$/) bad=1
+        if ($0!="-ovpn" && ++seen[$0]>1) bad=1
+      }
+      prev=="-ovpn-route" && $0!="auto" {bad=1}
+      prev=="-config" && $0==dir "/config.json" {profile++}
+      prev=="-tun" && $0==iface {device++}
+      prev=="-status-file" && $0==run "/usque-loc" {status++}
+      prev=="-route-hook" && $0==event {callback++}
+      $0=="-s" || $0=="-sni" {sni_flags++}
+      prev=="-s" || prev=="-sni" {sni=$0; sni_values++}
       {prev=$0}
       END {
         if (kind=="panel") exit !(name==httpd && ((name=="lighttpd" && light) || (name=="uhttpd" && web)))
         if (kind=="watchdog") exit !((exe==wd && first=="loop") ||
           ((name=="sh" || name=="ash") && first==wd && second=="loop"))
+        owned_cli=(exe==cli && !bad && NR%2==1 && profile==1 && device==1 && status==1 && callback==1)
+        if (kind=="warp-cli") exit !owned_cli
         if (kind=="usque" || kind=="usque_sni") {
-          if (!(exe==bin && cfg && hook && tun)) exit 1
+          if (!owned_cli && !(exe==bin && cfg && hook && tun)) exit 1
           if (kind=="usque_sni") {
             if (sni_flags>1 || sni_flags!=sni_values) exit 1
             print (sni_flags ? sni : standard)
@@ -676,7 +707,7 @@ fsr_stop_pid() (
 # Runtime flags and probe candidates are private, atomic and never sourced.
 fsr_warp_state() (
   umask 077
-  case "$1" in usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
+  case "$1" in warp-exit-failed|usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
   [ ! -d "$FSR_RUN/$1" ] || exit 1
   tmp="$(mktemp "$FSR_RUN/$1.XXXXXX")" || exit 1
   trap 'rm -f "$tmp"' 0
@@ -752,12 +783,36 @@ fsr_warp_profile() (
     chmod 600 "$tmp" && mv -f "$tmp" "$FSR_RUN/usque-profile.json"
 )
 
+fsr_warp_cli_installed() {
+  [ -f "$FSR_SBIN/warp-cli" ] && [ -x "$FSR_SBIN/warp-cli" ] && [ ! -L "$FSR_SBIN/warp-cli" ]
+}
+
+fsr_warp_cli_running() (
+  fsr_warp_pidfile
+  fsr_pid_running "$_pidfile" warp-cli
+)
+
+fsr_warp_process_pid() (
+  if fsr_usque_managed; then
+    fsr_warp_pidfile
+    fsr_pid_running "$_pidfile" usque && printf '%s\n' "$_fsr_pid"
+  else
+    pidof usque 2>/dev/null | awk '{print $1}'
+  fi
+)
+
 # Shared by the managed Keenetic and procd launchers. Leave the registered
 # WARP profile untouched and keep the PID of the foreground tunnel.
 fsr_exec_usque() {
   fsr_usque_managed && fsr_valid_ifname "$USQUE_IFACE" && fsr_ensure_run_dir || return 1
   umask 077
   export GOMEMLIMIT="${GOMEMLIMIT_MB}MiB"
+  if [ "$WARP_EXIT_MODE" != auto ] && [ ! -e "$FSR_RUN/warp-exit-failed" ]; then
+    . "$FSR_SCRIPTS/warp-country.sh" || return 1
+    # A preparation failure must not leave the router without its regular tunnel.
+    fsr_exit_launch live "$FSR_RUN" "$FSR_ETC" ||
+      fsr_warp_state warp-exit-failed "${EXIT_REASON:-donor_failed}" || return 1
+  fi
   fsr_warp_effective
   _cfg="$FSR_USQUE_DIR/config.json"
   if [ -n "$WARP_IP" ]; then
@@ -829,14 +884,14 @@ fsr_warp_trace() {
 }
 
 fsr_cache_warp_trace() {
-  # Format: timestamp interface:ifindex country colo. A dash is a negative result.
+  # timestamp interface:ifindex country colo [warp]. Read older caches too.
   _trace_fields="$(printf '%s\n' "$2" | tr -d '\r' | awk -F= '
     $1=="warp" {warp=$2}
     $1=="loc" && $2 ~ /^[A-Z][A-Z]$/ {loc=$2}
     $1=="colo" && $2 ~ /^[A-Z][A-Z][A-Z]$/ {colo=$2}
     END {
-      if (warp!="on" && warp!="plus") {loc=""; colo=""}
-      print (loc ? loc : "-"), (colo ? colo : "-")
+      if (warp!="on" && warp!="plus") {print "- -"; exit}
+      print (loc ? loc : "-"), (colo ? colo : "-"), warp
     }')"
   _trace_idx="$(cat "/sys/class/net/$1/ifindex" 2>/dev/null || echo 0)"
   (umask 077
@@ -847,7 +902,8 @@ fsr_cache_warp_trace() {
 
 fsr_read_warp_trace() {
   [ -r "$FSR_RUN/usque-loc" ] || return 1
-  IFS=' ' read -r _time _link _loc _colo < "$FSR_RUN/usque-loc" || return 1
+  IFS=' ' read -r _time _link _loc _colo _warp < "$FSR_RUN/usque-loc" || return 1
+  case "$_warp" in ''|on|plus) ;; *) return 1 ;; esac
   case "$_time" in ''|*[!0-9]*) return 1 ;; esac
   [ "$_link" = "$1:$(cat "/sys/class/net/$1/ifindex" 2>/dev/null || echo 0)" ] || return 1
   _ttl=600
@@ -862,10 +918,14 @@ fsr_warp_location() {
   USQUE_LOC=""
   USQUE_COLO=""
   if [ "$2" != true ]; then
+    if fsr_warp_cli_running; then return 0; fi
     [ ! -f "$FSR_RUN/usque-loc" ] || rm -f "$FSR_RUN/usque-loc"
     return 0
   fi
   if ! fsr_read_warp_trace "$1"; then
+    # A newly created CLI TUN publishes its own already-verified observation.
+    # Do not race it with a second curl between interface creation and publish.
+    if [ ! -s "$FSR_RUN/usque-loc" ] && fsr_warp_cli_running; then return 0; fi
     # Write a short-lived negative entry before the request so a stalled
     # request cannot cause a new probe from every concurrent browser poll.
     fsr_cache_warp_trace "$1" "" || return 1

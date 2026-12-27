@@ -4,3 +4,7 @@
 /config*.json
 *.key
 *.pem
+*.ovpn
+*.wg
+*.conf
+*.env

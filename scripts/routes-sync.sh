@@ -172,7 +172,7 @@ delete_rule() {
 }
 
 rules_flush_table() {
-  rm -f "$FSR_RUN/usque-loc" || return 1
+  fsr_warp_cli_running || rm -f "$FSR_RUN/usque-loc" || return 1
   [ ! -L "$APPLIED" ] && [ ! -L "$EXCL_STATE" ] || return 1
   [ -e "$APPLIED" ] || [ -e "$EXCL_STATE" ] || return 0
   RULES="$(ip rule show 2>/dev/null)" || return 1

@@ -7,6 +7,7 @@ FSR_SCRIPTS="$(cd "$(dirname "$0")/../../scripts" && pwd)" || exit 1
 FSR_LIB="$FSR_SCRIPTS/lib.sh"
 . "$FSR_LIB"
 . "$FSR_SCRIPTS/opera-proxy.sh"
+. "$FSR_SCRIPTS/warp-country.sh"
 fsr_load_conf
 fsr_ensure_run_dir || exit 1
 
@@ -48,7 +49,8 @@ sanitize_text() {
     {
       line = $0;
       low = tolower(line);
-      if (index(low, "private_key") > 0 || index(low, "access_token") > 0 || index(low, "secret") > 0 || index(low, "password") > 0 || index(low, "license_key") > 0 || index(low, "authorization:") > 0 || index(low, "cookie:") > 0 || index(low, "bearer ") > 0) {
+      if (low ~ /warp[-_]donor|privatekey|presharedkey|publickey|<key>|vpngate-cache|(^|[[:space:]])endpoint[[:space:]]*=/ ||
+          index(low, "private_key") > 0 || index(low, "access_token") > 0 || index(low, "secret") > 0 || index(low, "password") > 0 || index(low, "license_key") > 0 || index(low, "authorization:") > 0 || index(low, "cookie:") > 0 || index(low, "bearer ") > 0) {
         print "[REDACTED SECRET LINE]";
         next;
       }
@@ -91,7 +93,8 @@ build_diag_text() {
     if [ "$_scope" != fsr ] && fsr_d2k_present; then _plist="$_plist d2kd d2kc d2ktg"; fi
     if [ "$_scope" != fsr ] && [ "$FSR_PLATFORM" != openwrt ]; then _plist="$_plist smartdns"; fi
     for p in $_plist; do
-      pid="$(pidof "$p" 2>/dev/null | awk '{print $1}')"
+      if [ "$p" = usque ]; then pid="$(fsr_warp_process_pid)"
+      else pid="$(pidof "$p" 2>/dev/null | awk '{print $1}')"; fi
       rss="0"
       [ -n "$pid" ] && [ -r "/proc/$pid/status" ] && rss="$(awk '/^VmRSS:/ {print $2 " kB"; exit}' "/proc/$pid/status")"
       echo "  $p: pid=${pid:-stopped} rss=$rss"
@@ -280,6 +283,8 @@ proc_info_json() {
   if [ "$name" = "$FSR_HTTPD" ]; then
     pid=""
     if fsr_pid_running "$FSR_PID" panel; then pid="$(cat "$FSR_PID")"; fi
+  elif [ "$name" = usque ]; then
+    pid="$(fsr_warp_process_pid)"
   else
     pid="$(pidof "$match_pat" 2>/dev/null | awk '{print $1}')"
   fi
@@ -666,7 +671,7 @@ EOF
   [ -n "$D2K_JSON" ] || D2K_JSON="$D2K_DEFAULT"
 
   fsr_warp_location "$IFACE" "$USQUE_UP"
-  if [ "$RX_NOW" != 0 ] && [ "$USQUE_UP" = true ] && [ -z "$USQUE_COLO" ] && [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/usque.log ]; then
+  if [ "$RX_NOW" != 0 ] && [ "$USQUE_UP" = true ] && [ -z "$USQUE_COLO" ] && [ "$FSR_PLATFORM" != openwrt ] && ! fsr_warp_cli_running && [ -r /tmp/usque.log ]; then
     c="$(tail -n 60 /tmp/usque.log 2>/dev/null | awk '/colo=/ { for (i=1;i<=NF;i++) if ($i ~ /^colo=/) { v=$i; break } } END { print v }' | cut -d= -f2 | tr -d '",;')"
     case "$c" in [A-Z][A-Z][A-Z]) USQUE_COLO="$c" ;; esac
   fi
@@ -675,9 +680,15 @@ EOF
   USQUE_ACTIVE_SNI=""
   WARP_PORT=""
   WARP_MODE=""
+  EXIT_ACTIVE=false
   if fsr_usque_managed; then
     USQUE_MANAGED=true
-    fsr_warp_effective
+    if fsr_warp_cli_running; then
+      USQUE_TRANSPORT=h3 fsr_warp_effective
+      if [ "$USQUE_UP" = true ] && [ -n "$USQUE_LOC" ] && [ -n "$USQUE_COLO" ]; then EXIT_ACTIVE=true; fi
+    else
+      fsr_warp_effective
+    fi
     USQUE_EP="$WARP_IP"
     USQUE_ACTIVE_SNI="$(fsr_warp_active_sni)" || USQUE_ACTIVE_SNI=""
   fi
@@ -688,7 +699,11 @@ EOF
   fi
   WARP_FAIL_OPEN=false; WARP_CLI=false; WARP_DONOR=false
   [ ! -f "$FSR_RUN/usque-failopen" ] || WARP_FAIL_OPEN=true
-  if [ -x "$FSR_SBIN/warp-cli" ] && [ -f "$FSR_SBIN/warp-cli" ]; then WARP_CLI=true; fi
+  if fsr_warp_cli_installed; then WARP_CLI=true; fi
+  EXIT_WG=false; EXIT_SOCKS=false
+  if fsr_exit_saved "$FSR_ETC/warp-donor.wg"; then EXIT_WG=true; fi
+  if fsr_exit_saved "$FSR_ETC/warp-donor.env"; then EXIT_SOCKS=true; fi
+  EXIT_FAILURE="$(fsr_exit_failure)" || EXIT_FAILURE=""
   [ -z "$WARP_DONOR_SOCKS" ] || WARP_DONOR=true
   OPERA_JSON="$(fsr_opera_status)"
   ACTIVE_TUNNEL=none
@@ -727,11 +742,11 @@ EOF
   else
     LOG_LIMIT=35
     [ "$FSR_LOG_VERBOSE" = "1" ] && LOG_LIMIT=80
-    LOGS_FSR="$( ([ -r /tmp/fsr.log ] && tail -n "$LOG_LIMIT" /tmp/fsr.log) 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
-    LOGS_USQUE="$( ([ -r /tmp/usque.log ] && tail -n 25 /tmp/usque.log | awk '{print "[usque] " $0}') 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    LOGS_FSR="$( ([ -r /tmp/fsr.log ] && tail -n "$LOG_LIMIT" /tmp/fsr.log) 2>/dev/null | sanitize_text | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+    LOGS_USQUE="$( ([ -r /tmp/usque.log ] && tail -n 25 /tmp/usque.log | awk '{print "[usque] " $0}') 2>/dev/null | sanitize_text | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
     LOGS_D2K='[]'
     if [ "$D2K_PRESENT" = true ]; then
-      LOGS_D2K="$( { [ -r /opt/d2k/log/d2kd.log ] && tail -n 20 /opt/d2k/log/d2kd.log | awk '{print "[d2kd] " $0}'; [ -r /opt/d2k/log/service.log ] && tail -n 10 /opt/d2k/log/service.log | awk '{print "[d2k] " $0}'; } 2>/dev/null | tail -n 25 | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
+      LOGS_D2K="$( { [ -r /opt/d2k/log/d2kd.log ] && tail -n 20 /opt/d2k/log/d2kd.log | awk '{print "[d2kd] " $0}'; [ -r /opt/d2k/log/service.log ] && tail -n 10 /opt/d2k/log/service.log | awk '{print "[d2k] " $0}'; } 2>/dev/null | tail -n 25 | sanitize_text | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
     fi
     LOGS_JSON="$(jq -cn --argjson a "$LOGS_FSR" --argjson b "$LOGS_USQUE" --argjson c "$LOGS_D2K" '$a + $b + $c' 2>/dev/null || echo '[]')"
   fi
@@ -854,6 +869,16 @@ EOF
     "opera_auto_fallback": $OPERA_AUTO_FALLBACK,
     "gomemlimit_mb": $GOMEMLIMIT_MB,
     "route_table": $TABLE
+  },
+  "warp_exit": {
+    "mode": "$WARP_EXIT_MODE",
+    "country": "$WARP_EXIT_COUNTRY",
+    "fallback": "$WARP_EXIT_FALLBACK",
+    "installed": $WARP_CLI,
+    "active": $EXIT_ACTIVE,
+    "reason": "$EXIT_FAILURE",
+    "wg_saved": $EXIT_WG,
+    "socks_saved": $EXIT_SOCKS
   },
   "usque": {
     "up": $USQUE_UP,
@@ -999,6 +1024,7 @@ case "$ACTION" in
 esac
 case "$ACTION" in
   backup|opera_status|opera_enable|opera_region|opera_auto_fallback|opera_install|\
+  warp_countries|warp_exit_test|warp_exit_apply|warp_donor_delete|warp_cli_install|\
   set_warp_sni|warp_probe|warp_apply|warp_migrate_test|\
   fsr_update_install|usque_update_install|smartdns_update_install) ;;
   *) DEFER_HEADERS=0; header_json ;;
@@ -1015,6 +1041,91 @@ case "$ACTION" in
     else
       emit_status
     fi
+    ;;
+  warp_countries|warp_exit_test|warp_exit_apply|warp_donor_delete)
+    require_managed_tunnel
+    [ ! -e "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
+    umask 077
+    _exit_dir="$(mktemp -d "$FSR_RUN/exit.XXXXXX")" || config_error
+    trap 'rm -rf "$_exit_dir"; fsr_update_unlock' 0
+    read_post_body > "$_exit_dir/body" || config_error
+    case "$ACTION" in
+      warp_countries)
+        _refresh="$(jq -sr 'if length==1 and (.[0]|type)=="object" and
+          (.[0].refresh|type)=="boolean" then .[0].refresh else "invalid" end' "$_exit_dir/body" 2>/dev/null)"
+        case "$_refresh" in
+          true) fsr_gate_refresh || api_error "502 Bad Gateway" catalog_unavailable "VPN Gate catalogue unavailable" ;;
+          false) ;;
+          *) api_error "400 Bad Request" bad_input "Invalid catalogue request" ;;
+        esac
+        _countries="$(fsr_gate_countries)" || api_error "502 Bad Gateway" catalog_unavailable "Invalid VPN Gate cache"
+        response_headers
+        printf '%s\n' "$_countries" | jq -c '.+{ok:true}'
+        exit 0 ;;
+      warp_donor_delete)
+        _mode="$(jq -ser 'select(length==1) | .[0].mode | select(.=="wg" or .=="socks5")' "$_exit_dir/body" 2>/dev/null)" ||
+          api_error "400 Bad Request" bad_input "Unknown donor"
+        [ "$_mode" != "$WARP_EXIT_MODE" ] || api_error "409 Conflict" donor_active "Switch the live tunnel first"
+        case "$_mode" in wg) _file=warp-donor.wg ;; socks5) _file=warp-donor.env ;; esac
+        [ ! -L "$FSR_ETC/$_file" ] && rm -f "$FSR_ETC/$_file" || config_error
+        response_headers
+        echo '{"ok":true}'
+        exit 0 ;;
+    esac
+    fsr_exit_input "$_exit_dir" || api_error "400 Bad Request" bad_exit "Invalid or missing exit settings"
+    if [ "$EXIT_MODE" != auto ] || [ "$ACTION" = warp_exit_test ]; then
+      fsr_warp_cli_installed || api_error "409 Conflict" missing_cli "Install warp-cli first"
+    fi
+    if [ "$EXIT_MODE" = vpngate ]; then
+      fsr_gate_cached || fsr_gate_refresh || api_error "502 Bad Gateway" catalog_unavailable "VPN Gate catalogue unavailable"
+      jq -e --arg cc "$EXIT_COUNTRY" 'any(.countries[]; .cc==$cc and (.servers|length)>0)' \
+        "$FSR_RUN/vpngate-cache.json" >/dev/null 2>&1 || api_error "409 Conflict" no_servers "No servers for this country"
+    fi
+    if [ "$ACTION" = warp_exit_test ]; then
+      . "$FSR_SCRIPTS/warp-probe.sh"
+      _migrated=true
+      if [ "$EXIT_MODE" = auto ]; then _migrated=false; fi
+      if ! ( WARP_EXIT_MODE="$EXIT_MODE"; WARP_EXIT_COUNTRY="$EXIT_COUNTRY"
+             fsr_exit_launch test "$_exit_dir" "$EXIT_ETC"
+           ) > "$_exit_dir/result" 2> "$_exit_dir/error"; then
+        _cause="$(awk 'NR==1 && NF==2 && $1=="warp-cli:" {print $2}' "$_exit_dir/error")"
+        _cause="$(fsr_exit_reason "$_cause")" || _cause=connection_failed
+        api_error "502 Bad Gateway" "$_cause" "Could not confirm the WARP exit"
+      fi
+      _trace="$(fsr_warp_result "$_migrated" < "$_exit_dir/result")" ||
+        api_error "502 Bad Gateway" trace_failed "Invalid exit trace"
+      if [ "$EXIT_MODE" = vpngate ] && [ "$(printf '%s' "$_trace" | jq -r .loc)" != "$EXIT_COUNTRY" ]; then
+        api_error "502 Bad Gateway" country_mismatch "Exit country mismatch"
+      fi
+      response_headers
+      printf '%s\n' "$_trace"
+      exit 0
+    fi
+    if [ "$EXIT_FALLBACK" = opera ] && [ "$OPERA_AUTO_FALLBACK" != 1 ]; then
+      api_error "409 Conflict" fallback_disabled "Enable Opera automatic fallback first"
+    fi
+    # Reject a malformed profile before writing a snapshot or stopping WARP.
+    if [ "$EXIT_MODE" = wg ] || [ "$EXIT_MODE" = socks5 ]; then
+      ( WARP_EXIT_MODE="$EXIT_MODE"; fsr_exit_launch check "$_exit_dir" "$EXIT_ETC" ) ||
+        api_error "400 Bad Request" bad_exit "Invalid or missing exit settings"
+    fi
+    _previous_pid="$(fsr_warp_process_pid)" || _previous_pid=""
+    _exit_start="$(awk '{print int($1)}' /proc/uptime 2>/dev/null)" || config_error
+    require_checkpoint_and_arm "Перед сменой страны выхода WARP"
+    fsr_exit_save "$_exit_dir" || config_error
+    fsr_load_conf
+    rm -f "$FSR_RUN/warp-exit-failed" "$FSR_RUN/usque-loc" "$FSR_RUN/usque-fails" "$FSR_RUN/warp-probe.json" || config_error
+    if ! fsr_restart_usque >/dev/null 2>&1 || ! fsr_exit_wait "$_previous_pid" "$_exit_start" || ! fsr_exit_routes; then
+      _cause="$(fsr_exit_failure)" || _cause=connection_failed
+      if [ "$WARP_EXIT_MODE" != auto ]; then
+        fsr_exit_recover "$_cause" || _cause=fallback_failed
+      fi
+      # No arm token on failure. The original checkpoint remains authoritative.
+      api_error "502 Bad Gateway" "$_cause" "Exit not confirmed. Automatic rollback remains armed."
+    fi
+    response_headers
+    printf '{"ok":true,"armed":true,"arm_token":"%s","loc":"%s","colo":"%s"}\n' \
+      "$_atok" "$USQUE_LOC" "$USQUE_COLO"
     ;;
   set_warp_sni|warp_probe|warp_apply|warp_migrate_test)
     if [ "$ACTION" = warp_migrate_test ] &&
@@ -1047,10 +1158,12 @@ case "$ACTION" in
         response_headers
         printf '{"ok":true,"armed":true,"arm_token":"%s","usque_sni":"%s"}\n' "$_atok" "$SNI" ;;
       warp_probe)
+        if fsr_warp_cli_running; then USQUE_TRANSPORT=h3; fi
         fsr_probe_cache || api_error "502 Bad Gateway" probe_failed "WARP endpoint check failed"
         response_headers
         cat "$FSR_RUN/warp-probe.json" ;;
       warp_apply)
+        if fsr_warp_cli_running; then USQUE_TRANSPORT=h3; fi
         _request="$(read_post_body)"
         fsr_probe_requested <<EOF || api_error "409 Conflict" stale_pick "Check WARP endpoints again before applying"
 $_request
@@ -1969,10 +2082,13 @@ EOF
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
     printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
     ;;
-  fsr_update_install|usque_update_install|smartdns_update_install|opera_install)
+  fsr_update_install|usque_update_install|smartdns_update_install|opera_install|warp_cli_install)
     [ -x "$FSR_SCRIPTS/updater.sh" ] || api_error "503 Service Unavailable" updater_missing "Updater is not installed"
     . "$FSR_SCRIPTS/updater.sh"
-    if [ "$ACTION" = opera_install ]; then
+    if [ "$ACTION" = warp_cli_install ]; then
+      require_managed_tunnel
+      _component=warp-cli
+    elif [ "$ACTION" = opera_install ]; then
       # This only places an inactive file. Enabling it or opting in to
       # failover is a separate guarded operation with a rollback timer.
       _component=opera
@@ -2008,14 +2124,19 @@ EOF
         16) api_error "409 Conflict" unchanged "SmartDNS version did not change after upgrade" ;;
         17) api_error "502 Bad Gateway" dns_socket "Local SmartDNS is not listening on its configured port" ;;
         18) api_error "502 Bad Gateway" version_unknown "Could not verify the installed SmartDNS version" ;;
-        19) api_error "409 Conflict" already_installed "An Opera Proxy file already exists" ;;
-        20) api_error "422 Unprocessable Entity" invalid_binary "Opera Proxy size or architecture is invalid" ;;
+        19) [ "$_component" != opera ] || api_error "409 Conflict" already_installed "An Opera Proxy file already exists"
+            api_error "409 Conflict" already_installed "The destination file already exists" ;;
+        20) [ "$_component" != opera ] || api_error "422 Unprocessable Entity" invalid_binary "Opera Proxy size or architecture is invalid"
+            api_error "422 Unprocessable Entity" invalid_binary "Invalid release asset or CPU architecture" ;;
         *) api_error "500 Internal Server Error" update_failed "Component update failed" ;;
       esac
     fi
     if [ "$_component" = fsr ]; then
       response_headers "202 Accepted"
       printf '{"ok":true,"started":true,"component":"fsr","armed":true,"arm_token":"%s"}\n' "$_atok"
+    elif [ "$_component" = warp-cli ]; then
+      response_headers
+      echo '{"ok":true,"component":"warp-cli","installed":true,"verified":true}'
     elif [ "$_component" = opera ]; then
       response_headers
       printf '{"ok":true,"verified":%s,"opera":%s}\n' "$OPERA_VERIFIED" "$(fsr_opera_status)"

@@ -211,22 +211,37 @@ EOF
   ' "$_cache" >/dev/null 2>&1
 }
 
-# The optional client is a one-shot test, never a manager for the live tunnel.
+# Legacy preview endpoint. This action never creates a host interface.
 # Accept only its single success record. Never return or log donor or stderr.
 fsr_warp_test() (
   _migrate=false
   _donor="$1"
-  set -- "$FSR_SBIN/warp-cli" -config "$FSR_USQUE_DIR/config.json" -timeout 8s
+  set -- "$FSR_SBIN/warp-cli" -config "$FSR_USQUE_DIR/config.json"
   if [ -n "$_donor" ]; then
     fsr_valid_donor "$_donor" || exit 1
     _migrate=true
-    set -- "$@" -transport h3 -donor "$_donor"
+    umask 077
+    unset WARP_DONOR_ADDR WARP_DONOR_USER WARP_DONOR_PASS
+    WARP_DONOR_ENV_FILE="$(mktemp "$FSR_RUN/preview.XXXXXX")" || exit 1
+    trap 'rm -f "$WARP_DONOR_ENV_FILE"' 0
+    trap 'exit 1' HUP INT TERM
+    printf 'WARP_DONOR_ADDR=%s\nWARP_DONOR_USER=\nWARP_DONOR_PASS=\n' "$_donor" > "$WARP_DONOR_ENV_FILE" || exit 1
+    export WARP_DONOR_ENV_FILE
+    set -- "$@" -timeout 20s -transport h3 -donor env
   else
-    set -- "$@" -transport auto
+    set -- "$@" -timeout 8s -transport auto
   fi
-  if command -v timeout >/dev/null 2>&1; then set -- timeout 20 "$@"; fi
+  fsr_warp_sni || exit 1
+  [ -z "$WARP_SNI" ] || set -- "$@" -sni "$WARP_SNI"
+  [ -z "$USQUE_ENDPOINT" ] || set -- "$@" -endpoint "$USQUE_ENDPOINT"
+  [ -z "$USQUE_PORT" ] || set -- "$@" -port "$USQUE_PORT"
+  if command -v timeout >/dev/null 2>&1; then set -- timeout 24 "$@"; fi
   _out="$("$@" </dev/null 2>/dev/null)" || exit 1
-  printf '%s\n' "$_out" | tr -d '\r' | awk -v migrate="$_migrate" '
+  printf '%s\n' "$_out" | fsr_warp_result "$_migrate"
+)
+
+fsr_warp_result() {
+  tr -d '\r' | awk -v migrate="$1" '
     NF==5 && $1 ~ /^transport=h[23]$/ && $2=="migrated=" migrate &&
     (migrate=="false" || $1=="transport=h3") && $3 ~ /^loc=[A-Z][A-Z]$/ &&
     $4 ~ /^colo=[A-Z][A-Z][A-Z]$/ && $5 ~ /^warp=(on|plus)$/ {
@@ -236,7 +251,7 @@ fsr_warp_test() (
       if (NR!=1 || !loc) exit 1
       printf "{\"ok\":true,\"installed\":true,\"transport\":\"%s\",\"migrated\":%s,\"loc\":\"%s\",\"colo\":\"%s\",\"warp\":\"%s\"}\n", transport,migrate,loc,colo,warp
     }'
-)
+}
 
 if [ "${0##*/}" = warp-probe.sh ]; then
   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

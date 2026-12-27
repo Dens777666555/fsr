@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=11"></script>
+  <script src="/i18n.js?v=12"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -856,6 +856,8 @@
     }
     .toast.show { opacity: 1; }
     .chip-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    /* Inverted selection colors must switch in the same frame. */
+    #tab-expert .chip-bar .chip-btn { transition-property: border-color; }
     .group-row, .entry-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 0; }
     .group-ico { display: inline-flex; width: 19px; color: var(--muted); }
     .group-ico svg { width: 100%; }
@@ -982,6 +984,60 @@
     .warp-sni bdi { display:inline-block; max-width:100%; font-weight:600; vertical-align:bottom; }
     #warpSniCustom { flex:1 1 12em; width:15em; min-width:0; max-width:100%; }
     #warpSniCustom[aria-invalid="true"] { border-color:var(--btn-red-fg); }
+    /* The four exit sources share one editor and one action row. */
+    .exit-card {
+      display:grid; gap:12px; font-size:13px; min-width:0; padding-block-start:14px;
+      border-block-start:1px solid var(--divider); container-type:inline-size;
+    }
+    .exit-card :is(h3, p, fieldset) { margin:0; }
+    .exit-card h3 { font-size:15px; display:flex; align-items:center; gap:8px; }
+    .exit-card :is(.exit-row, .exit-actions) { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; min-width:0; }
+    .exit-row { justify-content:space-between; }
+    .exit-card :is(small, .muted) { font-size:12px; line-height:1.5; }
+    .exit-card :is(.exit-current, #warpCliState) { display:inline-flex; gap:7px; align-items:center; }
+    .exit-current bdi { font-variant-numeric:tabular-nums; font-weight:650; }
+    .exit-card :is(#warpCliState, .exit-current) { font-size:12px; color:var(--muted); }
+    .exit-card #warpCliState::before {
+      content:""; width:7px; height:7px; background:var(--outline); border-radius:50%;
+    }
+    .exit-card #warpCliState[data-ready="true"]::before { background:var(--green); }
+    .exit-modes {
+      min-width:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px;
+      background:var(--sub-bg); border:0; border-radius:11px; padding:4px;
+    }
+    .exit-modes label { position:relative; min-width:0; display:grid; cursor:pointer; }
+    .exit-modes input + span {
+      display:flex; flex-direction:column; gap:2px; min-width:0; padding:8px 12px;
+      border-radius:8px; color:var(--muted); overflow-wrap:anywhere;
+    }
+    .exit-modes input + span b { color:var(--text); font-weight:620; }
+    .exit-modes input:checked + span {
+      background:var(--surface); box-shadow:0 1px 3px #0001, 0 0 0 1px var(--edge);
+    }
+    .theme-dark .exit-modes input:checked + span { background:#333b49; }
+    .exit-modes input:focus-visible + span { outline:2px solid var(--focus); }
+    .exit-modes:disabled label { cursor:default; }
+    .exit-fields { display:flex; align-items:end; gap:10px; flex-wrap:wrap; min-width:0; }
+    .exit-fields > label, .exit-editor { display:grid; gap:5px; font-weight:560; min-width:0; flex:1 1 160px; }
+    .exit-fields :is(input, select), .exit-editor textarea { width:100%; min-height:36px; font-size:13px; font-weight:460; }
+    .exit-fields .btn { min-height:36px; }
+    .exit-editor textarea { resize:vertical; min-height:92px; font-family:ui-monospace, monospace; }
+    #exitGate label { flex:1 1 235px; max-width:25rem; }
+    #exitListTime { align-self:center; margin-block-start:20px; }
+    .exit-card .exit-footer { border-block-start:1px solid var(--divider); padding-block-start:12px; }
+    .exit-card #warpExitStep { font-weight:570; overflow-wrap:anywhere; }
+    .exit-card #warpExitStep[data-state="ok"] { color:var(--ok); }
+    .exit-card #warpExitStep[data-state="error"] { color:var(--warn); }
+    @container (max-width: 640px) {
+      .exit-modes { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .exit-modes input + span { padding:8px 9px; }
+      #exitGate label { max-width:none; }
+      #exitListTime { margin-block-start:0; }
+      .exit-card :is(input, select, textarea) { font-size:16px; }
+      .exit-footer .exit-actions, .exit-fields > .btn { flex:1 1 100%; }
+      .exit-card :is(.inp, .sel-mini, .btn) { min-height:40px; }
+      .exit-footer :is(select, button) { flex:1 1 auto; }
+    }
 
     .opera-auto { display:flex; gap:8px; align-items:center; max-width:100%; }
     .opera-auto .toggle-btn:disabled { opacity:.5; cursor:not-allowed; }
@@ -1317,7 +1373,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.5.3</span>
+        <span id="fsrVersion" dir="ltr">v0.6.0</span>
       </div>
       <div class="rail-head">
         <div class="mode-switch">
@@ -1998,15 +2054,15 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
               <h2 data-i18n="systemLimits">Транспорт и системные лимиты</h2>
-              <div class="muted" style="font-size:12.5px;margin-top:2px;" data-i18n="transportHint">В режиме «Авто» туннель работает по HTTP/3 (QUIC), а при блокировке UDP сам переходит на HTTP/2 (TCP).</div>
+              <div class="muted" style="font-size:12.5px;margin-top:2px;" id="transportHint" data-i18n="transportHint">В режиме «Авто» туннель работает по HTTP/3 (QUIC), а при блокировке UDP сам переходит на HTTP/2 (TCP).</div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <div class="chip-bar">
-                <button id="trBtn-auto" class="chip-btn" onclick="setUsqueTransport('auto')" data-i18n="transportAuto">Авто (H3 → H2)</button>
-                <button id="trBtn-h3" class="chip-btn" onclick="setUsqueTransport('h3')" data-i18n="h3Only">Только HTTP/3</button>
-                <button id="trBtn-h2" class="chip-btn" onclick="setUsqueTransport('h2')" data-i18n="h2Only">Только HTTP/2</button>
+                <button id="trBtn-auto" class="chip-btn" data-act="transport_mode" data-v1="auto" data-i18n="transportAuto">Авто (H3 → H2)</button>
+                <button id="trBtn-h3" class="chip-btn" data-act="transport_mode" data-v1="h3" data-i18n="h3Only">Только HTTP/3</button>
+                <button id="trBtn-h2" class="chip-btn" data-act="transport_mode" data-v1="h2" data-i18n="h2Only">Только HTTP/2</button>
               </div>
-              <button id="warpReconnect" class="btn btn-blue" onclick="reconnectWarp()" data-i18n="reconnect">Переподключить WARP</button>
+              <button id="warpReconnect" class="btn btn-blue" data-act="warp_reconnect" data-i18n="reconnect">Переподключить WARP</button>
             </div>
           </div>
           <div id="expertInfoGrid" class="grid-2" style="font-size:13px;"></div>
@@ -2039,6 +2095,87 @@
                 <button type="button" id="warpSniApply" class="btn btn-blue" data-act="warp_sni_apply" disabled data-i18n="apply">Применить</button>
               </div>
             </div>
+          </section>
+
+          <section id="warpExitCard" class="exit-card" aria-labelledby="warpExitHeading">
+            <div class="exit-row">
+              <div class="exit-actions">
+                <h3 id="warpExitHeading">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+                  </svg>
+                  <span data-i18n="warpExitHeading">Страна выхода WARP</span>
+                </h3>
+                <span class="exit-current" id="warpExitLive" hidden>
+                  <span data-i18n="exitNow">Сейчас</span><bdi id="warpExitActual" dir="ltr"></bdi>
+                </span>
+              </div>
+              <div class="exit-actions">
+                <span id="warpCliState" role="status"></span>
+                <button type="button" id="warpCliInstall" class="btn btn-sm" data-act="warp_cli_install" disabled hidden data-i18n="exitInstall">Установить warp-cli</button>
+              </div>
+            </div>
+            <fieldset id="warpExitModes" class="exit-modes" disabled>
+              <legend class="sr-only" data-i18n="exitSource">Способ подключения</legend>
+              <label>
+                <input class="sr-only" id="exitMode-auto" type="radio" name="warpExit" value="auto" checked>
+                <span><b data-i18n="exitAuto">Обычный WARP</b><small data-i18n="exitNearest">Ближайший узел</small></span>
+              </label>
+              <label>
+                <input class="sr-only" id="exitMode-vpngate" type="radio" name="warpExit" value="vpngate">
+                <span><b>VPN Gate</b><small data-i18n="exitFree">Бесплатный каталог стран</small></span>
+              </label>
+              <label>
+                <input class="sr-only" id="exitMode-wg" type="radio" name="warpExit" value="wg">
+                <span><b>WireGuard</b><small data-i18n="exitOwn">Свой конфиг .conf</small></span>
+              </label>
+              <label>
+                <input class="sr-only" id="exitMode-socks5" type="radio" name="warpExit" value="socks5">
+                <span><b>SOCKS5</b><small data-i18n="exitUDP">Свой прокси с UDP</small></span>
+              </label>
+            </fieldset>
+            <div id="exitGate" class="exit-fields" hidden>
+              <label for="exitCountry"><span data-i18n="exitCountry">Страна</span>
+                <select id="exitCountry" class="sel-mini" disabled></select>
+              </label>
+              <button type="button" class="btn" id="exitRefresh" data-act="warp_countries" disabled data-i18n="exitRefresh">Обновить список стран</button>
+              <small id="exitListTime" class="muted" hidden></small>
+            </div>
+            <label class="exit-editor" id="exitWG" hidden>
+              <span data-i18n="exitPaste">Вставьте содержимое файла WireGuard .conf</span>
+              <textarea class="inp" id="exitConfig" rows="4" dir="ltr" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" maxlength="15000" disabled></textarea>
+            </label>
+            <div id="exitSocks" class="exit-fields" hidden>
+              <label><span data-i18n="exitAddress">IPv4 и порт</span>
+                <input class="inp" id="exitAddress" dir="ltr" placeholder="192.0.2.1:1080" spellcheck="false" autocomplete="off" maxlength="21" disabled>
+              </label>
+              <label><span data-i18n="exitUser">Логин (необязательно)</span>
+                <input class="inp" id="exitUser" dir="auto" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="255" disabled>
+              </label>
+              <label><span data-i18n="exitPassword">Пароль (необязательно)</span>
+                <input class="inp" id="exitPassword" type="password" dir="ltr" autocomplete="new-password" maxlength="255" disabled>
+              </label>
+            </div>
+            <div id="exitSaved" class="exit-row" hidden>
+              <span id="exitSavedText"></span>
+              <button type="button" class="btn btn-sm btn-danger" id="exitDelete" data-act="warp_donor_delete" data-i18n="exitDelete" disabled>Удалить</button>
+            </div>
+            <p id="warpExitHint" class="muted"></p>
+            <div class="exit-row exit-footer">
+              <div class="exit-actions" id="exitFallbackRow">
+                <label for="exitFallback" data-i18n="exitFallback">При сбое</label>
+                <select class="sel-mini" id="exitFallback" disabled>
+                  <option value="usque" data-i18n="exitRegular">Обычный WARP (usque)</option>
+                  <option value="opera" id="exitOpera" data-i18n="exitOpera">Opera Proxy</option>
+                </select>
+              </div>
+              <div class="exit-actions">
+                <button type="button" class="btn" id="warpExitTest" data-act="warp_exit_test" data-i18n="exitTest" disabled>Проверить выход</button>
+                <button type="button" class="btn btn-primary" id="warpExitApply" data-act="warp_exit_apply" data-i18n="exitApply" disabled>Применить к туннелю</button>
+              </div>
+            </div>
+            <p id="warpExitStep" role="status" aria-atomic="true" hidden></p>
+            <p id="exitSafety" class="muted" data-i18n="exitSafety">Если панель не подтвердит связь за 60 секунд, FSR вернёт прежние настройки.</p>
           </section>
 
           <section id="operaCard" tabindex="-1" class="sub-pill opera-card" aria-labelledby="operaHeading">
@@ -2931,7 +3068,7 @@
       let healthError = false, healthRevision = 0;
       const healthChanges = new Set([
         "toggle", "set_tg_backend", "smartdns", "set_warp_sni", "warp_apply", "set_transport",
-        "warp_reconnect", "opera_toggle", "opera_enable", "opera_region", "opera_auto_fallback",
+        "warp_reconnect", "warp_exit_apply", "opera_toggle", "opera_enable", "opera_region", "opera_auto_fallback",
         "d2k_start", "d2k_restart", "d2k_stop", "service_restart"
       ]);
 
@@ -3446,7 +3583,7 @@
         const label = offline ? t("disconnected") : viaOpera ? t("operaChannel", region) :
           live ? t("warpLive") : health === "down" ? t("warpDown") :
           t(u.fail_open === false ? "warpDegraded" : "warpFailOpen");
-        const exitLabel = viaOpera ? region : live ? [u.colo, u.loc].filter(Boolean).join(" · ") : "";
+        const exitLabel = viaOpera ? region : live ? [u.loc, u.colo].filter(Boolean).join(" · ") : "";
         const iface = viaOpera ? "opera0" : u.iface || "usque0";
         const rules = t("rules", (viaOpera ? op : u).rules_count || 0);
         $("tunnelHeading").textContent = t(viaOpera ? "operaTunnel" : "warpTunnel");
@@ -3510,6 +3647,238 @@
         $("warpSniCustom").setAttribute("aria-invalid", "false");
       });
 
+      const exitModes = ["auto", "vpngate", "wg", "socks5"];
+      const exitDraft = { mode: "auto", country: "", fallback: "usque", dirty: false };
+      const exitSecrets = ["exitConfig", "exitAddress", "exitUser", "exitPassword"];
+      const exitErrors = {
+        missing_cli: "exitNeedCLI", missing_donor: "exitBad", bad_exit: "exitBad", donor_active: "exitSwitchFirst",
+        catalog_unavailable: "exitCatalogDown", no_servers: "exitNoServers", donor_failed: "exitDonorFailed",
+        migration_failed: "exitMigrationFailed", country_mismatch: "exitMismatch", trace_failed: "exitTraceFailed",
+        timeout: "exitTimeout", tun_failed: "exitTunFailed", peer_mismatch: "exitPinFailed", disconnected: "exitLost",
+        fallback_failed: "exitRecoveryFailed", fallback_disabled: "exitAllowOpera", connection_failed: "apiWarpExit",
+        integrity_failed: "apiShaFailed", invalid_binary: "exitInvalidBinary", unsupported: "exitInvalidBinary",
+        already_installed: "exitExists", download_failed: "apiDownloadFailed", write_failed: "apiUpdateWrite",
+        backup_failed: "apiCheckpoint", arm_failed: "apiTimer", save_failed: "apiFsrSave", config_failed: "apiFsrSave",
+        updater_busy: "apiUpdaterBusy", busy: "apiUpdaterBusy", unmanaged: "apiFsrManaged", updater_missing: "apiUpdaterMissing"
+      };
+      const exitTasks = {
+        warp_cli_install: "exitInstalling", warp_countries: "exitFetching",
+        warp_exit_test: "exitChecking", warp_exit_apply: "exitConnecting", warp_donor_delete: "applying"
+      };
+      let exitList = null, exitNotice = null, exitOptions = "";
+
+      function clearExitSecrets() {
+        exitSecrets.forEach(id => { $(id).value = ""; });
+      }
+      function exitError(code) {
+        return Object.hasOwn(exitErrors, code) ? exitErrors[code] : "apiWarpExit";
+      }
+      function validExitTrace(value) {
+        return /^[A-Z]{2}$/.test(value.loc) && /^[A-Z]{3}$/.test(value.colo);
+      }
+      function exitIsSaved(mode, info) {
+        return (mode === "wg" && info.wg_saved === true) || (mode === "socks5" && info.socks_saved === true);
+      }
+
+      function renderExitCountries() {
+        const select = $("exitCountry"), lang = document.documentElement.lang;
+        const countries = exitList?.countries || [];
+        const signature = lang + ":" + JSON.stringify(countries) + ":" + exitDraft.country;
+        if (exitOptions === signature) return;
+        exitOptions = signature;
+        let names;
+        try { names = new Intl.DisplayNames([lang], { type: "region" }); } catch (_) {}
+        const rows = countries.map(({ cc, count }) => {
+          const name = names?.of(cc) || cc;
+          const label = name === cc ? cc + " (" + count + ")" : t("exitCountryCount", cc, name, count);
+          return `<option value="${cc}">${esc(label)}</option>`;
+        });
+        if (/^[A-Z]{2}$/.test(exitDraft.country) && !countries.some(x => x.cc === exitDraft.country)) {
+          if (exitList && countries.length) exitDraft.country = "";
+          else rows.unshift(`<option value="${exitDraft.country}">${exitDraft.country}</option>`);
+        }
+        select.innerHTML = `<option value="">${esc(t("exitChoose"))}</option>` + rows.join("");
+        select.value = exitDraft.country;
+      }
+
+      function renderExit(u, external, locked) {
+        const info = lastStatus.warp_exit || {};
+        if (external) { clearExitSecrets(); exitDraft.dirty = false; exitNotice = null; }
+        if (info.wg_saved && $("exitConfig").value) $("exitConfig").value = "";
+        if (info.socks_saved) exitSecrets.slice(1).forEach(id => { if ($(id).value) $(id).value = ""; });
+        if (!exitDraft.dirty) {
+          exitDraft.mode = exitModes.includes(info.mode) ? info.mode : "auto";
+          exitDraft.country = /^[A-Z]{2}$/.test(info.country) ? info.country : "";
+          exitDraft.fallback = info.fallback === "opera" ? "opera" : "usque";
+        }
+        const mode = exitDraft.mode, saved = exitIsSaved(mode, info);
+        const ordinary = mode === "auto", gate = mode === "vpngate";
+        const installed = info.installed === true || u.warp_cli === true;
+        const block = external || locked;
+        const opera = Number(lastStatus.opera?.auto_fallback) === 1;
+        if (!opera) exitDraft.fallback = "usque";
+        const ready = u.up === true && validExitTrace(u) && u.health !== "down";
+        $("warpExitLive").hidden = !ready;
+        $("warpExitActual").textContent = ready ? u.loc + " · " + u.colo : "";
+        $("warpCliState").textContent = "warp-cli · " + t(installed ? "installed" : "notInstalled");
+        $("warpCliState").dataset.ready = String(installed);
+        $("warpCliInstall").hidden = installed || external;
+        $("warpCliInstall").disabled = block || installed;
+        $("warpExitModes").disabled = block;
+        exitModes.forEach(value => { $("exitMode-" + value).checked = value === mode; });
+        $("exitGate").hidden = !gate || external;
+        if (gate) renderExitCountries();
+        $("exitRefresh").disabled = block;
+        $("exitCountry").disabled = block || !exitList?.countries.length;
+        $("exitWG").hidden = mode !== "wg" || saved || external;
+        $("exitSocks").hidden = mode !== "socks5" || saved || external;
+        exitSecrets.forEach(id => { $(id).disabled = block || saved || mode !== (id === "exitConfig" ? "wg" : "socks5"); });
+        $("exitSaved").hidden = !saved || external;
+        $("exitSavedText").textContent = t(mode === "wg" ? "exitSavedWG" : "exitSavedSocks");
+        $("exitDelete").disabled = block || mode === info.mode || !saved;
+        $("exitFallbackRow").hidden = ordinary || external;
+        $("exitFallback").value = exitDraft.fallback;
+        $("exitFallback").disabled = block;
+        $("exitOpera").disabled = !opera;
+        $("exitFallback").title = opera ? "" : t("exitAllowOpera");
+        const missing = gate && !exitDraft.country;
+        $("warpExitTest").disabled = block || !installed || missing;
+        $("warpExitApply").disabled = block || (!ordinary && !installed) || missing;
+        $("exitSafety").hidden = external;
+        $("exitListTime").hidden = !gate || !exitList?.time;
+
+        const hints = [];
+        if (external) hints.push(t("apiFsrManaged"));
+        else {
+          if (gate) {
+            $("exitListTime").textContent = exitList?.time ? t("exitListTime",
+              new Date(exitList.time * 1000).toLocaleString(document.documentElement.lang,
+                {day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"})) : "";
+            hints.push(t("exitFreeHint"));
+          } else if (saved && mode === info.mode) hints.push(t("exitSwitchFirst"));
+          else if (!saved && !ordinary) hints.push(t(mode === "wg" ? "exitWGHint" : "exitSocksHint"), t("exitSecretHint"));
+          hints.push(t(ordinary ? "exitOrdinaryHint" : "exitHint"));
+        }
+        $("warpExitHint").textContent = hints.join(" ");
+        const step = $("warpExitStep");
+        if (exitNotice?.applied && exitNotice.applied !== info.mode) exitNotice = null;
+        let notice = exitNotice;
+        if (Object.hasOwn(exitTasks, transportBusy)) notice = { key: exitTasks[transportBusy] };
+        else if (info.reason && !exitDraft.dirty && !external) {
+          const backup = lastStatus.active_tunnel === "opera0" ? "Opera Proxy" :
+            lastStatus.active_tunnel === "usque0" && !info.active && ready ? "usque" : "";
+          notice = { key: exitError(info.reason), state: "error", suffix: backup ? t("exitRecovery", backup) : "" };
+        } else if (!external && !installed && !ordinary && !notice) notice = { key: "exitNeedCLI" };
+        step.hidden = !notice;
+        step.dataset.state = notice?.state || "";
+        step.textContent = notice ? [t(notice.key, ...(notice.args || [])), notice.suffix].filter(Boolean).join(" ") : "";
+      }
+
+      function editExit() {
+        exitDraft.dirty = true;
+        exitNotice = null;
+        renderWarpControls();
+      }
+      exitModes.forEach(mode => $("exitMode-" + mode).addEventListener("change", () => {
+        if (transportBusy || !lastStatus || lastStatus.usque?.managed !== true) return;
+        clearExitSecrets();
+        exitDraft.mode = mode;
+        editExit();
+        if (mode === "vpngate" && !exitList) return exitAction("warp_countries", false);
+      }));
+      $("exitCountry").addEventListener("change", () => {
+        exitDraft.country = /^[A-Z]{2}$/.test($("exitCountry").value) ? $("exitCountry").value : "";
+        editExit();
+      });
+      $("exitFallback").addEventListener("change", () => {
+        exitDraft.fallback = $("exitFallback").value === "opera" ? "opera" : "usque";
+        editExit();
+      });
+      exitSecrets.forEach(id => $(id).addEventListener("input", editExit));
+
+      function exitBody(info) {
+        const { mode, country, fallback } = exitDraft;
+        const body = { mode, country: mode === "vpngate" ? country : "", fallback: mode === "auto" ? "usque" : fallback };
+        if (mode === "vpngate" && !country) return null;
+        if (exitIsSaved(mode, info)) return body;
+        if (mode === "wg") {
+          body.wg = $("exitConfig").value.trim();
+          if (!body.wg.includes("[Interface]") || !body.wg.includes("[Peer]")) return null;
+        } else if (mode === "socks5") {
+          const address = $("exitAddress").value.trim(), user = $("exitUser").value, password = $("exitPassword").value;
+          if (!/^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(address) || !!user !== !!password) return null;
+          body.socks = { address, user, password };
+        }
+        return body;
+      }
+
+      async function exitAction(action, refresh = true) {
+        if (transportBusy || !lastStatus || lastStatus.rollback_armed || lastStatus.usque?.managed !== true) return;
+        const info = lastStatus.warp_exit || {}, mode = exitDraft.mode;
+        let body = {};
+        if (action === "warp_countries") body = { refresh };
+        else if (action === "warp_donor_delete") {
+          if (info.mode === mode || !exitIsSaved(mode, info) || !window.confirm(t("exitConfirmDelete"))) return;
+          body = { mode };
+        } else if (action === "warp_exit_test" || action === "warp_exit_apply") {
+          body = exitBody(info);
+          if (!body) {
+            exitNotice = { key: "exitBad", state: "error" };
+            renderWarpControls();
+            return;
+          }
+        } else if (action !== "warp_cli_install") return;
+        transportBusy = action;
+        exitNotice = null;
+        renderWarpControls();
+        renderOpera();
+        try {
+          const result = await apiPost(action, body);
+          if (result?.ok !== true) {
+            exitNotice = { key: result?.code ? exitError(result.code) : "connectionError", state: "error" };
+            return;
+          }
+          const current = lastStatus.warp_exit ||= {};
+          if (action === "warp_countries") {
+            const countries = Array.isArray(result.countries) ? result.countries.filter(row =>
+              row && /^[A-Z]{2}$/.test(row.cc) && Number.isSafeInteger(row.count) && row.count > 0
+            ).map(({cc, count}) => ({cc, count})) : [];
+            exitList = { countries, time: Number.isSafeInteger(result.time) ? result.time : 0 };
+            if (refresh && !countries.length) exitNotice = { key: "exitNoServers", state: "error" };
+          } else if (action === "warp_cli_install") {
+            if (!result.verified || !result.installed) throw new Error();
+            current.installed = true;
+            exitNotice = { key: "exitInstalled", state: "ok" };
+          } else if (action === "warp_donor_delete") {
+            current[mode === "wg" ? "wg_saved" : "socks_saved"] = false;
+            clearExitSecrets();
+            exitNotice = { key: "exitDeleted", state: "ok" };
+          } else if (action === "warp_exit_test") {
+            exitNotice = validExitTrace(result) && ["on","plus"].includes(result.warp)
+              ? { key: "exitPreview", args: [result.loc, result.colo], state: "ok" }
+              : { key: "exitTraceFailed", state: "error" };
+          } else {
+            clearExitSecrets();
+            if (!result.armed || !result.arm_token || (mode !== "auto" && !validExitTrace(result))) throw new Error();
+            Object.assign(current, { mode, country: body.country, fallback: body.fallback, reason: "" });
+            if (mode === "wg") current.wg_saved = true;
+            if (mode === "socks5") current.socks_saved = true;
+            lastStatus.rollback_armed = true;
+            exitDraft.dirty = false;
+            exitNotice = mode === "auto" ? { key: "exitRestored", state: "ok", applied: mode }
+              : { key: "exitApplied", args: [result.loc, result.colo], state: "ok", applied: mode };
+          }
+        } catch (_) {
+          exitNotice = { key: "connectionError", state: "error" };
+        } finally {
+          transportBusy = "";
+          renderWarpControls();
+          renderOpera();
+          if (action !== "warp_countries" && action !== "warp_exit_test") poll();
+        }
+      }
+      window.addEventListener?.("pagehide", clearExitSecrets);
+
       function renderWarpControls() {
         const u = lastStatus.usque || {};
         const locked = !!transportBusy || !!lastStatus.rollback_armed;
@@ -3518,7 +3887,16 @@
         const best = nodeTest && nodeTest.best;
         const applied = nodeTest && nodeTest.applied;
         const choice = best || applied;
-        const mode = (lastStatus.config || {}).usque_transport || "auto";
+        const countryActive = !external && lastStatus.warp_exit?.active === true;
+        const mode = countryActive ? "h3" : ((lastStatus.config || {}).usque_transport || "auto");
+        $("transportHint").textContent = t(countryActive ? "exitH3" : "transportHint");
+        ["auto", "h3", "h2"].forEach(tr => {
+          const b = $("trBtn-" + tr);
+          b.classList.toggle("active", mode === tr);
+          b.disabled = external || locked || countryActive;
+          b.title = external ? t("apiFsrManaged") : countryActive ? t("exitH3") : "";
+        });
+        $("warpReconnect").disabled = external || locked;
         const caps = nodeTest && nodeTest.capabilities;
         let note = "";
         if (external) {
@@ -3537,7 +3915,7 @@
         $("warpApply").hidden = external || !best;
         $("warpApply").disabled = external || !best || locked;
         renderWarpSni(u, external, locked);
-
+        renderExit(u, external, locked);
       }
 
       // Keep the operation so polls and locale changes can redraw it in the current language.
@@ -3803,7 +4181,7 @@
         const { live, exitLabel, viaOpera, label: channelLabel } = renderWarpHealth(u, cfg, data.presets || {});
         renderChannel(data, viaOpera);
         $("panelService").textContent = t(isOpenWrt ? "webPanelOpenWrt" : "webPanel");
-        $("warpReconnect").disabled = u.managed === false;
+
         $("warpReconnect").title = u.managed === false ? t("apiFsrManaged") : "";
         renderWarpControls();
         renderOpera();
@@ -4025,16 +4403,9 @@
         }
 
         // Expert Tab: Transport & limits
-        ["auto", "h3", "h2"].forEach((tr) => {
-          const b = $("trBtn-" + tr);
-          if (b) {
-            b.classList.toggle("active", (cfg.usque_transport || "auto") === tr);
-            b.disabled = u.managed === false;
-            b.title = u.managed === false ? t("apiFsrManaged") : "";
-          }
-        });
+
         $("expertInfoGrid").innerHTML = `
-          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: <bdi dir="ltr">${esc(viaOpera ? "—" : exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.endpoint ? u.endpoint + (u.port ? ":" + u.port : "") : t("automatic"))}</bdi></div></div>
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(data.warp_exit?.active ? "HTTP/3" : cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: <bdi dir="ltr">${esc(viaOpera ? "—" : exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.endpoint ? u.endpoint + (u.port ? ":" + u.port : "") : t("automatic"))}</bdi></div></div>
           <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("policies")}</strong><div class="muted" style="margin-top:6px;">${t("platform")}: <bdi>${esc(platformLabel)}</bdi><br>${t("profile")}: ${esc(sys.profile)}<br>GOMEMLIMIT: ${esc(t("mib", cfg.gomemlimit_mb))}<br>${t("tgBackend")}: ${esc(cfg.tg_backend)}<br>${t("dnsMode")}: <bdi>${esc(dnsName(cfg.smartdns_mode))} ${esc(cfg.external_dns_ip || "")}</bdi><br>${t("panelAccess")}: <bdi>http://${esc(sys.lan_ip)}:${esc(sys.port)}</bdi> (${t("lanOnly")})</div></div>
         `;
       }
@@ -4110,7 +4481,9 @@
       };
 
       window.openTab = function (id, fromUser) {
+        if (activeTab === "expert" && id !== activeTab) clearExitSecrets();
         activeTab = id;
+        if (id === "expert" && lastStatus && exitDraft.mode === "vpngate" && !exitList) exitAction("warp_countries", false);
         if (id !== "overview") lastExpertTab = id;
         ["overview", "d2k", "groups", "smartdns", "logs", "expert"].forEach((t) => {
           $("tab-" + t).classList.toggle("hidden", t !== id);
@@ -4852,7 +5225,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.5.3");
+        $("fsrVersion").textContent = "v" + (data.version || "0.6.0");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -5298,7 +5671,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.5.3") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.6.0") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -5741,6 +6114,12 @@
           if (btn.dataset.running === "1") window.stopD2k(); else window.startD2k();
         } else if (["sc_opera_install", "sc_opera_enable", "sc_warp_probe"].includes(act)) {
           if (!btn.disabled) runRecommendation(act);
+        } else if (act === "transport_mode") {
+          if (!btn.disabled && ["auto", "h3", "h2"].includes(v1)) window.setUsqueTransport(v1);
+        } else if (act === "warp_reconnect") {
+          if (!btn.disabled) window.reconnectWarp();
+        } else if (Object.hasOwn(exitTasks, act)) {
+          if (!btn.disabled) exitAction(act);
         } else if (act === "warp_apply_pick") {
           if (!btn.disabled && v1 && v2) {
             nodeTest = Object.assign({}, nodeTest || {}, { best: { endpoint: v1, port: Number(v2), transport: v3 || "h3", latency_ms: Number(v4) || 1 } });

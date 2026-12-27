@@ -626,8 +626,38 @@ fsr_update_opera() {
   fsr_log "Opera Proxy $UPD_TAG installed ($_arch, SHA-256 verified=$OPERA_VERIFIED)"
 }
 
+# Only the fixed release repository, exact asset and its verified digest.
+# Keep supporting a combined release manifest and the CI artifact's own list.
+fsr_update_warp_cli() {
+  fsr_usque_managed || return 5
+  _arch="$(fsr_detect_arch)"
+  case "$_arch" in arm64|armv7|mips|mipsle) ;; *) return 5 ;; esac
+  _target="$FSR_SBIN/warp-cli"
+  [ ! -e "$_target" ] && [ ! -L "$_target" ] || return 19
+  _asset="warp-cli-linux-$_arch"
+  fsr_update_release fsr || return 4
+  _size="$(printf '%s' "$UPD_RELEASE" | jq -er --arg name "$_asset" --arg url "$UPD_URL/$_asset" '
+    [.assets[] | select(.name==$name)] | select(length==1) | .[0] |
+    select(.state=="uploaded" and .browser_download_url==$url) | .size |
+    select(type=="number" and .==floor and .>=65536 and .<=33554432)' 2>/dev/null)" || return 20
+  _sum="$(printf '%s' "$UPD_RELEASE" | jq -er --arg url "$UPD_URL/" '
+    [.assets[] | select(.name=="SHA256SUMS-warp-cli")] as $split |
+    (if ($split|length)>0 then $split else [.assets[] | select(.name=="SHA256SUMS")] end) |
+    select(length==1) | .[0] | select(.state=="uploaded" and .browser_download_url==($url+.name)) |
+    .name' 2>/dev/null)" || return 6
+  fsr_update_download "$_asset" "$_size" 35 && fsr_update_download "$_sum" 1048576 10 || return 4
+  fsr_update_verify "$_asset" "$_sum" || return 6
+  _file="$UPD_WORK/$_asset"
+  [ "$(wc -c < "$_file" | tr -d ' ')" = "$_size" ] && fsr_opera_elf "$_file" "$_arch" || return 20
+  fsr_update_checkpoint "Перед установкой warp-cli" || return 8
+  chmod 755 "$_file" || return 9
+  [ ! -e "$_target" ] && [ ! -L "$_target" ] || return 19
+  ln "$_file" "$_target" && [ -f "$_target" ] || return 9
+  fsr_log "warp-cli $UPD_TAG installed ($_arch, SHA-256 verified)"
+}
+
 fsr_update_run() {
-  case "${1:-}" in fsr|usque|smartdns|opera) ;; *) return 2 ;; esac
+  case "${1:-}" in fsr|usque|smartdns|opera|warp-cli) ;; *) return 2 ;; esac
   fsr_ensure_run_dir || return 9
   fsr_update_lock || return 3
   fsr_update_locked "$1"
@@ -647,9 +677,9 @@ fsr_update_locked() {
   if fsr_d2k_busy; then return 3; fi
   fsr_load_conf
   if [ "$1" != smartdns ]; then
-    if [ "$1" = opera ]; then
+    if [ "$1" = opera ] || [ "$1" = warp-cli ]; then
       [ -d "$FSR_SBIN" ] && [ ! -L "$FSR_SBIN" ] || return 9
-      UPD_WORK="$(mktemp -d "$FSR_SBIN/.opera.XXXXXX")" || return 9
+      UPD_WORK="$(mktemp -d "$FSR_SBIN/.$1.XXXXXX")" || return 9
     else
       UPD_WORK="$(mktemp -d "$FSR_RUN/update.XXXXXX")" || return 9
     fi
@@ -660,13 +690,14 @@ fsr_update_locked() {
     usque) fsr_update_usque ;;
     smartdns) fsr_update_smartdns ;;
     opera) fsr_update_opera ;;
+    warp-cli) fsr_update_warp_cli ;;
   esac
 }
 
 if [ "${0##*/}" = updater.sh ]; then
   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
   . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
-  if [ "$#" != 1 ]; then echo "Usage: $0 {fsr|usque|smartdns|opera}" >&2; exit 2; fi
+  if [ "$#" != 1 ]; then echo "Usage: $0 {fsr|usque|smartdns|opera|warp-cli}" >&2; exit 2; fi
   if fsr_update_run "$1"; then
     if [ "$1" = fsr ]; then echo "FSR update started. See $FSR_RUN/updater.log"; fi
     if [ "$1" = opera ]; then echo "Opera Proxy installed, SHA-256 verified=$OPERA_VERIFIED"; fi

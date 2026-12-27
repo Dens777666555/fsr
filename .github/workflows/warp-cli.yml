@@ -2,7 +2,7 @@ name: WARP CLI
 
 on:
   push:
-    branches: [exp/warp-migration]
+    branches: [main, feat/v060-warp-exit-country]
   pull_request:
     branches: [main]
     paths:
@@ -14,7 +14,8 @@ permissions:
 
 jobs:
   warp-cli:
-    runs-on: ubuntu-latest
+    # SoftEther Stable 4.44's PKCS#11 wrappers require the GCC 13 toolchain.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -32,8 +33,44 @@ jobs:
           test -z "$(gofmt -l .)"
           go mod tidy -diff
           go mod verify
-          go vet ./...
-          go test -mod=readonly -race -timeout 90s ./...
+          go vet ./... github.com/gen2brain/ovpn
+          go test -mod=readonly -race -timeout 90s ./... github.com/gen2brain/ovpn
+      - name: Linux TUN and OpenVPN migration in an isolated namespace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends openvpn iproute2
+          go test -mod=readonly -race -c -o "$RUNNER_TEMP/warp-net-test" .
+          test -c /dev/net/tun || sudo modprobe tun
+          sudo unshare --net -- sh -ec '
+            ip link set lo up
+            ip address add 1.0.0.1/32 dev lo
+            export FSR_TUN_LAB=1
+            exec "$1" -test.run "^TestLinux(Tun|OpenVPN|OpenVPNRSA)$" -test.timeout 120s -test.v
+          ' sh "$RUNNER_TEMP/warp-net-test"
+      - name: Check out the SoftEther stable server for interoperability tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SoftEtherVPN/SoftEtherVPN_Stable
+          ref: ed17437af9719ac66acab30faa29e375d613c35f # v4.44-9807-rtm
+          persist-credentials: false
+          path: softether-lab
+      - name: SoftEther OpenVPN over direct TCP and private WARP
+        run: |
+          # Build only the server and its management client. No system service,
+          # host listener or public VPN Gate server is needed.
+          sudo apt-get install -y -qq --no-install-recommends gcc-13 libssl-dev libreadline-dev libncurses-dev zlib1g-dev
+          cd "$GITHUB_WORKSPACE/softether-lab"
+          mkdir -p tmp/as tmp/objs/Mayaqua tmp/objs/Cedar bin/vpnserver bin/vpncmd
+          make -s -j2 -f src/makefiles/linux_64bit.mak CC=gcc-13 bin/vpnserver/vpnserver bin/vpncmd/vpncmd
+          sudo unshare --net --mount --pid --fork --mount-proc -- sh -ec '
+            umask 077
+            ulimit -c 0
+            ip link set lo up
+            ip address add 1.0.0.1/32 dev lo
+            export FSR_TUN_LAB=1 FSR_SOFTETHER_LAB="$PWD/bin/vpnserver/vpnserver"
+            export PATH="$PWD/bin/vpncmd:$PATH"
+            exec "$1" -test.run "^TestLinuxSoftEther$" -test.timeout 90s -test.v
+          ' sh "$RUNNER_TEMP/warp-net-test"
       - name: Cross-compile Linux binaries
         run: |
           make all
@@ -42,23 +79,14 @@ jobs:
           readelf -h dist/warp-cli-linux-armv7 | grep -q 'Machine:.*ARM'
           readelf -h dist/warp-cli-linux-mipsle | grep -q 'Data:.*little endian'
           readelf -h dist/warp-cli-linux-mips | grep -q 'Data:.*big endian'
-
-  # The repository's existing FSR CI runs on PRs and on pushes to main only.
-  fsr-before-pr:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check FSR on the experiment branch
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck jq busybox-static
-          for f in install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh; do
-            sh -n "$f"
+          for f in dist/warp-cli-linux-*; do
+            readelf -h "$f" | grep -E 'Class:|Machine:|Data:'
+            if readelf -l "$f" | grep -E 'INTERP|DYNAMIC'; then exit 1; fi
+            wc -c "$f"
           done
-          shellcheck -s sh -S error install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh
-          sh tests/run-tests.sh
-          busybox sh tests/run-tests.sh
+      - name: Upload verified release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: warp-cli-linux
+          path: tools/warp-cli/dist/
+          if-no-files-found: error

@@ -61,7 +61,7 @@ tunnel_running() (
     [ -r "$_dir/cmdline" ] || continue
     if [ -r "$_dir/comm" ]; then
       IFS= read -r _name 2>/dev/null < "$_dir/comm" || continue
-      [ "$_name" = usque ] || continue
+      case "$_name" in usque|warp-cli) ;; *) continue ;; esac
     fi
     fsr_owns_pid "${_dir##*/}" usque && exit 0
   done
