@@ -3579,13 +3579,17 @@
         if ((split || viaOpera) && op.effective_scope) {
           const area = t({EU:"operaEU",AM:"operaAM",AS:"operaAS"}[region] || "operaTitle");
           const summary = t(op.via_warp ? "geoActive" : "geoDirect", area);
-          const total = split ? t("geoCount", Number(op.geo_count) || 0) : t("geoAll");
+          const count = Number(op.geo_count) || 0, liveCount = Number(op.geo_routed);
+          const partial = liveCount < count;
+          const total = partial ? t("geoPartial",liveCount,count) : split ? t("geoCount",count) : t("geoAll");
           badge.textContent = [area, op.via_warp ? "WARP" : t("directWan"), total].join(" · ");
           const country = {EU:"NL", AM:"US", AS:"SG"}[region] || region;
-          reserve.textContent = [country, op.via_warp ? "WARP" : t("directWan"), split ? String(Number(op.geo_count) || 0) : ""].filter(Boolean).join(" · ");
+          const short = partial ? liveCount + "/" + count : split ? t("geoMini",count) : "";
+          reserve.textContent = [country, op.via_warp ? "WARP" : t("directWan"), short].filter(Boolean).join(" · ");
           reserve.title = badge.title = summary + " · " + total;
         } else reserve.title = badge.title = ready ? t("operaStandby") : badge.textContent;
-        reserve.dataset.health = badge.dataset.health = !op.installed ? "" : viaOpera || split || ready ? "ok" :
+        reserve.dataset.health = badge.dataset.health = !op.installed ? "" :
+          (viaOpera || split) && Number(op.geo_routed) < Number(op.geo_count) ? "degraded" : viaOpera || split || ready ? "ok" :
           failed ? "down" : op.running || auto ? "degraded" : "";
       }
 
@@ -6199,7 +6203,9 @@
         const domains = geoDomains(run);
         if (!domains.length) return "";
         const geo = run.geo;
-        if (geo?.saved) return `<div class="geo-action ok" role="status">${esc(t("geoSaved", domains.length))}</div>`;
+        if (geo?.saved) return `<div class="geo-action ok" role="status">
+          <div>${esc(t("geoSaved", domains.length))}${operaVerified === false ? `<p class="warn-txt">${esc(t("operaNoHash"))}</p>` : ""}</div>
+        </div>`;
         const missing = lastStatus?.opera?.installed === false;
         const unavailable = lastStatus?.usque?.fail_open || lastStatus?.usque?.up === false;
         const busy = siteSaving || !!lastStatus?.rollback_armed || !!transportBusy;
@@ -6240,12 +6246,14 @@
           const result = await apiPost("opera_geo_add",{domains});
           if (result?.opera && lastStatus) lastStatus.opera = result.opera;
           if (result?.ok && result.armed && lastStatus) lastStatus.rollback_armed = true;
-          if (result?.ok && result.opera?.via_warp && result.opera.routes_ready !== false) {
+          const op = result?.opera;
+          if (result?.ok && op?.tun_up === true && op.via_warp === true && op.routes_ready === true &&
+              op.effective_scope === "geo" && op.active_region === "EU" && op.geo_routed >= domains.length) {
             run.geo = {saved:true};
             presetsLoaded = false;
             operaChoice = operaScopeChoice = "";
             operaTask = null;
-          } else run.geo = {error:result || {}};
+          } else run.geo = {error:result?.ok ? {error:t("apiGeoResolve")} : result || {}};
         } catch (_) {
           run.geo = {error:{error:t("connectionError")}};
         } finally {

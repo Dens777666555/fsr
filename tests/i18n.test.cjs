@@ -503,6 +503,12 @@ test("one foreign exit switch, three region buttons, geo and all preserve active
     env.lastStatus.active_tunnel="usque0";
     renderOpera();
     assert.equal($("operaMode").textContent,t("geoSplit"));
+    Object.assign(env.lastStatus.opera,{geo_count:0,geo_routed:0});
+    renderOpera();
+    assert.equal($("operaMode").textContent,t("geoEmpty"));
+    Object.assign(env.lastStatus.opera,{geo_count:2,geo_routed:1});
+    renderOpera();
+    assert.equal($("operaCount").textContent,t("geoPartial",1,2));
     Object.assign(env.lastStatus.opera,{via_warp:false,effective_scope:"all"});
     u.fail_open=true;
     renderOpera();
@@ -1489,7 +1495,8 @@ test("Opera probe and geo action are scoped, deduplicated, localized and bound t
         return result;
       }
       calls.push([a,JSON.parse(JSON.stringify(b))]);
-      return {ok:true,opera:{installed:true,enabled:1,geo_count:1,via_warp:true}};
+      return {ok:true,opera:{installed:true,enabled:1,geo_count:1,geo_routed:1,via_warp:true,
+        routes_ready:true,effective_scope:"geo",tun_up:true,active_region:"EU"}};
     },true);
     await p.run("brawl");
     assert.ok(p.result().includes(p.t("geoOpen")),lang);
@@ -1529,6 +1536,49 @@ test("an active EU route explains the exact change and avoids duplicate routing 
     await p.run("chatgpt.com");
     assert.ok(p.result().includes(p.t("geoAlready")));
     assert.doesNotMatch(p.result(),/GENERIC|data-act="probe_(geo|warp)"/);
+  }
+});
+
+test("a geo action never reports success for an unconfirmed or wrong path",async()=>{
+  const op={tun_up:true,via_warp:true,active_region:"EU",routes_ready:true,effective_scope:"geo",geo_routed:1};
+  for (const field of [{via_warp:false},{active_region:"AM"},{routes_ready:false},{effective_scope:"all"},{geo_routed:0},{tun_up:false}]) {
+    const p=probeFixture("ru",async(a,b)=>a==="probe_site" ?
+      siteSample(b.domain,{direct:"warn",code:"451",action:"geoblock",geoblock:true}) :
+      {ok:true,opera:{...op,...field}},true);
+    await p.run("store.supercell.com");
+    await p.applyGeoExit();
+    assert.doesNotMatch(p.result(),/geo-action ok/);
+    assert.match(p.result(),/role="alert"/);
+  }
+});
+
+test("geo list editor loads separately, preserves other lists, and blocks concurrent writes",async()=>{
+  assert.match(html,/id="edGeo" dir="ltr"/);
+  assert.match(html,/data-act="save_geo"/);
+  for(const lang of languages){
+    const {t}=load(lang),inputs={},sent=[],notices=[];
+    const $=id=>inputs[id]||={value:""};
+    let finish;
+    const env={window:{},$,t,transportBusy:"",lastStatus:{rollback_armed:false},
+      fetch:async()=>({json:async()=>({ok:true,lists:{custom:"10.0.0.1",exclude_clients:"192.0.2.7",geo_exit:"chatgpt.com"}})}),
+      apiPost:(action,body)=>{sent.push([action,JSON.parse(JSON.stringify(body))]);return new Promise(r=>{finish=r;});},
+      poll(){},renderPresetLists(){},toast:s=>notices.push(s),requestError:()=>t("apiGeoInput")};
+    vm.runInNewContext(panelPart("window.loadPresets = async", '$("probeForm").addEventListener'),env);
+    await env.window.loadPresets();
+    assert.equal($("edGeo").value,"chatgpt.com");
+    $("edGeo").value="";
+    env.lastStatus.rollback_armed=true;
+    await env.window.savePreset("geo_exit");
+    assert.equal(sent.length,0);
+    env.lastStatus.rollback_armed=false;
+    const first=env.window.savePreset("geo_exit");
+    await env.window.savePreset("geo_exit");
+    assert.deepEqual(sent,[["presets",{name:"geo_exit",content:""}]]);
+    finish({ok:false});await first;
+    assert.equal(notices.at(-1),t("apiGeoInput"));
+    assert.equal($("saveGeo").disabled,false);
+    assert.equal($("edCustom").value,"10.0.0.1");
+    assert.equal($("edExclude").value,"192.0.2.7");
   }
 });
 
@@ -2284,10 +2334,14 @@ test("all five guides use the packaged version, the same installation commands a
       if (link !== file) assert.ok(intro.includes('href="' + link + '"'), file + " -> " + link);
     }
     assert.deepEqual(commands(guide), reference, file);
+    for (const key of ["OPERA_SCOPE=geo","OPERA_SCOPE=all","OPERA_VIA_WARP=1","geo_exit.list","-server-selection first"]) {
+      assert.ok(guide.includes(key),file+" -> "+key);
+    }
     assert.doesNotMatch(intro, /--takeover-usque|opera-last\.log|GOMEMLIMIT|scripts\/build-release\.sh/);
     for (const keyword of ["VPN Gate", "WireGuard", "SOCKS5"]) assert.ok(intro.includes(keyword), file + " -> " + keyword);
     for (const name of ["autopilot-dark", "autopilot-light", "expert-d2k", "health-issues",
-                        "country-dark", "country-light", "country-mobile", "country-rtl"]) {
+                        "country-dark", "country-light", "country-mobile", "country-rtl",
+                        "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl"]) {
       const shot = "docs/screenshots/" + name + ".png";
       assert.ok(guide.includes(shot) && fs.existsSync(path.join(__dirname, "..", shot)), file + " -> " + shot);
     }

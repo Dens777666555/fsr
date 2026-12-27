@@ -867,6 +867,8 @@ EOF
     "usque_transport": "$USQUE_TRANSPORT",
     "usque_sni": "$USQUE_SNI",
     "opera_auto_fallback": $OPERA_AUTO_FALLBACK,
+    "opera_via_warp": $OPERA_VIA_WARP,
+    "opera_scope": "$OPERA_SCOPE",
     "gomemlimit_mb": $GOMEMLIMIT_MB,
     "route_table": $TABLE
   },

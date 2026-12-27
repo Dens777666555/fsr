@@ -60,14 +60,22 @@ manual_current() (
   fi
   previous="$(fsr_geo_live)" || exit 1
   expected="$(fsr_geo_domains)" || exit 1
-  [ "$(printf '%s\n' "$previous" | sort)" = "$(printf '%s\n' "$expected" | sort)" ] || exit 1
-  [ -n "$expected" ] || exit 0
   map="$FSR_RUN/geo-resolved"
-  read -r stamp _ < "$map" || exit 1
+  if [ -z "$expected" ]; then
+    [ -z "$previous" ] && [ ! -e "$map" ]
+    exit $?
+  fi
+  [ -f "$map" ] && [ ! -L "$map" ] && read -r stamp dns < "$map" || exit 1
   case "$stamp" in ''|*[!0-9]*) exit 1 ;; esac
-  if [ "$NOW" -lt "$stamp" ] || [ $((NOW-stamp)) -ge 300 ]; then
+  live="$(printf '%s\n' "$previous" | sort)"
+  if [ "$NOW" -lt "$stamp" ] || [ $((NOW-stamp)) -ge 300 ] ||
+     [ "$dns" != "${EXTERNAL_DNS_IP:-127.0.0.1}" ] ||
+     [ "$live" != "$(printf '%s\n' "$expected" | sort)" ]; then
     old="$(fsr_geo_addresses)" || exit 1
     fsr_geo_refresh && [ "$old" = "$(fsr_geo_addresses)" ] || exit 1
+    # A missing DNS answer is retried on the next tick. Leave working WARP
+    # and Opera rules intact unless an address or a live rule has changed.
+    [ "$live" = "$(awk 'NR>1 {print $1}' "$map" | sort -u)" ] || exit 1
   fi
 )
 

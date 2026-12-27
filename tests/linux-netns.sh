@@ -483,7 +483,8 @@ OBSERVE
     [ "$(grep -cx store.supercell.com "$FSR_PRESETS/geo_exit.list")" = 1 ]
     [ "$(stat -c '%a' "$FSR_RUN/opera-warp.applied")" = 600 ]
     cgi GET status
-    jq -e '.active_tunnel=="usque0" and .opera.via_warp and .usque.rules_count==4 and .opera.geo_count==1' "$box/json" >/dev/null
+    jq -e '.active_tunnel=="usque0" and .opera.via_warp and .usque.rules_count==4 and .opera.geo_count==1
+      and .config.opera_scope=="geo" and .config.opera_via_warp==1' "$box/json" >/dev/null
     if grep -Fq 45.60.12.34 "$box/json" "$FSR_RUN/opera-last.log"; then exit 1; fi
     check_route usque0
     for dest in 45.60.12.34 77.111.245.7 185.26.182.5; do
@@ -540,6 +541,19 @@ OBSERVE
     [ "$(stat -c '%a' "$FSR_PRESETS/geo_exit.list")" = 600 ]
     if ip rule show | grep -q '^1495:.*93.184.216.34'; then exit 1; fi
     ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev wan-test'
+    cgi POST presets '{"name":"geo_exit","content":"store.supercell.com\nbad.example"}'
+    confirm_change
+    cgi GET status
+    jq -e '.opera.geo_count==2 and .opera.geo_routed==1' "$box/json" >/dev/null
+    ln "$FSR_RUN/active-tunnel" "$box/before-retry"
+    "$watchdog"
+    [ "$(stat -c '%i' "$FSR_RUN/active-tunnel")" = "$(stat -c '%i' "$box/before-retry")" ]
+    rm "$box/before-retry"
+    # A genuinely missing policy for a resolved host still needs repair.
+    geo_tab="$(awk '$1==1495 && $3=="93.184.216.34" {print $4}' "$FSR_RUN/routes.applied")"
+    ip rule del from 192.0.2.0/24 to 93.184.216.34 lookup "$geo_tab" priority 1495
+    "$watchdog"
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
     cgi POST presets '{"name":"geo_exit","content":"# example\nstore.supercell.com"}'
     confirm_change
     ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'

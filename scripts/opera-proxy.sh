@@ -94,8 +94,8 @@ fsr_hev_stop() {
     kill -TERM "$_hev_pid" 2>/dev/null || { ! fsr_hev_owned || return 6; }
     _hev_wait=0
     while fsr_hev_owned; do
-      [ "$_hev_wait" -lt 5 ] || return 6
-      sleep 1
+      [ "$_hev_wait" -lt $((5 * _op_hz)) ] || return 6
+      fsr_opera_tick
       _hev_wait=$((_hev_wait + 1))
     done
   fi
@@ -319,8 +319,8 @@ fsr_opera_stop() {
     kill -TERM "$_op_pid" 2>/dev/null || { ! fsr_opera_owned || return 6; }
     _op_wait=0
     while fsr_opera_owned; do
-      [ "$_op_wait" -lt 5 ] || return 6
-      sleep 1
+      [ "$_op_wait" -lt $((5 * _op_hz)) ] || return 6
+      fsr_opera_tick
       _op_wait=$((_op_wait + 1))
     done
   fi
@@ -409,8 +409,6 @@ fsr_opera_session() {
 }
 
 fsr_opera_try() {
-  _op_hz=1
-  if sleep 0.01 2>/dev/null; then _op_hz=10; fi
   read -r _op_can_socks _op_can_first <<EOF
 $(fsr_opera_capabilities)
 EOF
@@ -421,12 +419,18 @@ EOF
       printf '%s\n' 'Starting hev-socks5-tunnel' >&9
       if fsr_opera_tun_free && fsr_hev_start; then return 0; fi
       _start_reason=tun_failed
+    else
+      _launch_rc=$?
+      # A second, plain HTTP listener cannot satisfy a transparent geo request.
+      if [ "$_pending" = 1 ] || [ "$_launch_rc" = 6 ]; then return "$_launch_rc"; fi
     fi
     if [ "$_start_reason" = tun_failed ]; then printf '%s\n' 'hev-socks5-tunnel: tun failed' >&9; fi
     fsr_opera_stop || return 6
+    [ "$_pending" != 1 ] || return 11
     printf '%s\n' 'Trying local HTTP' >&9
     fsr_log "Opera: tunnel startup failed, falling back to local HTTP"
   fi
+  [ "$_pending" != 1 ] || return 11
   fsr_opera_launch "$1"
 }
 
@@ -502,6 +506,8 @@ fsr_opera_main() {
   fsr_load_conf
   _auto="$OPERA_AUTO_FALLBACK"
   _scope="$OPERA_SCOPE" _pending=0 _requested=""
+  _op_hz=1
+  if sleep 0.01 2>/dev/null; then _op_hz=10; fi
   _old_via="$OPERA_VIA_WARP"
   _was_iface="$(fsr_route_iface)"
   case "$1" in
