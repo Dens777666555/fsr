@@ -1104,3 +1104,44 @@ test("local panel symbols, delegated actions and reduced motion remain self-cont
   assert.match(html, /\.flow-dot\s*\{\s*display:\s*none/);
   assert.match(html, /:is\(\.stalled, \.error\) \.flow-dot/);
 });
+
+test("the sphere uses full D2K counts, stops on stale data and never invents an idle count", () => {
+  const env = {};
+  vm.runInNewContext(panelPart("function streamSignals", "function renderTraffic"), env);
+  const counts = ["moving", "stalled", "total"].map(count => ({dataset:{count}}));
+  const states = new Set();
+  const props = {};
+  const map = {
+    querySelectorAll: selector => selector === "[data-count]" ? counts : [],
+    classList: {toggle(key, on) { if (on) states.add(key); else states.delete(key); }},
+    style: {setProperty(name, value) { props[name] = Number(value); }}
+  };
+  const show = (flows, reason = "") => {
+    env.renderStreamMap(map, flows, reason);
+    return counts.map(e => String(e.textContent));
+  };
+  // Some targets have both active and stalled connections. Top rows are only a subset.
+  const flows = {moving:31, stalled:7, total:32, top:[{moving:1, stalled:0, flows:3}]};
+  assert.deepEqual(show(flows), ["31","7","32"]);
+  assert.ok(states.has("has-exchange") && states.has("has-delay"));
+  assert.ok(props["--exchange"] > props["--delays"] && props["--exchange"] <= 1);
+  assert.deepEqual(show({...flows, moving:0}), ["0","7","32"]);
+  assert.ok(!states.has("has-exchange") && states.has("has-delay"));
+  assert.deepEqual(show({moving:0, stalled:0, total:0}), ["0","0","0"]);
+  assert.equal(states.size,0);
+  assert.deepEqual(show({moving:-1, stalled:7, total:2}), ["—","—","2"]);
+  assert.deepEqual(show(flows, "stale"), ["—","—","—"]);
+  assert.equal(states.size,0);
+  assert.equal(props["--exchange"],0);
+  assert.equal(props["--delays"],0);
+  assert.deepEqual(show(flows), ["31","7","32"]);
+  assert.match(html, /<use href="#flow-orb"/);
+  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{\s*\.has-exchange \.stream-packet/);
+  assert.match(html, /\[dir="rtl"\] \.stream-art\s*\{\s*transform:\s*scaleX\(-1\)/);
+  for (const lang of languages) {
+    const {t} = load(lang);
+    for (const key of ["flowMapHint","flowMoving","flowStalled","flowTargets","flowShown"]) {
+      assert.notEqual(t(key),key);
+    }
+  }
+});

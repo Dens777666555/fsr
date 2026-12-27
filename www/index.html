@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=7"></script>
+  <script src="/i18n.js?v=8"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -39,6 +39,8 @@
       --amber: #f59e0b;
       --red: #ef4444;
       --trace: #18844b;
+      --packet: #035328;
+      --delay-stroke: #c77600;
       --steel: #8493a6;
       --mesh: #5e7085;
       --radius: 16px;
@@ -77,6 +79,8 @@
       --warn: #fbb748;
       --danger: #ff8484;
       --trace: var(--green);
+      --packet: #aeffd3;
+      --delay-stroke: var(--amber);
       --steel: #8998ac;
       --mesh: #a1b5cc;
     }
@@ -314,7 +318,7 @@
     .scene-head { justify-content: space-between; min-height: 24px; flex: none; }
     .scene-head h2 { min-width: 0; }
     .scene-head h2 > .ico { color: var(--muted); width: 19px; height: 19px; }
-    #searchCountLbl, #flowCount, .d2k-split h3 bdi { color: var(--muted); font-weight: 500; font-size: 13px; letter-spacing: 0; }
+    #searchCountLbl, .d2k-split h3 bdi { color: var(--muted); font-weight: 500; font-size: 13px; letter-spacing: 0; }
     #searchCountLbl { white-space: nowrap; }
     #searchCountLbl.active { color: var(--warn); }
     #flowPill { min-height: 27px; font-size: 12.5px; color: var(--muted); padding: 4px 3px; flex: none; }
@@ -357,11 +361,61 @@
     .quiet-art { width: 108px; height: clamp(44px,7.3vh,76px); color: var(--muted); margin-bottom: 4px; }
     .winter-note, .winter .searches-empty .normal-note { display: none; }
     .winter .searches-empty .winter-note { display: block; }
-    .flow-reading { display: flex; align-items: center; justify-content: space-between; gap: 6%; padding-block: 9px 8px; }
-    .total-rate { display: inline-flex; align-items: baseline; gap: 7px; flex: none; font-size: 15px; color: var(--muted); font-weight: 500; }
-    #flowRate { font-size: clamp(28px, 2.45vw, 40px); font-weight: 640; color: var(--text); letter-spacing: -.04em; line-height: 1.22; }
-    .throughput { width: 47%; min-width: 0; height: 44px; color: var(--trace); }
-    .throughput .spark-stroke { stroke-width: 1.9; }
+    /* The left trace shows history. The sphere shows the current D2K snapshot. */
+    .flow-reading {
+      --map-height: 72px; --orb: 55px; flex: none; min-width: 0; display: flex; align-items: center;
+      column-gap: clamp(12px, 1.4vw, 25px); padding-block: 10px 8px;
+    }
+    .flow-measure { flex: 0 0 23%; min-width: min-content; display: flex; flex-direction: column; gap: 4px; }
+    .total-rate {
+      display: inline-flex; align-items: baseline; gap: 6px; flex: none; white-space: nowrap;
+      font-size: 14px; color: var(--muted); font-weight: 500;
+    }
+    #flowRate, #dialogRate {
+      font-size: clamp(28px, 2.45vw, 40px); font-weight: 640; color: var(--text);
+      letter-spacing: -.04em; line-height: 1.1;
+    }
+    .throughput { width: 100%; min-width: 0; height: 26px; color: var(--trace); }
+    .throughput .spark-stroke { stroke-width: 1.6; }
+    .stream-map { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; }
+    .stream-art { display: flex; flex: 1; align-items: center; height: var(--map-height); min-width: 0; direction: ltr; }
+    [dir="rtl"] .stream-art { transform: scaleX(-1); }
+    .stream-sphere { width: var(--orb); height: var(--orb); flex: none; }
+    .stream-lines {
+      flex: 1; min-width: 0; height: 100%; margin-left: calc(var(--orb) * -.26);
+      fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.25;
+    }
+    .stream-map:not(.has-flow) .stream-sphere { opacity: .45; }
+    .stream-map:not(.has-flow) .stream-lines { visibility: hidden; }
+    .lane { transition: opacity .4s; }
+    .lane.moving { color: var(--trace); opacity: var(--exchange, 0); }
+    .lane.stalled { color: var(--delay-stroke); opacity: var(--delays, 0); }
+    .lane.total { color: var(--mesh); opacity: .67; }
+    .stream-key {
+      display: grid; grid-template-columns: auto minmax(2ch, auto); grid-template-rows: repeat(3, 1fr);
+      align-items: center; height: var(--map-height); column-gap: 12px;
+      font-size: 12px; color: var(--muted); white-space: nowrap;
+    }
+    .stream-key bdi { font-weight: 630; font-size: 13px; color: var(--text); text-align: end; direction: inherit; }
+    .has-exchange [data-count="moving"] { color: var(--ok); }
+    .has-delay [data-count="stalled"] { color: var(--warn); }
+    .stream-packet { display: none; }
+    @media (prefers-reduced-motion: no-preference) {
+      .has-exchange .stream-packet {
+        display: inline; stroke: var(--packet); stroke-width: 2.7;
+        stroke-dasharray: 9 91; animation: stream-out 2.9s linear infinite;
+      }
+      .has-exchange .stream-packet.echo { stroke-width: 2.1; stroke-dasharray: 5 95; animation-duration: 3.7s; animation-delay: -1.8s; }
+      @keyframes stream-out { from { stroke-dashoffset: 9; } to { stroke-dashoffset: -91; } }
+    }
+    body:has(.sc-overlay.open) .flow-panel .stream-packet { animation: none; display: none; }
+    #dialogReading {
+      --map-height: 90px; --orb: 66px; padding-block: 3px 12px; border-block-end: 1px solid var(--divider);
+    }
+    #dialogReading .stream-key { font-size: 13px; }
+    @media (max-height: 540px) {
+      #dialogReading { display: none; }
+    }
     .flow-preview { display: grid; grid-auto-rows: minmax(29px,1fr); flex: 1; align-content: start; }
     .flow-preview:empty { display: none; }
     .preview-row {
@@ -579,7 +633,7 @@
     [dir="rtl"] :is(input, textarea)::placeholder { direction: rtl; text-align: right; }
     [dir="rtl"] #addRuleBulkText::placeholder { direction: ltr; text-align: left; }
     [dir="rtl"] .meter-row bdi { text-align: left; }
-    [dir="rtl"] :is(h1,h2,h3,.kpi-value,.module-list > h2,#flowRate,.router-panel > h2) { letter-spacing: normal; }
+    [dir="rtl"] :is(h1,h2,h3,.kpi-value,.module-list > h2,#flowRate,#dialogRate,.router-panel > h2) { letter-spacing: normal; }
     #operaMode { font-weight: 600; }
     #tab-expert [hidden], #scModal [hidden] { display:none; }
     .opera-progress {
@@ -714,8 +768,9 @@
       .kpi-value, .group-counts { margin-top: 7px; }
       .kpi-value, .group-counts > span > bdi { font-size: 22px; }
       .live-panels > section { padding-block: 11px; }
-      .flow-reading { padding-block: 5px; }
-      .throughput { height: 36px; }
+      .flow-panel .flow-reading { --map-height: 60px; --orb: 47px; padding-block: 5px; }
+      .flow-preview { grid-auto-rows: minmax(26px, 20%); }
+      .throughput { height: 22px; }
       #flowRate { font-size: 29px; }
       .object-toolbar { padding-block: 7px; }
       .d2k-split h3 { padding-block: 9px 4px; }
@@ -738,12 +793,14 @@
       .module { padding-block: 9px; }
       .rail-link, .rail-details > summary { padding-block: 6px; min-height: 32px; }
     }
-    @media (min-width:1024px) and (max-height:680px) {
+    @media (min-width:1024px) and (max-height:704px) {
       body { --gap: 9px; --inset: 12px; }
       .top-bar { min-height: 52px; padding-block: 7px; }
       .kpi { padding-block: 6px; }
       .kpi-label { min-height: 21px; }
       .kpi-value, .group-counts { margin-top: 4px; }
+      .flow-panel .flow-reading { --map-height: 54px; --orb: 43px; padding-block: 2px; }
+      .flow-measure { gap: 0; }
       .flow-preview { grid-auto-rows: minmax(24px, 25%); }
       .preview-row:nth-child(n+5) { display: none; }
       #d2kHeroUpdate { max-height: 3.3em; padding-block: 3px; font-size: 12px; }
@@ -809,6 +866,14 @@
       .kpi-label > .ico:first-child { display: none; }
       .group-counts > span { font-size: 11px; }
     }
+    @media (min-width:760px) and (max-width:1230px) {
+      .flow-panel .flow-reading { --orb: 42px; column-gap: 10px; }
+      .flow-panel .stream-map { gap: 6px; }
+      .flow-panel .stream-key { column-gap: 7px; font-size: 11.5px; }
+      .flow-panel .flow-measure { flex: 0 0 clamp(104px, 11.4vw, 138px); min-width: 0; gap: 1px; }
+      .flow-panel .total-rate { flex-wrap: wrap; font-size: 12px; gap: 0 4px; }
+      .flow-panel #flowRate { font-size: clamp(23px, 2.45vw, 29px); }
+    }
     @media (max-width:899px) {
       .kpi-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
       .kpi-label > .ico:first-child { display: inline; }
@@ -871,10 +936,16 @@
       .group-counts > span { font-size: 10px; }
       .scene-head h2 { font-size: 15px; gap: 6px; }
       .scene-head .ico { width: 16px; height: 16px; }
-      #flowPill, #searchCountLbl, #flowCount { font-size: 12px; }
-      .flow-reading { padding-top: 12px; }
+      #flowPill, #searchCountLbl { font-size: 12px; }
+      .live-panels > .flow-panel { max-height: none; }
+      .flow-reading, #dialogReading {
+        --map-height: 66px; --orb: 50px; flex-direction: column; align-items: stretch; gap: 8px; padding-block: 10px;
+      }
+      .flow-measure { min-width: 0; flex: none; flex-direction: row; align-items: center; justify-content: space-between; gap: 14px; }
       .total-rate { font-size: 12.5px; }
-      .throughput { height: 35px; }
+      .throughput { flex: 1; max-width: 46%; height: 32px; }
+      .stream-map { flex: none; }
+      #dialogReading .stream-key { font-size: 12px; }
       .preview-row { grid-template-columns: minmax(0,1fr) 37px 17% auto; gap: 6px; font-size: 12px; }
       .preview-row .speed { font-size: 11.5px; min-width: 73px; }
       .preview-row .proto-tag { font-size: 9.5px; }
@@ -1196,23 +1267,44 @@
             </section>
             <section class="surface flow-panel">
               <div class="scene-head">
-                <h2><svg aria-hidden="true" class="ico"><use href="#ic-bars"/></svg><span data-i18n="liveFlows">Живые потоки</span><bdi id="flowCount">—</bdi></h2>
+                <h2><svg aria-hidden="true" class="ico"><use href="#ic-bars"/></svg><span data-i18n="liveFlows">Живые потоки</span></h2>
                 <button id="flowPill" data-act="open_flows" aria-haspopup="dialog" aria-controls="flowsModal">
                   <span data-i18n="allFlows">Все потоки</span><svg aria-hidden="true" class="ico next"><use href="#ic-arrow"/></svg>
                 </button>
               </div>
               <div class="flow-reading">
-                <div class="total-rate"><bdi id="flowRate" dir="ltr">—</bdi><span data-i18n="rateUnit">кБ/с</span></div>
-                <svg class="throughput" viewBox="0 0 144 44" preserveAspectRatio="none" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="rate-fill" x1="0" x2="0" y1="0" y2="1">
-                      <stop stop-color="currentColor" stop-opacity=".16"/>
-                      <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
-                    </linearGradient>
-                  </defs>
-                  <path id="rateArea" fill="url(#rate-fill)"/>
-                  <path id="flowSpark" class="spark-stroke"/>
-                </svg>
+                <div class="flow-measure">
+                  <div class="total-rate"><bdi id="flowRate" dir="ltr">—</bdi><span data-i18n="rateUnit">кБ/с</span></div>
+                  <svg class="throughput" viewBox="0 0 144 44" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="rate-fill" x1="0" x2="0" y1="0" y2="1">
+                        <stop stop-color="currentColor" stop-opacity=".16"/>
+                        <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+                      </linearGradient>
+                    </defs>
+                    <path id="rateArea" fill="url(#rate-fill)"/>
+                    <path id="flowSpark" class="spark-stroke"/>
+                  </svg>
+                </div>
+                <div class="stream-map" role="group" data-i18n-aria-label="flowMapHint" data-i18n-title="flowMapHint">
+                  <div class="stream-art" aria-hidden="true">
+                    <svg class="stream-sphere" viewBox="0 0 64 64"><use href="#flow-orb"/></svg>
+                    <svg class="stream-lines" viewBox="0 0 244 90" preserveAspectRatio="none">
+                      <g class="lane total"><use href="#target-bundle"/></g>
+                      <g class="lane stalled"><use href="#delay-bundle"/></g>
+                      <g class="lane moving">
+                        <use href="#exchange-bundle"/>
+                        <use class="stream-packet" href="#exchange-run"/>
+                        <use class="stream-packet echo" href="#exchange-arc"/>
+                      </g>
+                    </svg>
+                  </div>
+                  <div class="stream-key">
+                    <span data-i18n="flowMoving">Есть обмен</span><bdi id="flowCount" data-count="moving">—</bdi>
+                    <span data-i18n="flowStalled">Задержки</span><bdi data-count="stalled">—</bdi>
+                    <span data-i18n="flowTargets">Всего целей</span><bdi data-count="total">—</bdi>
+                  </div>
+                </div>
               </div>
               <div id="flowPreview" class="flow-preview"></div>
               <p id="previewEmpty" class="empty-preview" hidden></p>
@@ -1766,6 +1858,14 @@
         </div>
         <button id="flowsClose" type="button" class="btn btn-icon" data-act="close_flows" data-i18n-aria-label="close" aria-label="Закрыть">✕</button>
       </div>
+      <div id="dialogReading" class="flow-reading">
+        <div class="flow-measure">
+          <div class="total-rate"><bdi id="dialogRate" dir="ltr">—</bdi><span data-i18n="rateUnit">кБ/с</span></div>
+          <svg class="throughput" viewBox="0 0 144 44" preserveAspectRatio="none" aria-hidden="true">
+            <use href="#rateArea"/><use href="#flowSpark"/>
+          </svg>
+        </div>
+      </div>
       <div class="d2k-tools">
         <input id="flowSearch" class="target-search" type="search" data-act="d2k_search" autocomplete="off" spellcheck="false" maxlength="253" dir="auto"
           data-i18n-placeholder="targetSearch" data-i18n-aria-label="targetSearch" placeholder="Домен или IP">
@@ -1967,7 +2067,7 @@
 
   <div id="toast" class="toast glass" role="status"></div>
 
-  <script src="/assets.js?v=5"></script>
+  <script src="/assets.js?v=6"></script>
   <script>
     (function () {
       "use strict";
@@ -2210,7 +2310,10 @@
         const rows = unavailable ? [] : preview ? topPreview(top, query) : selectFlows(top, $("flowSort").value, query);
         const empty = $(preview ? "previewEmpty" : "flowsEmpty");
         if (!preview) {
-          $("flowsSummary").textContent = unavailable ? "" :
+          renderStreamMap(dialogMap, flows, unavailable);
+          $("dialogRate").textContent = $("flowRate").textContent;
+          $("flowsSummary").textContent = unavailable ? "" : t("flowShown", rows.length, flows.total || 0);
+          $("flowsSummary").title = unavailable ? "" :
             t("flowTotals", rows.length, flows.total || 0, flows.moving || 0, flows.stalled || 0);
         }
         empty.hidden = rows.length > 0;
@@ -2270,10 +2373,34 @@
         return freshD2k(d2k) ? "" : t("staleTelemetry");
       }
 
+      // These are whole-snapshot target counts. Moving and stalled can overlap.
+      // The ranked rows cover only the top 15, so never infer totals from them.
+      function streamSignals(flows, unavailable) {
+        const count = n => !unavailable && Number.isSafeInteger(n) && n >= 0 ? n : null;
+        const total = count(flows.total);
+        const valid = n => total !== null && count(n) !== null && n <= total ? n : null;
+        return { moving: valid(flows.moving), stalled: valid(flows.stalled), total };
+      }
+
+      function renderStreamMap(map, flows, unavailable) {
+        const counts = streamSignals(flows, unavailable);
+        map.classList.toggle("has-flow", counts.total > 0);
+        map.classList.toggle("has-exchange", counts.moving > 0);
+        map.classList.toggle("has-delay", counts.stalled > 0);
+        for (const item of map.querySelectorAll("[data-count]")) {
+          const n = counts[item.dataset.count];
+          item.textContent = n === null ? "—" : n;
+        }
+        // Keep even a single active target legible. Only the exchange lane moves.
+        const weight = n => n > 0 ? 0.55 + 0.45 * Math.sqrt(n / counts.total) : 0;
+        map.style.setProperty("--exchange", weight(counts.moving));
+        map.style.setProperty("--delays", weight(counts.stalled));
+      }
+
       function renderTraffic(d2k) {
         const reason = unavailableReason(d2k);
         const flows = d2k.flows || {};
-        $("flowCount").textContent = reason ? "" : Number(flows.moving) || 0;
+        renderStreamMap(overviewMap, flows, reason);
         $("flowPill").disabled = !!reason;
         renderFlows(flows, true, reason);
         if ($("flowsModal").classList.contains("open")) renderFlows(flows, false, reason);
@@ -4896,6 +5023,11 @@
         if ($("fsrDiagModal").classList.contains("open")) renderDiagHeader();
       }
 
+      // The same offline artwork and localized legend serve both views.
+      const overviewMap = document.querySelector(".flow-panel .stream-map");
+      const dialogMap = overviewMap.cloneNode(true);
+      dialogMap.querySelector("#flowCount").id = "dialogFlowCount";
+      $("dialogReading").appendChild(dialogMap);
       apply();
       $("langSelect").value = document.documentElement.lang;
       $("langSelect").addEventListener("change", event => changeLanguage(event.target.value));

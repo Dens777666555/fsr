@@ -37,6 +37,55 @@
     <symbol id="ic-logs" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></symbol>
     <symbol id="ic-settings" viewBox="0 0 24 24"><path d="M3 5h4m4 0h10M3 12h10m4 0h4M3 19h4m4 0h10"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="19" r="2"/></symbol>
 
+    <!-- A tilted meridian grid wraps the machined outlet on the near hemisphere. -->
+    <radialGradient id="sphere-shell" cx=".28" cy=".18" r=".84">
+      <stop stop-color="#edf4fb"/><stop offset=".29" stop-color="#aec1d5"/>
+      <stop offset=".58" stop-color="#778ea9"/><stop offset=".87" stop-color="#394b62"/>
+      <stop offset="1" stop-color="#1f2d41"/>
+    </radialGradient>
+    <linearGradient id="sphere-lip" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#f4faff"/><stop offset=".42" stop-color="#aec2d9"/>
+      <stop offset=".65" stop-color="#5b708a"/><stop offset="1" stop-color="#c6d9ed"/>
+    </linearGradient>
+    <symbol id="flow-orb" viewBox="0 0 64 64">
+      <circle cx="32" cy="32" r="29" fill="url(#sphere-shell)" stroke="url(#sphere-lip)" stroke-width="1.2"/>
+      <g transform="rotate(-23 32 32)" fill="none" stroke="#182f49" stroke-width=".85" opacity=".68">
+        <ellipse cx="32" cy="32" rx="11" ry="28.8"/>
+        <ellipse cx="32" cy="32" rx="24" ry="28.8"/>
+        <path d="M32 3v58M5 21c2 11 50 11 54 0M5 42c4 13 50 13 54 0M13 10c5 7 32 7 38 0"/>
+        <path d="M3 32c4 12 54 12 58 0" stroke-width="1.7"/>
+        <path d="M4 31c4 12 52 12 56 0M6 43c5 13 48 13 52 0M6 22c4 11 48 11 52 0" stroke="#e8f2ff"/>
+      </g>
+      <path d="M6.5 29A26 26 0 0 1 36 6.7" stroke="#f6fbff" stroke-width="1.7" stroke-linecap="round" fill="none"/>
+      <path d="M19 55A27 27 0 0 0 55 46" stroke="#b7d1ed" stroke-width="1.1" fill="none" opacity=".8"/>
+      <ellipse cx="47" cy="32" rx="10.5" ry="15" fill="#354358" stroke="url(#sphere-lip)" stroke-width="2"/>
+      <ellipse cx="48" cy="32" rx="7.5" ry="12" fill="#101a27" stroke="#8098b4" stroke-width="1.2"/>
+      <path d="M46 23c-4 4-4 14 0 18" fill="none" stroke="#c4d9ef" stroke-width="1.2"/>
+    </symbol>
+
+    <!-- Curves leave the same aperture. The lead strands carry brief highlights. -->
+    <path id="exchange-run" pathLength="100" d="M1 43C46 42 56 12 111 16S199 25 243 15"/>
+    <path id="exchange-arc" pathLength="100" d="M1 44C52 45 70 31 117 23S212 1 243 15"/>
+    <g id="exchange-bundle">
+      <path d="M1 43C46 42 56 12 111 16S199 25 243 15C212 1 164 15 117 23S52 45 1 44Z" fill="currentColor" fill-opacity=".12" stroke="none"/>
+      <use href="#exchange-run" stroke-width="1.65"/>
+      <use href="#exchange-arc" stroke-width="1.1"/>
+      <path d="M1 42C40 39 67 25 106 24S193 3 243 15M1 44C38 44 70 7 109 12S209 30 243 15" opacity=".55"/>
+      <path d="M1 44C57 41 62 32 112 19S204 7 243 15" opacity=".35"/>
+    </g>
+    <g id="delay-bundle">
+      <path d="M1 45C57 45 71 34 121 43S213 52 243 45" stroke-width="1.45"/>
+      <path d="M1 46C56 47 103 41 141 45S222 37 243 45C216 58 194 48 144 42S87 51 1 45Z" fill="currentColor" fill-opacity=".1" stroke="none"/>
+      <path d="M1 46C56 47 103 41 141 45S222 37 243 45" opacity=".66"/>
+      <path d="M1 45C87 51 94 36 144 42S216 58 243 45" opacity=".38"/>
+    </g>
+    <g id="target-bundle">
+      <path d="M1 48C61 48 83 82 143 79S212 63 243 75C208 61 200 72 154 68S57 45 1 46Z" fill="currentColor" fill-opacity=".13" stroke="none"/>
+      <path d="M1 47C68 48 82 81 146 74S209 64 243 75" stroke-width="1.45"/>
+      <path d="M1 48C61 48 107 57 153 68S215 87 243 75M1 46C57 45 108 64 154 68S208 61 243 75" opacity=".68"/>
+      <path d="M1 48C61 48 83 82 143 79S212 63 243 75M1 46C78 48 83 82 143 72S205 86 243 75" opacity=".37"/>
+    </g>
+
     <!-- Clipped corners and a double bevel keep the facets legible at 54px. -->
     <linearGradient id="facet-top" x1=".25" y1="0" x2=".65" y2="1">
       <stop stop-color="#f7fbff"/><stop offset=".48" stop-color="#c5d2e0"/><stop offset="1" stop-color="#8d9fb2"/>
