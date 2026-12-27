@@ -178,7 +178,8 @@ fsr_opera_split() {
 # as custom.list. Refuse addresses of the tunnels and of the proxy itself.
 fsr_geo_lookup() (
   if command -v timeout >/dev/null 2>&1; then set -- "$1" timeout 3
-  else set -- "$1" busybox timeout 3; fi
+  elif busybox timeout 1 true >/dev/null 2>&1; then set -- "$1" busybox timeout 3
+  else set -- "$1"; fi
   host="$1"; shift
   "$@" nslookup "$host" "${EXTERNAL_DNS_IP:-127.0.0.1}" 2>/dev/null |
     awk '/^Name:/ {answer=1; next} answer && /Address/ {for(i=1;i<=NF;i++) print $i}' |
