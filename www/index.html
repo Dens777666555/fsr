@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=8"></script>
+  <script src="/i18n.js?v=9"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -39,10 +39,17 @@
       --amber: #f59e0b;
       --red: #ef4444;
       --trace: #18844b;
-      --packet: #035328;
-      --delay-stroke: #c77600;
+      --packet: #fffefa;
+      --delay-stroke: #b96700;
       --steel: #8493a6;
-      --mesh: #5e7085;
+      --incoming: #007184;
+      --slate: #506889;
+      --coral: #b64543;
+      --lens: #f8fbff;
+      --prism: #a3bed1;
+      --rim: #638aa5;
+      --pine: #155445;
+      --flake: #50758b;
       --radius: 16px;
       --gap: clamp(12px, 1.1vw, 20px);
       --pad: clamp(16px, 1.4vw, 24px);
@@ -79,10 +86,17 @@
       --warn: #fbb748;
       --danger: #ff8484;
       --trace: var(--green);
-      --packet: #aeffd3;
+      --packet: #f1fcff;
       --delay-stroke: var(--amber);
       --steel: #8998ac;
-      --mesh: #a1b5cc;
+      --incoming: #58ccdc;
+      --slate: #9eb6d4;
+      --coral: #ff9692;
+      --lens: #162537;
+      --prism: #405a72;
+      --rim: #b9d7ec;
+      --pine: #65d5ac;
+      --flake: #f6fcff;
     }
     button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: tabular-nums; }
     button, select, summary { cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -272,7 +286,7 @@
     /* Dashboard. Keep the header and KPIs fixed and give each list its own scroll area. */
     #tab-overview, #d2kHero { min-height: 0; min-width: 0; display: grid; gap: var(--gap); }
     #tab-overview { grid-template-rows: auto minmax(0,1fr); flex: 1; }
-    #d2kHero { grid-template-rows: minmax(0, 1fr) minmax(0, .97fr); }
+    #d2kHero { grid-template-rows: clamp(276px, 25vh + 92px, 300px) minmax(0, 1fr); }
     .kpi-strip { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1.05fr; gap: var(--gap); }
     .kpi {
       display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
@@ -309,7 +323,7 @@
     .d2k-missing > .d2k-absent { display: block; align-self: start; padding: var(--pad); }
     .d2k-missing > :not(.d2k-absent) { display: none !important; }
     .live-panels {
-      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); min-height: 0;
+      display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr); gap: var(--gap); min-height: 0;
     }
     .live-panels > section, .object-panel {
       min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--pad);
@@ -323,22 +337,25 @@
     #searchCountLbl.active { color: var(--warn); }
     #flowPill { min-height: 27px; font-size: 12.5px; color: var(--muted); padding: 4px 3px; flex: none; }
     #flowPill .ico { width: 15px; height: 15px; }
-    .searches-box, .flow-preview, .scroll-box, .flows-list {
+    .searches-box, .scroll-box {
       overflow: auto; min-height: 0; min-width: 0; overscroll-behavior: contain;
     }
-    .searches-box { margin-top: 9px; flex: 1; }
-    .search-row { padding: 13px 0 15px; padding-inline-end: 3px; }
-    .search-row + .search-row, .preview-row + .preview-row, .traffic-row + .traffic-row { border-block-start: 1px solid var(--divider); }
-    .search-top, .search-progress { display: flex; align-items: center; gap: 9px; min-width: 0; }
-    .search-top > strong { font-size: 15px; font-weight: 610; }
-    .search-family, .phase-name, .step-label { font-size: 12px; color: var(--muted); }
-    .search-timer { margin-inline-start: auto; font-size: 20px; line-height: 1.2; font-weight: 590; letter-spacing: -.02em; }
-    .search-progress { margin-top: 9px; gap: 12px; }
+    .live-panels > section { container-type: inline-size; padding-block: clamp(12px, 1.7vh, 18px); }
+    .searches-box { margin-top: 4px; flex: 1; }
+    .search-row { padding-block: 6px; padding-inline-end: 3px; }
+    .search-row + .search-row, .traffic-row + .traffic-row { border-block-start: 1px solid var(--divider); }
+    .search-top, .search-progress { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .search-top > strong { font-size: 14px; font-weight: 610; }
+    .search-timer { margin-inline-start: auto; font-size: 17px; line-height: 1.16; font-weight: 590; letter-spacing: -.02em; }
+    .search-progress { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.35; white-space: nowrap; }
+    .search-stat { display: inline-flex; align-items: center; gap: 4px; }
+    .search-stat bdi { color: var(--text); font-weight: 560; }
+    .search-stat .ico { display: none; width: 14px; height: 14px; }
     .step-track {
-      display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px;
-      width: min(46%, 198px); flex-shrink: 0;
+      display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px;
+      flex: 1 1 30%; max-width: 36%; min-width: 48px; margin-inline-end: 3px;
     }
-    .step-track i { height: 6px; border-radius: 2px; background: var(--divider); transition: background-color .36s; }
+    .step-track i { height: 5px; border-radius: 2px; background: var(--divider); transition: background-color .36s; }
     .step-track[data-step="1"] { --progress: 17%; }
     .step-track[data-step="2"] { --progress: 33%; }
     .step-track[data-step="3"] { --progress: 50%; }
@@ -351,82 +368,166 @@
     .step-track i.current { background: var(--amber); }
     .step-track[data-step="0"] i.current { background: var(--steel); }
     .step-track[data-step="6"] i.current { background: var(--trace); }
-    .phase-name { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--text); }
-    .step-label { white-space: nowrap; }
-    .searches-empty, .empty-preview {
+    .phase-name { text-overflow: ellipsis; overflow: hidden; color: var(--text); }
+    .phase-name::before { content: "· "; color: var(--muted); }
+    .phase-name + .search-stat { margin-inline-start: 4px; }
+    .search-stat + .search-stat::before { content: "·"; margin-inline-end: 3px; }
+    .engine-summary { flex: none; border-block-start: 1px solid var(--divider); padding-block-start: 8px; margin-top: 4px; }
+    .engine-readings {
+      display: flex; justify-content: space-between; gap: 6px; margin: 0;
+      color: var(--muted); font-size: 12px; line-height: 1.32;
+    }
+    .engine-readings > div { min-width: 0; overflow-wrap: anywhere; }
+    .engine-readings dd { font-size: 19px; font-weight: 610; margin: 1px 0 0; color: var(--text); text-align: start; }
+    [dir="rtl"] #engineSamples { text-align: right; }
+    .engine-stages { display: flex; align-items: center; gap: 8px; margin-top: 5px; color: var(--muted); font-size: 12px; }
+    .engine-stages [id] { display: inline-flex; align-items: center; gap: 5px; }
+    .engine-stages [id]::before { content: ""; width: 9px; height: 0; border-bottom: 1.5px solid; }
+    .engine-stages .lit::before {
+      height: 5px; border-left: 1.5px solid; transform: translateY(-1px) rotate(-45deg); color: var(--ok);
+    }
+    @container (max-width: 428px) {
+      .search-progress { gap: 6px; }
+      .search-stat .ico { display: block; }
+      .search-stat span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+      .search-stat + .search-stat::before { content: none; }
+      .step-track { max-width: 34%; }
+      .engine-readings { font-size: 11.5px; }
+      .engine-readings dd { font-size: 17px; }
+    }
+    @container (max-width: 310px) {
+      .search-progress, .search-top { gap: 4px; font-size: 11px; }
+      .search-stat { gap: 2px; }
+      .step-track { max-width: 26%; gap: 2px; }
+      .engine-readings { font-size: 11px; }
+      .engine-stages { font-size: 11.5px; gap: 6px; }
+    }
+    .searches-empty {
       min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: 8px; text-align: center; font-size: 13px; color: var(--muted); gap: 4px;
+      padding: 4px; text-align: center; font-size: 13px; color: var(--muted); gap: 3px;
     }
     .searches-empty strong { color: var(--text); font-weight: 575; font-size: 15px; }
-    .quiet-art { width: 108px; height: clamp(44px,7.3vh,76px); color: var(--muted); margin-bottom: 4px; }
+    .quiet-art { width: 108px; height: clamp(42px, 6.5vh, 48px); color: var(--muted); margin-bottom: 2px; }
     .winter-note, .winter .searches-empty .normal-note { display: none; }
     .winter .searches-empty .winter-note { display: block; }
-    /* The left trace shows history. The sphere shows the current D2K snapshot. */
-    .flow-reading {
-      --map-height: 72px; --orb: 55px; flex: none; min-width: 0; display: flex; align-items: center;
-      column-gap: clamp(12px, 1.4vw, 25px); padding-block: 10px 8px;
+
+    /* One rate inside the sphere. All six trajectories end on their legend row. */
+    .stream-map {
+      --orb: 144px; --orb: clamp(116px, 37cqi, 164px);
+      --lane-height: clamp(26px, 3.7vh, 35px);
+      display: grid; grid-template-columns: var(--orb) minmax(0, 1fr) max-content;
+      align-items: center; flex: 1; min-width: 0;
     }
-    .flow-measure { flex: 0 0 23%; min-width: min-content; display: flex; flex-direction: column; gap: 4px; }
-    .total-rate {
-      display: inline-flex; align-items: baseline; gap: 6px; flex: none; white-space: nowrap;
-      font-size: 14px; color: var(--muted); font-weight: 500;
+    .flow-globe {
+      position: relative; height: var(--orb); width: var(--orb); container-type: inline-size;
+      display: grid; place-items: center; z-index: 1; border-radius: 50%; text-align: center;
     }
-    #flowRate, #dialogRate {
-      font-size: clamp(28px, 2.45vw, 40px); font-weight: 640; color: var(--text);
-      letter-spacing: -.04em; line-height: 1.1;
+    .stream-sphere { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .flow-globe:not(:disabled):hover .stream-sphere { filter: brightness(1.05); }
+    .globe-winter { display: none; }
+    .winter .globe-winter { display: inline; }
+    .winter .globe-normal { display: none; }
+    .globe-snow { color: var(--flake); opacity: .82; }
+    .globe-snow.distant { opacity: .45; }
+    .globe-value {
+      position: absolute; inset: 28% 5%; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 2.4cqi; font-weight: 550; color: var(--text); line-height: 1.15;
+      background: radial-gradient(ellipse 60% 65%, var(--lens) 46%, transparent 100%);
     }
-    .throughput { width: 100%; min-width: 0; height: 26px; color: var(--trace); }
-    .throughput .spark-stroke { stroke-width: 1.6; }
-    .stream-map { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; }
-    .stream-art { display: flex; flex: 1; align-items: center; height: var(--map-height); min-width: 0; direction: ltr; }
-    [dir="rtl"] .stream-art { transform: scaleX(-1); }
-    .stream-sphere { width: var(--orb); height: var(--orb); flex: none; }
+    .winter .globe-value { inset-block: 35% 24%; }
+    .total-rate { display: inline-flex; align-items: baseline; justify-content: center; gap: 4px; white-space: nowrap; }
+    .flow-globe .total-rate, #flowTargets { font-size: 13px; font-size: clamp(11px, 8.4cqi, 14px); }
+    #flowRate, #dialogRate { font-size: 32px; font-weight: 660; letter-spacing: -.04em; line-height: 1.04; }
+    #flowRate { font-size: clamp(12px, 94cqi / var(--digits, 3), 23cqi); }
+    #flowTargets { white-space: nowrap; }
+    .flow-globe .total-rate { gap: 2cqi; }
+    .flow-globe .total-rate span { unicode-bidi: isolate; }
+    .flow-globe:lang(zh) .total-rate span { font-size: .9em; }
     .stream-lines {
-      flex: 1; min-width: 0; height: 100%; margin-left: calc(var(--orb) * -.26);
-      fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.25;
+      width: calc(100% + var(--orb) * .08); margin-inline-start: calc(var(--orb) * -.08);
+      height: calc(var(--lane-height) * 6); overflow: visible;
+      fill: none; stroke: currentColor; stroke-linecap: round; pointer-events: none;
     }
-    .stream-map:not(.has-flow) .stream-sphere { opacity: .45; }
-    .stream-map:not(.has-flow) .stream-lines { visibility: hidden; }
-    .lane { transition: opacity .4s; }
-    .lane.moving { color: var(--trace); opacity: var(--exchange, 0); }
-    .lane.stalled { color: var(--delay-stroke); opacity: var(--delays, 0); }
-    .lane.total { color: var(--mesh); opacity: .67; }
-    .stream-key {
-      display: grid; grid-template-columns: auto minmax(2ch, auto); grid-template-rows: repeat(3, 1fr);
-      align-items: center; height: var(--map-height); column-gap: 12px;
-      font-size: 12px; color: var(--muted); white-space: nowrap;
+    [dir="rtl"] .stream-lines { transform: scaleX(-1); }
+    :is(.lane, .stream-label).moving { --signal: var(--trace); --count-ink: var(--ok); }
+    :is(.lane, .stream-label).receiving { --signal: var(--incoming); }
+    :is(.lane, .stream-label).stalled { --signal: var(--delay-stroke); --count-ink: var(--warn); }
+    :is(.lane, .stream-label).idle { --signal: var(--slate); }
+    :is(.lane, .stream-label).no_data { --signal: var(--coral); }
+    :is(.lane, .stream-label).passive { --signal: var(--muted); }
+    .lane {
+      --level: 0; color: var(--signal); opacity: .24; stroke-width: 1;
+      transition: opacity .32s, stroke-width .32s;
     }
-    .stream-key bdi { font-weight: 630; font-size: 13px; color: var(--text); text-align: end; direction: inherit; }
-    .has-exchange [data-count="moving"] { color: var(--ok); }
-    .has-delay [data-count="stalled"] { color: var(--warn); }
-    .stream-packet { display: none; }
+    .lane.lit { opacity: calc(.73 + .27 * var(--level)); stroke-width: calc(1.2 + 2.6 * var(--level)); }
+    .lane .filament { opacity: .48; stroke-width: calc(.72 + var(--level)); }
+    .lane:not(.lit) .filament, .stream-packet { display: none; }
+    .stream-key { display: grid; grid-auto-rows: var(--lane-height); font-size: 13px; }
+    .stream-label { display: flex; align-items: center; gap: 9px; color: var(--muted); white-space: nowrap; }
+    .stream-label::before { content: ""; background: var(--signal); width: 6px; height: 6px; border-radius: 50%; opacity: .45; }
+    .stream-label.lit { color: var(--text); }
+    .stream-label.lit::before { opacity: 1; }
+    .stream-label bdi { font-weight: 640; font-size: 15px; min-width: 3ch; text-align: end; direction: inherit; margin-inline-start: auto; }
+    .stream-label.lit bdi { color: var(--count-ink, var(--signal)); }
+    #flowNotice { font-size: 12px; line-height: 1.25; text-align: center; }
+    .flow-panel:has(#flowNotice:not([hidden])) .stream-map { --lane-height: 26px; }
+    @container (max-width: 445px) {
+      .stream-key { font-size: 12px; }
+      .stream-label { gap: 6px; }
+      .stream-label bdi { font-size: 14px; min-width: 2ch; }
+    }
+    @container (max-width: 312px) {
+      .stream-key { font-size: 11.5px; }
+      .stream-label { gap: 5px; }
+      .stream-label bdi { font-size: 13px; }
+    }
     @media (prefers-reduced-motion: no-preference) {
-      .has-exchange .stream-packet {
-        display: inline; stroke: var(--packet); stroke-width: 2.7;
-        stroke-dasharray: 9 91; animation: stream-out 2.9s linear infinite;
+      .lane.lit .stream-packet {
+        display: inline; color: var(--packet); stroke: currentColor; stroke-width: calc(1 + var(--level));
+        stroke-dasharray: 8 92; animation: stream-out linear infinite;
+        animation-duration: calc(4.4s - 3.2s * var(--level));
       }
-      .has-exchange .stream-packet.echo { stroke-width: 2.1; stroke-dasharray: 5 95; animation-duration: 3.7s; animation-delay: -1.8s; }
-      @keyframes stream-out { from { stroke-dashoffset: 9; } to { stroke-dashoffset: -91; } }
+      .lane:nth-child(2n) .stream-packet { animation-delay: -1.35s; }
+      .lane:nth-child(3n) .stream-packet { animation-delay: -2.5s; }
+      .winter .globe-snow { animation: globe-fall 8s linear infinite; }
+      .winter .globe-snow.distant { animation-duration: 13s; animation-delay: -3s; }
+      @keyframes stream-out { from { stroke-dashoffset: 8; } to { stroke-dashoffset: -92; } }
+      @keyframes globe-fall {
+        0% { transform: translate(0,0); }
+        45% { transform: translate(4px,73.8px); }
+        100% { transform: translate(0,164px); }
+      }
     }
-    body:has(.sc-overlay.open) .flow-panel .stream-packet { animation: none; display: none; }
+    body:is(.expert-active, :has(.sc-overlay.open)) .flow-panel :is(.stream-packet, .globe-snow) { animation-play-state: paused; }
+
+    /* History and ranked targets are available on demand in the dialog. */
     #dialogReading {
-      --map-height: 90px; --orb: 66px; padding-block: 3px 12px; border-block-end: 1px solid var(--divider);
+      display: flex; flex: none; gap: 24px; align-items: center;
+      padding-block: 3px 12px; border-block-end: 1px solid var(--divider);
     }
-    #dialogReading .stream-key { font-size: 13px; }
-    @media (max-height: 540px) {
-      #dialogReading { display: none; }
+    #dialogReading .stream-key { flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; --lane-height: 27px; }
+    #dialogReading .stream-label bdi { min-width: 0; font-size: 14px; }
+    .flow-measure { display: grid; justify-items: start; gap: 4px; }
+    .throughput { height: 26px; width: 136px; color: var(--trace); }
+    .throughput .spark-stroke { stroke-width: 1.6; }
+    .flow-query { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 190px; }
+    .flow-query .target-search { min-width: 0; }
+    @media (max-width: 600px) {
+      #dialogReading { display: grid; gap: 7px; }
+      #dialogReading .stream-key { --lane-height: 24px; column-gap: 12px; font-size: 12px; }
+      #dialogReading .stream-label { gap: 5px; }
+      .flow-measure { display: flex; justify-content: space-between; gap: 8px; }
+      .throughput { flex: 1; min-width: 0; max-width: 46%; }
+      #dialogRate { font-size: 25px; }
     }
-    .flow-preview { display: grid; grid-auto-rows: minmax(29px,1fr); flex: 1; align-content: start; }
-    .flow-preview:empty { display: none; }
-    .preview-row {
-      display: grid; grid-template-columns: minmax(0, 1.4fr) 42px minmax(42px, 1fr) minmax(90px, auto);
-      align-items: center; gap: 10px; font-size: 13px;
+    @media (max-height: 565px) {
+      #flowsModal .sc-card { gap: 7px; }
+      #dialogReading { padding-block: 0 5px; }
+      #dialogReading .stream-key { --lane-height: 20px; }
+      #flowsModal #flowsList { min-height: 105px; }
     }
-    .preview-row .preview-target { font-weight: 530; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .preview-row .speed { font-size: 12.5px; font-weight: 570; text-align: end; white-space: nowrap; }
     .proto-tag { flex: none; display: inline-block; padding: 2px 5px; background: var(--sub-bg); border-radius: 5px; font-size: 10px; line-height: 1.3; font-weight: 670; color: var(--muted); letter-spacing: .022em; }
     .proto-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .preview-row .proto-tag { justify-self: start; }
     .search-top .proto-tag { max-width: 27%; }
     .fam-cnt { max-width: 100%; }
     .traffic-track { min-width: 0; height: 4px; border-radius: 4px; overflow: hidden; background: var(--divider); }
@@ -436,7 +537,6 @@
     .error { --activity: var(--red); }
     .flow-dot { display: none; }
     :is(.stalled, .error) .flow-dot { width: 6px; height: 6px; border-radius: 50%; margin-inline-end: 5px; display: inline-block; background: var(--activity); vertical-align: .09em; }
-    .empty-preview { min-height: 0; flex: 1; }
     .offline :is(.meter-row svg, #flowSpark, #rateArea) { visibility: hidden; }
     .offline .toggle-btn.on, .offline .health-row i { background: var(--outline); }
     .offline .rail-info, .offline .rail-info :is(.ok-txt, .health-txt, .warn-txt) { color: var(--muted); }
@@ -704,8 +804,13 @@
       .expert-active #expertTitleWrap { flex: 1 1 220px; }
       .expert-active .sidebar { scrollbar-gutter: stable; }
       .d2k-split { min-height: 121px; }
-      .flow-preview { max-height: 232px; grid-auto-rows: minmax(29px, 20%); }
+      .stream-map { --orb: clamp(146px, 35cqi, 164px); }
       .searches-box { scrollbar-gutter: stable; }
+      .search-row:only-child { display: grid; align-content: center; min-height: 100%; }
+    }
+    @media (min-width:1024px) and (min-height:705px) {
+      #d2kHero:not(:has(.search-row:nth-child(3))) { grid-template-rows: 254px minmax(0, 1fr); }
+      .live-panels:not(:has(.search-row:nth-child(3))) .stream-map { --lane-height: 29px; }
     }
     @media (min-width: 1600px) {
       body { --rail-width: 236px; }
@@ -714,8 +819,7 @@
       .fam-crystal-stage { width: 58px; height: 54px; }
       .chest-stage { width: 62px; height: 63px; }
       .scene-head h2 { font-size: 18px; }
-      .preview-row, .fam-name, .crate-name { font-size: 14px; }
-      .preview-row .speed { font-size: 14px; }
+      .fam-name, .crate-name { font-size: 14px; }
       .kpi-label { font-size: 14px; }
     }
     @media (max-width:1390px) {
@@ -724,7 +828,6 @@
       .object-toolbar { gap: 9px; }
       .d2k-identity { margin-inline-end: 0; }
       .kpi { padding-inline: 15px; }
-      .preview-row { gap: 7px; }
     }
     @media (min-width:1024px) and (max-width:1390px) {
       #d2kRecBadge { padding: 6px; gap: 4px; }
@@ -752,9 +855,6 @@
       .object-toolbar { gap: 6px; }
       .object-toolbar .segments button { padding-inline: 8px; }
       .object-toolbar:has(#btnD2kInstallHero:not(.hidden)) .find-target .ico { display: none; }
-      .step-track { width: 38%; }
-      .search-family { display: none; }
-      .preview-row { grid-template-columns: minmax(0, 1fr) 40px 18% minmax(78px, auto); }
     }
     @media (min-width:1024px) and (max-height:815px) {
       body { --gap: 12px; --pad: 15px; --inset: 18px; }
@@ -768,17 +868,12 @@
       .kpi-value, .group-counts { margin-top: 7px; }
       .kpi-value, .group-counts > span > bdi { font-size: 22px; }
       .live-panels > section { padding-block: 11px; }
-      .flow-panel .flow-reading { --map-height: 60px; --orb: 47px; padding-block: 5px; }
-      .flow-preview { grid-auto-rows: minmax(26px, 20%); }
-      .throughput { height: 22px; }
-      #flowRate { font-size: 29px; }
+      .search-row { padding-block: 4px; }
       .object-toolbar { padding-block: 7px; }
       .d2k-split h3 { padding-block: 9px 4px; }
       .fam-crystal-stage { width: 52px; height: 49px; }
       .chest-stage { width: 58px; height: 56px; }
-      .searches-box { margin-top: 5px; }
-      .search-row { padding-block: 8px; }
-      .search-progress { margin-top: 6px; }
+      .engine-summary { padding-block-start: 6px; }
       .chest-plinth { flex-flow: row wrap; align-items: center; justify-content: center; gap: 4px; }
       .chest-pedestal { padding-block: 1px 4px; }
       .fam-item { padding-block: 2px 3px; gap: 2px; }
@@ -799,19 +894,19 @@
       .kpi { padding-block: 6px; }
       .kpi-label { min-height: 21px; }
       .kpi-value, .group-counts { margin-top: 4px; }
-      .flow-panel .flow-reading { --map-height: 54px; --orb: 43px; padding-block: 2px; }
-      .flow-measure { gap: 0; }
-      .flow-preview { grid-auto-rows: minmax(24px, 25%); }
-      .preview-row:nth-child(n+5) { display: none; }
+      #d2kHero { grid-template-rows: 230px minmax(0, 1fr); }
+      .stream-map { --lane-height: 26px; --orb: 148px; }
+      .engine-stages { margin-top: 2px; }
+      .quiet-art { height: 39px; }
       #d2kHeroUpdate { max-height: 3.3em; padding-block: 3px; font-size: 12px; }
       .object-toolbar { padding-block: 4px; }
       .d2k-split { min-height: 115px; }
       .scene-head h2 { font-size: 14px; }
-      .search-row { padding-block: 7px; }
+      .search-row { padding-block: 5px; }
       .d2k-split h3 { padding-block: 5px 0; }
     }
     @media (min-width:1024px) and (max-height:570px) {
-      #d2kHero { grid-template-rows: minmax(215px, 1fr) minmax(210px, 1fr); overflow-y: auto; }
+      #d2kHero { grid-template-rows: 230px minmax(210px, 1fr); overflow-y: auto; }
     }
 
     /* On phones the mode switch and appearance controls stay above the data. */
@@ -843,9 +938,8 @@
       .meter-row bdi { order: 1; font-size: 17px; text-align: start; }
       .meter-row svg { order: 2; }
       #tab-overview, #d2kHero { grid-template-rows: auto auto; }
-      .live-panels { grid-auto-rows: minmax(286px, auto); }
-      .live-panels > section { max-height: 340px; }
-      .flow-preview { grid-auto-rows: minmax(34px, auto); }
+      .live-panels { grid-auto-rows: 298px; }
+      .stream-map { --lane-height: 30px; }
       .scroll-box { flex: none; max-height: 328px; }
       .fam-grid { row-gap: 11px; }
       .d2k-split { flex: auto; padding-bottom: 6px; }
@@ -866,34 +960,19 @@
       .kpi-label > .ico:first-child { display: none; }
       .group-counts > span { font-size: 11px; }
     }
-    @media (min-width:760px) and (max-width:1230px) {
-      .flow-panel .flow-reading { --orb: 42px; column-gap: 10px; }
-      .flow-panel .stream-map { gap: 6px; }
-      .flow-panel .stream-key { column-gap: 7px; font-size: 11.5px; }
-      .flow-panel .flow-measure { flex: 0 0 clamp(104px, 11.4vw, 138px); min-width: 0; gap: 1px; }
-      .flow-panel .total-rate { flex-wrap: wrap; font-size: 12px; gap: 0 4px; }
-      .flow-panel #flowRate { font-size: clamp(23px, 2.45vw, 29px); }
-    }
     @media (max-width:899px) {
       .kpi-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
       .kpi-label > .ico:first-child { display: inline; }
       .kpi-label { font-size: 13px; }
-      .search-family { display: none; }
-      .preview-row { grid-template-columns: minmax(0, 1fr) 39px 14% minmax(80px,auto); gap: 5px; }
-      .search-progress { gap: 8px; }
-      .step-track { width: 38%; }
     }
     @media (max-width:759px) {
       .live-panels, .d2k-split { grid-template-columns: minmax(0,1fr); grid-auto-rows: auto; }
       .d2k-split > section + section { border-inline-start: none; border-block-start: 1px solid var(--divider); }
-      .searches-box { max-height: 225px; }
-      .searches-empty { min-height: 125px; }
-      .flow-preview { grid-auto-rows: minmax(37px, auto); }
-      .search-row:last-child { padding-bottom: 3px; }
-      .search-progress { gap: 12px; }
-      .step-track { width: min(45%, 175px); }
-      .preview-row { grid-template-columns: minmax(0, 1fr) 41px 22% 92px; }
-      .search-family { display: inline; }
+      .searches-box { flex: auto; max-height: 212px; }
+      .searches-empty { min-height: 105px; }
+      .stream-map { --lane-height: 27px; margin-block: 12px 4px; }
+      .engine-summary { margin-top: 8px; }
+      .search-row { padding-block: 8px; }
       .object-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 8px; padding-block: 13px; }
       .object-toolbar .find-target { margin: 0; max-width: none; grid-area: 2 / 1 / 3 / -1; }
       .object-toolbar .d2k-controls { grid-column: 1 / -1; margin: 0; }
@@ -937,24 +1016,10 @@
       .scene-head h2 { font-size: 15px; gap: 6px; }
       .scene-head .ico { width: 16px; height: 16px; }
       #flowPill, #searchCountLbl { font-size: 12px; }
-      .live-panels > .flow-panel { max-height: none; }
-      .flow-reading, #dialogReading {
-        --map-height: 66px; --orb: 50px; flex-direction: column; align-items: stretch; gap: 8px; padding-block: 10px;
-      }
-      .flow-measure { min-width: 0; flex: none; flex-direction: row; align-items: center; justify-content: space-between; gap: 14px; }
-      .total-rate { font-size: 12.5px; }
-      .throughput { flex: 1; max-width: 46%; height: 32px; }
-      .stream-map { flex: none; }
-      #dialogReading .stream-key { font-size: 12px; }
-      .preview-row { grid-template-columns: minmax(0,1fr) 37px 17% auto; gap: 6px; font-size: 12px; }
-      .preview-row .speed { font-size: 11.5px; min-width: 73px; }
-      .preview-row .proto-tag { font-size: 9.5px; }
       .search-top { gap: 6px; }
       .search-top > strong { font-size: 14px; }
       .search-timer { font-size: 18px; }
       .phase-name { font-size: 11.5px; }
-      .search-progress { gap: 8px; }
-      .step-track { width: 42%; }
       .crates-grid { grid-template-columns: repeat(auto-fill,minmax(89px,1fr)); }
       .traffic-name, .traffic-name strong { font-size: 13px; }
       .sc-overlay { padding: 9px; }
@@ -980,9 +1045,7 @@
       #themeSwitch { padding: 2px; }
       .preferences { gap: 2px; }
       #fsrVersion { font-size: 10px; }
-      .search-family { display: none; }
       .fam-grid, .crates-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .preview-row { gap: 4px; grid-template-columns: minmax(0,1fr) 36px 12% auto; }
       .top-actions { gap: 0; }
     }
 
@@ -1048,7 +1111,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.5.0</span>
+        <span id="fsrVersion" dir="ltr">v0.5.1</span>
       </div>
       <div class="rail-head">
         <div class="mode-switch">
@@ -1264,6 +1327,21 @@
                 <span id="searchCountLbl">—</span>
               </div>
               <div id="d2kSearchesBox" class="searches-box"></div>
+              <footer class="engine-summary">
+                <dl class="engine-readings">
+                  <div><dt data-i18n="engineConfirms">Подтверждения</dt><dd id="engineConfirms">—</dd></div>
+                  <div><dt data-i18n="engineProbes">Зонды</dt><dd id="engineProbes">—</dd></div>
+                  <div><dt data-i18n="engineTargets">Цели</dt><dd id="engineTargets">—</dd></div>
+                  <div data-i18n-title="samplesHint"><dt data-i18n="engineSamples">Замеры</dt><dd id="engineSamples" dir="ltr">—</dd></div>
+                </dl>
+                <div class="engine-stages">
+                  <span id="stageEngine" role="img"><span data-i18n="stageEngine">Движок</span></span>
+                  <span aria-hidden="true">·</span>
+                  <span id="stageFlows" role="img"><span data-i18n="stageFlows">Потоки</span></span>
+                  <span aria-hidden="true">·</span>
+                  <span id="stageCatalog" role="img"><span data-i18n="stageCatalog">Каталог</span></span>
+                </div>
+              </footer>
             </section>
             <section class="surface flow-panel">
               <div class="scene-head">
@@ -1272,42 +1350,87 @@
                   <span data-i18n="allFlows">Все потоки</span><svg aria-hidden="true" class="ico next"><use href="#ic-arrow"/></svg>
                 </button>
               </div>
-              <div class="flow-reading">
-                <div class="flow-measure">
-                  <div class="total-rate"><bdi id="flowRate" dir="ltr">—</bdi><span data-i18n="rateUnit">кБ/с</span></div>
-                  <svg class="throughput" viewBox="0 0 144 44" preserveAspectRatio="none" aria-hidden="true">
-                    <defs>
-                      <linearGradient id="rate-fill" x1="0" x2="0" y1="0" y2="1">
-                        <stop stop-color="currentColor" stop-opacity=".16"/>
-                        <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
-                      </linearGradient>
-                    </defs>
-                    <path id="rateArea" fill="url(#rate-fill)"/>
-                    <path id="flowSpark" class="spark-stroke"/>
-                  </svg>
-                </div>
-                <div class="stream-map" role="group" data-i18n-aria-label="flowMapHint" data-i18n-title="flowMapHint">
-                  <div class="stream-art" aria-hidden="true">
-                    <svg class="stream-sphere" viewBox="0 0 64 64"><use href="#flow-orb"/></svg>
-                    <svg class="stream-lines" viewBox="0 0 244 90" preserveAspectRatio="none">
-                      <g class="lane total"><use href="#target-bundle"/></g>
-                      <g class="lane stalled"><use href="#delay-bundle"/></g>
-                      <g class="lane moving">
-                        <use href="#exchange-bundle"/>
-                        <use class="stream-packet" href="#exchange-run"/>
-                        <use class="stream-packet echo" href="#exchange-arc"/>
+              <div class="stream-map" role="group" data-i18n-aria-label="flowMapHint" data-i18n-title="flowMapHint">
+                <button id="flowGlobe" type="button" class="flow-globe" data-act="open_flows" aria-haspopup="dialog"
+                  aria-controls="flowsModal" data-i18n-title="allFlows" disabled>
+                  <svg class="stream-sphere" viewBox="0 0 164 164" aria-hidden="true">
+                    <use href="#flow-orb"/>
+                    <use class="globe-normal" href="#optical-core"/>
+                    <g class="globe-winter" clip-path="url(#globe-clip)">
+                      <use href="#globe-tree"/>
+                      <g clip-path="url(#snow-border)">
+                        <g class="globe-snow">
+                          <use href="#snow-crystals" y="-164"/><use href="#snow-crystals"/>
+                        </g>
+                        <g transform="translate(164 0) scale(-1 1)">
+                          <g class="globe-snow distant">
+                            <use href="#snow-crystals" y="-164"/><use href="#snow-crystals"/>
+                          </g>
+                        </g>
                       </g>
-                    </svg>
-                  </div>
-                  <div class="stream-key">
+                    </g>
+                    <use href="#sphere-highlights"/>
+                  </svg>
+                  <span class="globe-value">
+                    <span class="total-rate"><bdi id="flowRate" dir="ltr">—</bdi><span data-i18n="globeRateUnit">кБ/с</span></span>
+                    <span id="flowTargets">—</span>
+                  </span>
+                  <span class="sr-only" data-i18n="allFlows">Все потоки</span>
+                </button>
+                <svg class="stream-lines" viewBox="0 0 240 180" preserveAspectRatio="none" aria-hidden="true">
+                  <g class="lane moving" data-state="moving">
+                    <path id="ray-moving" pathLength="100" d="M0 78C48 77 58 25 122 18S191 24 240 15"/>
+                    <path class="filament" d="M0 78C70 69 80 31 131 22S211 8 240 15"/>
+                    <use class="stream-packet" href="#ray-moving"/>
+                  </g>
+                  <g class="lane receiving" data-state="receiving">
+                    <path id="ray-receiving" pathLength="100" d="M0 83C53 83 80 43 134 42S195 52 240 45"/>
+                    <path class="filament" d="M0 83C72 89 84 40 151 48S203 39 240 45"/>
+                    <use class="stream-packet" href="#ray-receiving"/>
+                  </g>
+                  <g class="lane stalled" data-state="stalled">
+                    <path id="ray-stalled" pathLength="100" d="M0 88C66 88 91 68 143 73S205 77 240 75"/>
+                    <path class="filament" d="M0 88C71 97 89 76 146 78S220 67 240 75"/>
+                    <use class="stream-packet" href="#ray-stalled"/>
+                  </g>
+                  <g class="lane idle" data-state="idle">
+                    <path id="ray-idle" pathLength="100" d="M0 93C60 92 89 112 146 106S201 100 240 105"/>
+                    <path class="filament" d="M0 93C61 85 109 106 143 101S204 111 240 105"/>
+                    <use class="stream-packet" href="#ray-idle"/>
+                  </g>
+                  <g class="lane no_data" data-state="no_data">
+                    <path id="ray-no_data" pathLength="100" d="M0 98C69 98 77 140 140 138S215 128 240 135"/>
+                    <path class="filament" d="M0 98C69 97 101 139 148 132S204 143 240 135"/>
+                    <use class="stream-packet" href="#ray-no_data"/>
+                  </g>
+                  <g class="lane passive" data-state="passive">
+                    <path id="ray-passive" pathLength="100" d="M0 103C57 107 69 157 124 163S192 155 240 165"/>
+                    <path class="filament" d="M0 103C77 121 84 164 156 158S210 172 240 165"/>
+                    <use class="stream-packet" href="#ray-passive"/>
+                  </g>
+                </svg>
+                <div class="stream-key">
+                  <div class="stream-label moving">
                     <span data-i18n="flowMoving">Есть обмен</span><bdi id="flowCount" data-count="moving">—</bdi>
+                  </div>
+                  <div class="stream-label receiving">
+                    <span data-i18n="flowReceiving">Входящие</span><bdi data-count="receiving">—</bdi>
+                  </div>
+                  <div class="stream-label stalled">
                     <span data-i18n="flowStalled">Задержки</span><bdi data-count="stalled">—</bdi>
-                    <span data-i18n="flowTargets">Всего целей</span><bdi data-count="total">—</bdi>
+                  </div>
+                  <div class="stream-label idle">
+                    <span data-i18n="flowIdle">Простой</span><bdi data-count="idle">—</bdi>
+                  </div>
+                  <div class="stream-label no_data">
+                    <span data-i18n="flowNoData">Нет данных</span><bdi data-count="no_data">—</bdi>
+                  </div>
+                  <div class="stream-label passive">
+                    <span data-i18n="flowPassive">Без оценки</span><bdi data-count="passive">—</bdi>
                   </div>
                 </div>
               </div>
-              <div id="flowPreview" class="flow-preview"></div>
-              <p id="previewEmpty" class="empty-preview" hidden></p>
+              <p id="flowNotice" class="muted" hidden></p>
             </section>
           </div>
 
@@ -1858,17 +1981,29 @@
         </div>
         <button id="flowsClose" type="button" class="btn btn-icon" data-act="close_flows" data-i18n-aria-label="close" aria-label="Закрыть">✕</button>
       </div>
-      <div id="dialogReading" class="flow-reading">
+      <div id="dialogReading" data-i18n-title="flowMapHint">
         <div class="flow-measure">
           <div class="total-rate"><bdi id="dialogRate" dir="ltr">—</bdi><span data-i18n="rateUnit">кБ/с</span></div>
           <svg class="throughput" viewBox="0 0 144 44" preserveAspectRatio="none" aria-hidden="true">
-            <use href="#rateArea"/><use href="#flowSpark"/>
+            <defs>
+              <linearGradient id="rate-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop stop-color="currentColor" stop-opacity=".16"/>
+                <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <path id="rateArea" fill="url(#rate-fill)"/>
+            <path id="flowSpark" class="spark-stroke"/>
           </svg>
         </div>
       </div>
       <div class="d2k-tools">
-        <input id="flowSearch" class="target-search" type="search" data-act="d2k_search" autocomplete="off" spellcheck="false" maxlength="253" dir="auto"
-          data-i18n-placeholder="targetSearch" data-i18n-aria-label="targetSearch" placeholder="Домен или IP">
+        <div class="flow-query">
+          <input id="flowSearch" class="target-search" type="search" data-act="d2k_search" autocomplete="off" spellcheck="false" maxlength="253" dir="auto"
+            data-i18n-placeholder="targetSearch" data-i18n-aria-label="targetSearch" placeholder="Домен или IP">
+          <button id="flowCheck" type="button" class="icon-btn" data-act="flow_probe" data-i18n-aria-label="probeSite" data-i18n-title="probeSite" disabled>
+            <svg aria-hidden="true" class="ico"><use href="#ic-globe"/></svg>
+          </button>
+        </div>
         <select id="flowSort" class="sel-mini" data-act="flow_sort" data-i18n-aria-label="sortFlows" aria-label="Сортировка потоков">
           <option value="speed" data-i18n="sortSpeed">По скорости</option>
           <option value="bytes" data-i18n="sortBytes">По объёму</option>
@@ -2067,7 +2202,7 @@
 
   <div id="toast" class="toast glass" role="status"></div>
 
-  <script src="/assets.js?v=6"></script>
+  <script src="/assets.js?v=7"></script>
   <script>
     (function () {
       "use strict";
@@ -2219,10 +2354,6 @@
         return labels.map(label => `<bdi class="proto-tag ${protocolTag(label).toLowerCase()}">${esc(label)}</bdi>`).join("");
       }
 
-      function topPreview(top, query) {
-        return selectFlows(top, "speed", query).slice(0, 5);
-      }
-
       function flowTone(row) {
         return row.error ? "error" : row.stalled > 0 ? "stalled" : "";
       }
@@ -2303,19 +2434,17 @@
       }
 
       // Reuse rows between polls so meters keep interpolating as targets reorder.
-      function renderFlows(flows, preview = false, unavailable = "") {
-        const list = $(preview ? "flowPreview" : "flowsList");
-        const query = $("d2kSearch").value;
+      function renderFlows(flows, unavailable = "") {
+        const list = $("flowsList");
+        const query = $("flowSearch").value.trim();
         const top = flows.top || [];
-        const rows = unavailable ? [] : preview ? topPreview(top, query) : selectFlows(top, $("flowSort").value, query);
-        const empty = $(preview ? "previewEmpty" : "flowsEmpty");
-        if (!preview) {
-          renderStreamMap(dialogMap, flows, unavailable);
-          $("dialogRate").textContent = $("flowRate").textContent;
-          $("flowsSummary").textContent = unavailable ? "" : t("flowShown", rows.length, flows.total || 0);
-          $("flowsSummary").title = unavailable ? "" :
-            t("flowTotals", rows.length, flows.total || 0, flows.moving || 0, flows.stalled || 0);
-        }
+        const rows = unavailable ? [] : selectFlows(top, $("flowSort").value, query);
+        const empty = $("flowsEmpty");
+        renderStreamMap(dialogMap, flows, unavailable);
+        $("dialogRate").textContent = $("flowRate").textContent;
+        $("flowsSummary").textContent = unavailable ? "" : t("flowShown", rows.length, flows.total || 0);
+        $("flowCheck").disabled = !!unavailable || !flowDomain(query);
+        $("flowCheck").dataset.v1 = $("flowCheck").disabled ? "" : query;
         empty.hidden = rows.length > 0;
         empty.textContent = unavailable || t(top.length ? "noMatches" : "noFlows");
         const peak = Math.max(1, ...rows.map(row => Number(row.in_kbps) || 0));
@@ -2332,36 +2461,30 @@
             row.dataset.key = key;
             const target = '<span class="preview-target"><span class="flow-dot" aria-hidden="true"></span><bdi dir="ltr"></bdi></span>';
             const track = '<div class="traffic-track" aria-hidden="true"><i></i></div>';
-            row.innerHTML = preview
-              ? target + '<bdi class="proto-tag"></bdi>' + track + '<bdi class="speed"></bdi>'
-              : `<div class="traffic-data">
-                   <div class="traffic-name">${target}<strong class="speed"></strong></div>
-                   ${track}
-                   <div class="traffic-stats muted"><bdi></bdi><span></span><bdi></bdi></div>
-                 </div><button class="btn btn-sm" type="button" data-act="flow_probe"></button>`;
+            row.innerHTML = `<div class="traffic-data">
+                <div class="traffic-name">${target}<strong class="speed"></strong></div>
+                ${track}
+                <div class="traffic-stats muted"><bdi></bdi><span></span><bdi></bdi></div>
+              </div><button class="btn btn-sm" type="button" data-act="flow_probe"></button>`;
           }
           old.delete(key);
           if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
           const tone = flowTone(f);
-          row.className = (preview ? "preview-row" : "traffic-row") + (tone ? " " + tone : "");
+          row.className = "traffic-row" + (tone ? " " + tone : "");
           row.querySelector(".preview-target bdi").textContent = f.target || "—";
           row.querySelector(".speed").textContent = flowSpeed(f.in_kbps);
           const fraction = Math.min(1, Math.max(0, (Number(f.in_kbps) || 0) / peak));
           row.querySelector("i").style.transform = "scaleX(" + fraction + ")";
           const activity = t("flowActivity", f.moving, f.flows, f.stalled);
           row.title = (f.target || "—") + " · " + activity;
-          if (preview) {
-            row.querySelector(".proto-tag").textContent = protocolTag(f.proto) || shortProto(f.proto || "—");
-          } else {
-            row.querySelector(".traffic-stats bdi").textContent = shortProto(f.proto) + " · " + f.family;
-            row.querySelector(".traffic-stats span").textContent = activity;
-            row.querySelector(".traffic-stats bdi:last-child").textContent = f.bytes_in < 1048576
-              ? t("flowVolume", (f.bytes_in / 1024).toFixed(1)) : fmtBytes(f.bytes_in);
-            const probe = row.querySelector("button");
-            probe.hidden = !flowDomain(f.target);
-            probe.dataset.v1 = f.target;
-            probe.textContent = t("probeSite");
-          }
+          row.querySelector(".traffic-stats bdi").textContent = shortProto(f.proto) + " · " + f.family;
+          row.querySelector(".traffic-stats span").textContent = activity;
+          row.querySelector(".traffic-stats bdi:last-child").textContent = f.bytes_in < 1048576
+            ? t("flowVolume", (f.bytes_in / 1024).toFixed(1)) : fmtBytes(f.bytes_in);
+          const probe = row.querySelector("button");
+          probe.hidden = !flowDomain(f.target);
+          probe.dataset.v1 = f.target;
+          probe.textContent = t("probeSite");
         });
         old.forEach(el => el.remove());
       }
@@ -2373,42 +2496,56 @@
         return freshD2k(d2k) ? "" : t("staleTelemetry");
       }
 
-      // These are whole-snapshot target counts. Moving and stalled can overlap.
-      // The ranked rows cover only the top 15, so never infer totals from them.
+      // State counts describe overlapping targets in the full snapshot, never just the top 15.
       function streamSignals(flows, unavailable) {
         const count = n => !unavailable && Number.isSafeInteger(n) && n >= 0 ? n : null;
         const total = count(flows.total);
         const valid = n => total !== null && count(n) !== null && n <= total ? n : null;
-        return { moving: valid(flows.moving), stalled: valid(flows.stalled), total };
+        return {
+          moving: valid(flows.moving), receiving: valid(flows.receiving),
+          stalled: valid(flows.stalled), idle: valid(flows.idle),
+          no_data: valid(flows.no_data), passive: valid(flows.passive), total
+        };
       }
 
       function renderStreamMap(map, flows, unavailable) {
         const counts = streamSignals(flows, unavailable);
-        map.classList.toggle("has-flow", counts.total > 0);
-        map.classList.toggle("has-exchange", counts.moving > 0);
-        map.classList.toggle("has-delay", counts.stalled > 0);
         for (const item of map.querySelectorAll("[data-count]")) {
           const n = counts[item.dataset.count];
-          item.textContent = n === null ? "—" : n;
+          item.textContent = n == null ? "—" : n;
+          item.parentElement.classList.toggle("lit", n > 0);
         }
-        // Keep even a single active target legible. Only the exchange lane moves.
-        const weight = n => n > 0 ? 0.55 + 0.45 * Math.sqrt(n / counts.total) : 0;
-        map.style.setProperty("--exchange", weight(counts.moving));
-        map.style.setProperty("--delays", weight(counts.stalled));
+        // Saturation keeps large counts readable. Zero never animates.
+        for (const lane of map.querySelectorAll("[data-state]")) {
+          const n = counts[lane.dataset.state];
+          lane.classList.toggle("lit", n > 0);
+          lane.style.setProperty("--level", n > 0 ? n / (n + 5) : 0);
+        }
+        return counts;
+      }
+
+      function targetCaption(total) {
+        if (total == null) return "—";
+        const form = new Intl.PluralRules(document.documentElement.lang).select(total);
+        return t(form === "one" ? "flowTargetOne" : form === "few" ? "flowTargetFew" : "flowTargetMany", total);
       }
 
       function renderTraffic(d2k) {
         const reason = unavailableReason(d2k);
         const flows = d2k.flows || {};
-        renderStreamMap(overviewMap, flows, reason);
-        $("flowPill").disabled = !!reason;
-        renderFlows(flows, true, reason);
-        if ($("flowsModal").classList.contains("open")) renderFlows(flows, false, reason);
+        const counts = renderStreamMap(overviewMap, flows, reason);
+        $("flowTargets").textContent = targetCaption(counts.total);
+        $("flowGlobe").disabled = $("flowPill").disabled = !!reason;
+        $("flowNotice").hidden = !reason;
+        $("flowNotice").textContent = reason;
+        if ($("flowsModal").classList.contains("open")) renderFlows(flows, reason);
       }
 
-      function openFlows() {
+      let flowTrigger;
+      function openFlows(trigger) {
         const d2k = lastStatus && lastStatus.d2k;
         if (unavailableReason(d2k)) return;
+        flowTrigger = trigger;
         $("flowsModal").classList.add("open");
         renderFlows(d2k.flows || {});
         $("flowsClose").focus();
@@ -2417,7 +2554,7 @@
       function closeFlows() {
         if ($("flowsModal").classList.contains("open")) {
           $("flowsModal").classList.remove("open");
-          $("flowPill").focus({ preventScroll: true });
+          (flowTrigger || $("flowPill")).focus({ preventScroll: true });
         }
       }
 
@@ -2577,7 +2714,9 @@
         $("flRam").title = sample.ram == null ? "" : t("mb", mem.used_mb + "/" + mem.total_mb);
         for (const id of ["cpu", "ram", "temp"]) updateSpark(id, sample[id] == null ? [] : samples[id]);
         updateSpark("flow", sample.rate == null ? [] : samples.rate);
-        $("flowRate").textContent = sample.rate == null ? "—" : String(sample.rate);
+        const rate = sample.rate == null ? "—" : String(sample.rate);
+        $("flowRate").textContent = rate;
+        $("flowGlobe").style.setProperty("--digits", Math.max(3, rate.length));
       }
 
       function renderChannel(data, viaOpera) {
@@ -2632,8 +2771,38 @@
         }
       }
 
+      function engineReadings(d2k, unavailable) {
+        const read = n => !unavailable && Number.isSafeInteger(n) && n >= 0 ? n : "—";
+        const m = d2k.measurements || {};
+        return {
+          confirms: read(d2k.confirms_count), probes: read(d2k.probes_used), targets: read(d2k.targets_count),
+          samples: unavailable ? "—" : read(m.active) + "/" + read(m.limit),
+          engine: !unavailable && d2k.linked === true,
+          flows: !unavailable && read(d2k.flows?.total) > 0,
+          catalog: !unavailable && (read(d2k.families_count) > 0 || read(d2k.boxes_count) > 0)
+        };
+      }
+
+      function renderEngine(d2k, unavailable) {
+        const stats = engineReadings(d2k, unavailable);
+        $("engineConfirms").textContent = stats.confirms;
+        $("engineProbes").textContent = stats.probes;
+        $("engineTargets").textContent = stats.targets;
+        $("engineSamples").textContent = stats.samples;
+        function stage(id, on, hint) {
+          const el = $(id);
+          el.classList.toggle("lit", on);
+          el.title = unavailable || t(hint);
+          el.setAttribute("aria-label", t(id) + " · " + el.title);
+        }
+        stage("stageEngine", stats.engine, stats.engine ? "engineLinked" : "engineUnlinked");
+        stage("stageFlows", stats.flows, stats.flows ? "flowsPresent" : "noFlows");
+        stage("stageCatalog", stats.catalog, stats.catalog ? "catalogPresent" : "catalogEmpty");
+      }
+
       function renderSearches(d2k) {
         const unavailable = unavailableReason(d2k);
+        renderEngine(d2k, unavailable);
         const searches = unavailable ? [] : (d2k.searches || []);
         const box = $("d2kSearchesBox"), count = $("searchCountLbl");
         count.textContent = unavailable ? "" : t("activeSearches", searches.length);
@@ -2658,8 +2827,8 @@
                 <div class="search-top">
                   <strong class="truncate" dir="auto" title="${esc(s.target)}">${esc(s.target)}</strong>
                   ${protocolBadges([s.proto], s.proto)}
-                  <bdi class="search-family">${esc(s.family)}</bdi>
-                  ${Number.isFinite(Date.parse(s.since)) ? `<span class="search-timer" dir="ltr" data-since="${esc(s.since)}"></span>` : ""}
+                  <bdi class="proto-tag search-family">${esc(s.family)}</bdi>
+                  ${Number.isFinite(Date.parse(s.since)) ? `<span class="search-timer"><bdi dir="ltr" data-since="${esc(s.since)}"></bdi></span>` : ""}
                 </div>
                 <div class="search-progress">
                   <div class="step-track" role="progressbar" aria-label="${esc(s.target)}" aria-valuemin="1" aria-valuemax="7">
@@ -2667,6 +2836,14 @@
                   </div>
                   <bdi class="step-label" dir="ltr"></bdi>
                   <span class="phase-name"></span>
+                  <span class="search-stat" title="${esc(t("searchAttempts"))}">
+                    <svg class="ico" aria-hidden="true"><use href="#ic-restart"/></svg>
+                    <span>${esc(t("searchAttempts"))}</span> <bdi class="attempts"></bdi>
+                  </span>
+                  <span class="search-stat" title="${esc(t("engineProbes"))}">
+                    <svg class="ico" aria-hidden="true"><use href="#ic-scan"/></svg>
+                    <span>${esc(t("engineProbes"))}</span> <bdi class="probes"></bdi>
+                  </span>
                 </div>
               </article>`).join("");
           }
@@ -2682,10 +2859,13 @@
             Array.from(track.children).forEach((bar, i) => {
               bar.className = i < step ? "complete" : i === step ? "current" : "";
             });
-            row.querySelector(".step-label").textContent = (step + 1) + " / 7";
+            row.querySelector(".step-label").textContent = (step + 1) + "/7";
           }
-          row.querySelector(".phase-name").textContent =
-            document.documentElement.lang === "ru" && s.phase ? s.phase : t(STEP_NAMES[step]);
+          const phase = row.querySelector(".phase-name");
+          phase.textContent = t(STEP_NAMES[step]);
+          phase.title = document.documentElement.lang === "ru" && s.phase ? s.phase : phase.textContent;
+          row.querySelector(".attempts").textContent = s.attempts ?? "—";
+          row.querySelector(".probes").textContent = s.probes ?? "—";
         });
         syncSearchTimer();
       }
@@ -4094,7 +4274,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.5.0");
+        $("fsrVersion").textContent = "v" + (data.version || "0.5.1");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -4540,7 +4720,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.5.0") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.5.1") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -4906,7 +5086,7 @@
       document.addEventListener("change", e => {
         if (e.target.dataset.act === "quick_provider") window.changeQuickProvider(e.target.value);
         if (e.target.dataset.act === "flow_sort" && lastStatus && lastStatus.d2k)
-          renderFlows(lastStatus.d2k.flows || {}, false, unavailableReason(lastStatus.d2k));
+          renderFlows(lastStatus.d2k.flows || {}, unavailableReason(lastStatus.d2k));
       });
       document.addEventListener("click", (e) => {
         if (e.target === $("flowsModal")) { closeFlows(); return; }
@@ -4950,7 +5130,7 @@
           document.querySelectorAll('[data-act="d2k_protocol"]').forEach(item =>
             item.setAttribute("aria-pressed", String(item.dataset.v1 === v1)));
           if (lastStatus && lastStatus.d2k) renderD2kOverview(lastStatus.d2k);
-        } else if (act === "open_flows") openFlows();
+        } else if (act === "open_flows") openFlows(btn);
         else if (act === "close_flows") closeFlows();
         else if (act === "flow_probe" && flowDomain(v1)) {
           closeFlows();
@@ -5023,9 +5203,9 @@
         if ($("fsrDiagModal").classList.contains("open")) renderDiagHeader();
       }
 
-      // The same offline artwork and localized legend serve both views.
+      // Both views share the same six translated labels and the full snapshot.
       const overviewMap = document.querySelector(".flow-panel .stream-map");
-      const dialogMap = overviewMap.cloneNode(true);
+      const dialogMap = overviewMap.querySelector(".stream-key").cloneNode(true);
       dialogMap.querySelector("#flowCount").id = "dialogFlowCount";
       $("dialogReading").appendChild(dialogMap);
       apply();

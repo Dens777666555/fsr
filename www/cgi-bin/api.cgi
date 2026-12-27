@@ -513,7 +513,7 @@ EOF
     [ "$D2K_LIVE_AGE" -lt 0 ] 2>/dev/null && D2K_LIVE_AGE=0
   fi
 
-  D2K_DEFAULT='{"present":false,"live":false,"controllable":false,"flows":{"total":0,"moving":0,"stalled":0,"in_kbps":0,"top":[]},"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
+  D2K_DEFAULT='{"present":false,"live":false,"controllable":false,"confirms_count":0,"probes_used":0,"linked":false,"flows":{"total":0,"moving":0,"receiving":0,"stalled":0,"idle":0,"no_data":0,"passive":0,"in_kbps":0,"top":[]},"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
   D2K_JSON=""
   if fsr_d2k_live; then
     D2K_JSON="$(jq -cse --argjson ctrl "$D2K_CONTROL" --arg ver "$D2K_VER" --arg mode "$D2K_MODE" \
@@ -543,22 +543,33 @@ EOF
         else proto_label(.shape; .transport) end;
       def ip_family: if .family==6 or .family=="IPv6" then "IPv6" else "IPv4" end;
       def number: (try tonumber catch 0) | if . > 0 and isfinite then . else 0 end;
+      # Count matching targets across the whole snapshot. States can overlap.
+      def count_where(condition): reduce (.[] | select(condition)) as $row (0; . + 1);
+      def quiet: .moving == 0 and .stalled == 0;
       def flow_summary:
         [.flow_health[]? | objects | {
           target: ((.target // "") | tostring | .[:255]), proto: protocol, family: ip_family,
           flows: (.flows|number), moving: (.moving|number), stalled: (.stalled|number),
-          idle: (.idle|number), in_kbps: (.in_kBps|number), bytes_in: (.bytes_in|number)
+          idle: (.idle|number), no_data: (.no_data|number), passive: (.passive|number),
+          in_kbps: (.in_kBps|number), bytes_in: (.bytes_in|number)
         }] | {
           total: length,
-          moving: (map(select(.moving > 0)) | length),
-          stalled: (map(select(.stalled > 0)) | length),
+          moving: count_where(.moving > 0),
+          receiving: count_where(quiet and (.in_kbps > 0 or .bytes_in > 0)),
+          stalled: count_where(.stalled > 0),
+          idle: count_where(quiet and .idle > 0),
+          no_data: count_where(.no_data > 0),
+          passive: count_where(.passive > 0),
           in_kbps: (((map(.in_kbps) | add // 0) * 10 | round) / 10),
-          top: (sort_by(-.in_kbps, -.bytes_in, .target) | .[:15])
+          top: (sort_by(-.in_kbps, -.bytes_in, .target) | .[:15] | map(del(.no_data, .passive)))
         };
 
       select(length==1) | .[0] | select(type=="object") | {
         present: true, live: true, controllable: $ctrl,
         flows: flow_summary,
+        confirms_count: ((.confirms // []) | if type=="array" then length else (tonumber? // 0) end),
+        probes_used: (.probes_used // 0),
+        linked: (.linked // false),
         version: $ver,
         mode: $mode,
         queue: $qnum,

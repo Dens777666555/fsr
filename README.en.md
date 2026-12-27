@@ -17,8 +17,9 @@ It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **
 
 - **Zero Python, low RAM:** `lighttpd` (or `uhttpd` on OpenWrt) + POSIX `sh` + `jq` (~1.5–2 MB RAM).
 - **Offline 5-language UI (with RTL):** Russian, English, Simplified Chinese, Arabic, and Persian.
-- **FSR `v0.5.0`** adds a compact dashboard with QUIC and TLS filters, domain and IP search, and a light, automatic or dark theme. Auto follows your system settings. The 54 shell tests run under both POSIX sh and BusyBox sh. Run `sh install.sh --dry-run` before installing.
-- Open **Live flows** to sort the top 15 D2K entries by speed, bytes or name and test a domain. The active count and total incoming kB/s cover the entire sample. A plain HTTP 403 leaves the cause open. HTTP 451 or an explicit regional warning in the first 2 KB suggests a geographic restriction. WARP reports when only HTTP/2 was tested. For UDP checks, install netcat with UDP support or socat.
+- **FSR `v0.5.1`** shows D2K confirmations, probes used, catalog targets and active samples against the limit, even when no searches are running. All 56 shell tests run under POSIX sh and BusyBox sh. Run `sh install.sh --dry-run` before installing.
+- The sphere shows total incoming speed and the number of targets. Six rays summarize the entire snapshot. A target may appear in several states. Select the sphere or **All flows** to sort the top 15 by speed, volume or name, or enter a domain to test it. **❄** switches between a glass sphere and a snow globe. By default, winter mode runs from December 15 through January 15. Reduced motion stops the animation.
+- A plain HTTP 403 leaves the cause open. HTTP 451 or an explicit regional warning in the first 2 KB suggests a geographic restriction. WARP reports when only HTTP/2 was tested. For UDP checks, install netcat with UDP support or socat.
 
 ### Interface Preview (Light & Dark Themes)
 
@@ -50,15 +51,15 @@ In **Expert → Transport and limits**, the WARP endpoint card shows the active 
 ### Option A: GitHub Clone (SSH port `222`)
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.5.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.5.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run   # safe check, no changes
 sh /tmp/fsr-src/install.sh             # install
 ```
 
 ### Option B: Release Tarball with SHA-256 Verification
-Download **`fsr-v0.5.0.tar.gz`** and **`SHA256SUMS`** from [Release v0.5.0](https://github.com/Dens777666555/fsr/releases/tag/v0.5.0), copy to `/tmp/`, and run:
+Download **`fsr-v0.5.1.tar.gz`** and **`SHA256SUMS`** from [Release v0.5.1](https://github.com/Dens777666555/fsr/releases/tag/v0.5.1), copy to `/tmp/`, and run:
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.5.0.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.5.1.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 Open the panel inside your trusted LAN (never expose port `8095` to WAN):
@@ -68,7 +69,7 @@ http://192.168.1.1:8095
 
 ### Manual upgrade from an earlier release over SSH
 
-On Keenetic / Netcraze with Entware, prepare v0.5.0 in `/tmp/fsr-src`. To let FSR manage an existing `S97usque`, use these commands in place of the regular install. The first one only previews the changes.
+On Keenetic / Netcraze with Entware, prepare v0.5.1 in `/tmp/fsr-src`. To let FSR manage an existing `S97usque`, use these commands in place of the regular install. The first one only previews the changes.
 
 ```sh
 sh /tmp/fsr-src/install.sh --takeover-usque --dry-run
