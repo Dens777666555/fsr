@@ -37,53 +37,78 @@
     <symbol id="ic-logs" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></symbol>
     <symbol id="ic-settings" viewBox="0 0 24 24"><path d="M3 5h4m4 0h10M3 12h10m4 0h4M3 19h4m4 0h10"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="19" r="2"/></symbol>
 
-    <!-- A tilted meridian grid wraps the machined outlet on the near hemisphere. -->
-    <radialGradient id="sphere-shell" cx=".28" cy=".18" r=".84">
-      <stop stop-color="#edf4fb"/><stop offset=".29" stop-color="#aec1d5"/>
-      <stop offset=".58" stop-color="#778ea9"/><stop offset=".87" stop-color="#394b62"/>
-      <stop offset="1" stop-color="#1f2d41"/>
+    <!-- Refraction near the rim leaves the centre quiet for the live reading. -->
+    <radialGradient id="sphere-depth" cx=".5" cy=".48" r=".535">
+      <stop stop-color="var(--lens)" stop-opacity=".84"/>
+      <stop offset=".57" stop-color="var(--lens)" stop-opacity=".94"/>
+      <stop offset=".79" stop-color="var(--prism)" stop-opacity=".85"/>
+      <stop offset=".91" stop-color="var(--lens)" stop-opacity=".82"/>
+      <stop offset=".972" stop-color="var(--rim)" stop-opacity=".86"/>
+      <stop offset="1" stop-color="var(--lens)"/>
     </radialGradient>
-    <linearGradient id="sphere-lip" x1="0" y1="0" x2=".85" y2="1">
-      <stop stop-color="#f4faff"/><stop offset=".42" stop-color="#aec2d9"/>
-      <stop offset=".65" stop-color="#5b708a"/><stop offset="1" stop-color="#c6d9ed"/>
+    <linearGradient id="sphere-lip" x1=".19" y1="0" x2=".75" y2="1">
+      <stop stop-color="#fbffff"/><stop offset=".26" stop-color="#9dbbd0"/>
+      <stop offset=".55" stop-color="#4a6377"/><stop offset=".8" stop-color="#a0baca"/>
+      <stop offset="1" stop-color="#eaffff"/>
     </linearGradient>
-    <symbol id="flow-orb" viewBox="0 0 64 64">
-      <circle cx="32" cy="32" r="29" fill="url(#sphere-shell)" stroke="url(#sphere-lip)" stroke-width="1.2"/>
-      <g transform="rotate(-23 32 32)" fill="none" stroke="#182f49" stroke-width=".85" opacity=".68">
-        <ellipse cx="32" cy="32" rx="11" ry="28.8"/>
-        <ellipse cx="32" cy="32" rx="24" ry="28.8"/>
-        <path d="M32 3v58M5 21c2 11 50 11 54 0M5 42c4 13 50 13 54 0M13 10c5 7 32 7 38 0"/>
-        <path d="M3 32c4 12 54 12 58 0" stroke-width="1.7"/>
-        <path d="M4 31c4 12 52 12 56 0M6 43c5 13 48 13 52 0M6 22c4 11 48 11 52 0" stroke="#e8f2ff"/>
-      </g>
-      <path d="M6.5 29A26 26 0 0 1 36 6.7" stroke="#f6fbff" stroke-width="1.7" stroke-linecap="round" fill="none"/>
-      <path d="M19 55A27 27 0 0 0 55 46" stroke="#b7d1ed" stroke-width="1.1" fill="none" opacity=".8"/>
-      <ellipse cx="47" cy="32" rx="10.5" ry="15" fill="#354358" stroke="url(#sphere-lip)" stroke-width="2"/>
-      <ellipse cx="48" cy="32" rx="7.5" ry="12" fill="#101a27" stroke="#8098b4" stroke-width="1.2"/>
-      <path d="M46 23c-4 4-4 14 0 18" fill="none" stroke="#c4d9ef" stroke-width="1.2"/>
+    <linearGradient id="sphere-reflection" x1=".32" y1=".04" x2=".55" y2=".95">
+      <stop stop-color="#fff" stop-opacity=".78"/><stop offset=".33" stop-color="#d4ebff" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#b3daff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="caustic">
+      <stop stop-color="#ecfcff" stop-opacity=".85"/><stop offset=".46" stop-color="#a8e1ff" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#98ddff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="globe-clip"><circle cx="82" cy="82" r="76"/></clipPath>
+    <clipPath id="snow-border">
+      <path clip-rule="evenodd" d="M0 0H164V164H0Z M32 57H132Q153 57 153 80T132 121H32Q11 121 11 80T32 57Z"/>
+    </clipPath>
+    <symbol id="flow-orb" viewBox="0 0 164 164">
+      <circle cx="82" cy="82" r="80" fill="url(#sphere-depth)" stroke="url(#sphere-lip)" stroke-width="1.4"/>
+      <circle cx="82" cy="82" r="76" fill="none" stroke="url(#sphere-lip)" opacity=".58"/>
+      <path d="M12 71A72 72 0 0 1 142 42C111 14 42 14 12 71Z" fill="url(#sphere-reflection)"/>
+      <ellipse cx="95" cy="139" rx="52" ry="16" transform="rotate(-14 95 139)" fill="url(#caustic)"/>
+      <ellipse cx="22" cy="106" rx="7" ry="31" transform="rotate(-24 22 106)" fill="url(#caustic)" opacity=".62"/>
+    </symbol>
+    <symbol id="optical-core" viewBox="0 0 164 164">
+      <circle cx="82" cy="82" r="55" fill="var(--lens)" fill-opacity=".46" stroke="url(#sphere-lip)" stroke-opacity=".18"/>
+      <path d="M32 61A54 54 0 0 1 134 66Q92 29 32 61Z" fill="url(#sphere-reflection)" opacity=".5"/>
+      <path d="M24 107C47 145 123 132 144 98C138 119 119 138 93 141C66 144 40 133 24 107Z"
+        fill="url(#sphere-reflection)" opacity=".56"/>
+      <path d="M41 118Q83 157 135 108M32 57Q51 20 98 29" fill="none" stroke="url(#sphere-lip)" opacity=".4"/>
+    </symbol>
+    <symbol id="sphere-highlights" viewBox="0 0 164 164" fill="none" stroke-linecap="round">
+      <path d="M10 62A75 75 0 0 1 103 10Q45 5 10 62Z" fill="#fff" opacity=".6"/>
+      <path d="M17 50A72 72 0 0 1 53 16" stroke="white" stroke-width="2.4" opacity=".96"/>
+      <path d="M23 51Q32 30 62 19Q44 25 33 45Z" fill="url(#sphere-reflection)"/>
+      <path d="M124 22Q143 35 150 57M9 85Q10 99 16 110" stroke="#f5fbff" stroke-width="1.8" opacity=".66"/>
+      <path d="M49 151Q109 178 148 117" stroke="#ebffff" stroke-width="1.6" opacity=".79"/>
+      <path d="M112 146Q141 131 149 104" stroke="#f0ffff" stroke-width="2.4" opacity=".7"/>
+      <path d="M7 91Q14 146 82 157Q26 149 7 91Z" fill="#a7d8f6" opacity=".69"/>
     </symbol>
 
-    <!-- Curves leave the same aperture. The lead strands carry brief highlights. -->
-    <path id="exchange-run" pathLength="100" d="M1 43C46 42 56 12 111 16S199 25 243 15"/>
-    <path id="exchange-arc" pathLength="100" d="M1 44C52 45 70 31 117 23S212 1 243 15"/>
-    <g id="exchange-bundle">
-      <path d="M1 43C46 42 56 12 111 16S199 25 243 15C212 1 164 15 117 23S52 45 1 44Z" fill="currentColor" fill-opacity=".12" stroke="none"/>
-      <use href="#exchange-run" stroke-width="1.65"/>
-      <use href="#exchange-arc" stroke-width="1.1"/>
-      <path d="M1 42C40 39 67 25 106 24S193 3 243 15M1 44C38 44 70 7 109 12S209 30 243 15" opacity=".55"/>
-      <path d="M1 44C57 41 62 32 112 19S204 7 243 15" opacity=".35"/>
-    </g>
-    <g id="delay-bundle">
-      <path d="M1 45C57 45 71 34 121 43S213 52 243 45" stroke-width="1.45"/>
-      <path d="M1 46C56 47 103 41 141 45S222 37 243 45C216 58 194 48 144 42S87 51 1 45Z" fill="currentColor" fill-opacity=".1" stroke="none"/>
-      <path d="M1 46C56 47 103 41 141 45S222 37 243 45" opacity=".66"/>
-      <path d="M1 45C87 51 94 36 144 42S216 58 243 45" opacity=".38"/>
-    </g>
-    <g id="target-bundle">
-      <path d="M1 48C61 48 83 82 143 79S212 63 243 75C208 61 200 72 154 68S57 45 1 46Z" fill="currentColor" fill-opacity=".13" stroke="none"/>
-      <path d="M1 47C68 48 82 81 146 74S209 64 243 75" stroke-width="1.45"/>
-      <path d="M1 48C61 48 107 57 153 68S215 87 243 75M1 46C57 45 108 64 154 68S208 61 243 75" opacity=".68"/>
-      <path d="M1 48C61 48 83 82 143 79S212 63 243 75M1 46C78 48 83 82 143 72S205 86 243 75" opacity=".37"/>
+    <!-- A single evergreen, two banks of snow and a repeating flake tile. -->
+    <symbol id="globe-tree" viewBox="0 0 164 164">
+      <path d="M11 134Q42 118 82 129T153 121V164H11Z" fill="#b2cee3" opacity=".85"/>
+      <path d="M7 122Q38 140 87 133T157 125V164H7Z" fill="#eaf7ff"/>
+      <path d="M18 136Q57 123 103 138Q123 144 149 131V164H18Z" fill="#b5d4e8"/>
+      <path d="M43 142Q98 135 130 149L96 159H51Z" fill="#f6fcff" opacity=".64"/>
+      <g transform="translate(6.56 1) scale(.92)">
+        <path d="M80 51h4v8h-4z" fill="var(--pine)"/>
+        <path d="M82 19 71 34l5-1-9 11 7-1-12 12q20-4 40 0L90 43l7 1-9-11 5 1Z" fill="var(--pine)"/>
+        <path d="M82 19 71 34l5-1-9 11 7-1-12 12 20-9Z" fill="#7dd3ba" opacity=".52"/>
+        <path d="m74 32 8-5 7 4m-19 11 9-4 6 2m-18 12 9-4 7 1" stroke="#e0fff9" stroke-width="1.6" fill="none" opacity=".88"/>
+        <path d="m82 10 1.6 4.4 4.6.2-3.6 2.9 1.2 4.2-3.8-2.3-3.8 2.3 1.2-4.2-3.6-2.9 4.6-.2Z" fill="#ffc65c"/>
+      </g>
+    </symbol>
+    <g id="snow-crystals" fill="currentColor">
+      <circle cx="53" cy="6" r="1.5"/><circle cx="22" cy="18" r="1.2"/><circle cx="101" cy="23" r="1"/>
+      <circle cx="136" cy="13" r="1.55"/><circle cx="38" cy="44" r="1.7"/><circle cx="74" cy="38" r="1"/>
+      <circle cx="119" cy="48" r="1.35"/><circle cx="148" cy="60" r="1"/><circle cx="21" cy="70" r="1.45"/>
+      <circle cx="56" cy="78" r=".9"/><circle cx="95" cy="64" r="1.45"/><circle cx="132" cy="86" r="1.4"/>
+      <circle cx="35" cy="100" r="1.2"/><circle cx="74" cy="109" r="1.6"/><circle cx="111" cy="102" r="1"/>
+      <circle cx="14" cy="116" r="1.3"/><circle cx="54" cy="129" r="1.3"/><circle cx="145" cy="132" r="1.6"/>
+      <circle cx="89" cy="145" r="1.1"/><circle cx="123" cy="153" r="1.2"/><circle cx="24" cy="151" r="1"/>
     </g>
 
     <!-- Clipped corners and a double bevel keep the facets legible at 54px. -->

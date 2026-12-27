@@ -141,15 +141,18 @@ echo 'PASS: apk SmartDNS check and scoped upgrade, lock, checkpoint and version 
 
 live="$box/traffic/live.json"
 jq -n '{
+  confirms:[{},{}],probes_used:9,linked:true,
   groups:[{suffix:"sample.org",shape:3,active:true,evidence:[{target:"a.sample.org"}]}],
   boxes:[{id:"b1",bindings:[{target:"a.sample.org",shape:3,enabled:true},{target:"192.0.2.7",shape:1}]}],
   flow_health:([range(0;16) | {target:("host"+tostring+".example"),transport:17,shape:3,
-    family:6,flows:7,moving:2,stalled:0,idle:5,in_kBps:1.04,bytes_in:.}] +
+    family:6,flows:7,moving:2,stalled:0,idle:5,in_kBps:1.04,bytes_in:.,passive:1}] +
     [{target:"b.sample.org",proto:"TLS",family:4,flows:4,moving:0,stalled:4,
       idle:0,in_kBps:3.12,bytes_in:1}])}' > "$live"
 cgi GET status
 jq -e '.d2k | .present and .live and .controllable==false and .families[0].proto=="QUIC" and
+  .confirms_count==2 and .probes_used==9 and .linked==true and
   .boxes[0].active and .boxes[0].bindings[1].proto=="TLS 1.3" and (.flows |
+    .receiving==0 and .idle==0 and .no_data==0 and .passive==16 and
     .total==17 and .moving==16 and .stalled==1 and .in_kbps==19.8 and
     (.top|length)==15 and .top[0].target=="b.sample.org" and .top[0].proto=="TLS" and
     .top[1]=={target:"host15.example",proto:"QUIC",family:"IPv6",flows:7,moving:2,

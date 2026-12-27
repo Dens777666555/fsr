@@ -1004,10 +1004,10 @@ test("four live metrics keep 20 real polls and handle absent sensors, stale and 
   assert.doesNotMatch(panelPart("function render(data", "function renderLogsBox"), /collectSamples\(/);
 });
 
-test("equal live columns expose the fastest five targets, full dialog and seven search steps", () => {
-  assert.match(html, /\.live-panels\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+test("the paired scene keeps seven search steps and reserves the target table for the dialog", () => {
+  assert.match(html, /\.live-panels\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.05fr\) minmax\(0,\s*1\.15fr\)/);
   const pair = html.slice(html.indexOf('class="live-panels"'), html.indexOf('id="protocolSwitch"'));
-  for (const id of ["d2kSearchesBox","flowRate","flowSpark","flowPreview","flowPill"]) {
+  for (const id of ["d2kSearchesBox","flowRate","flowGlobe","flowPill","engineConfirms","engineSamples"]) {
     assert.ok(pair.includes('id="' + id + '"'), id);
   }
   assert.match(pair, /id="flowPill"[^>]+data-act="open_flows"/);
@@ -1016,8 +1016,11 @@ test("equal live columns expose the fastest five targets, full dialog and seven 
   const env = {};
   vm.runInNewContext(panelPart("function protocolTag", "function renderD2kOverview"), env);
   const top = Array.from({length:15}, (_,i) => ({target:"host"+i+".test",in_kbps:i,bytes_in:i*2}));
-  assert.deepEqual(Array.from(env.topPreview(top,""), r=>r.in_kbps), [14,13,12,11,10]);
-  assert.deepEqual(Array.from(env.topPreview(top,"host2"), r=>r.target), ["host2.test"]);
+  assert.doesNotMatch(pair, /id="flowPreview"|class="traffic-row"|id="flowSpark"/);
+  assert.equal(pair.split('id="flowRate"').length,2);
+  assert.match(html, /id="flowsModal"[\s\S]*?id="flowSpark"[\s\S]*?id="flowsList"/);
+  assert.deepEqual(Array.from(env.selectFlows(top,"speed",""), r=>r.in_kbps), top.map(r=>r.in_kbps).reverse());
+  assert.deepEqual(Array.from(env.selectFlows(top,"speed","host2"), r=>r.target), ["host2.test"]);
   assert.equal(env.flowTone({moving:2,stalled:0}),"");
   assert.equal(env.flowTone({moving:2,stalled:1}),"stalled");
   assert.equal(env.flowTone({error:true}),"error");
@@ -1105,43 +1108,113 @@ test("local panel symbols, delegated actions and reduced motion remain self-cont
   assert.match(html, /:is\(\.stalled, \.error\) \.flow-dot/);
 });
 
-test("the sphere uses full D2K counts, stops on stale data and never invents an idle count", () => {
+test("the six rays use all targets, including overlaps, and stop for zero or stale readings", () => {
+  const keys = ["moving","receiving","stalled","idle","no_data","passive"];
   const env = {};
   vm.runInNewContext(panelPart("function streamSignals", "function renderTraffic"), env);
-  const counts = ["moving", "stalled", "total"].map(count => ({dataset:{count}}));
-  const states = new Set();
-  const props = {};
-  const map = {
-    querySelectorAll: selector => selector === "[data-count]" ? counts : [],
-    classList: {toggle(key, on) { if (on) states.add(key); else states.delete(key); }},
-    style: {setProperty(name, value) { props[name] = Number(value); }}
-  };
+  const mock = () => ({
+    classList: {toggle(key, on) { this[key] = on; }},
+    style: {setProperty(key, value) { this[key] = Number(value); }}
+  });
+  const counts = keys.map(count => ({dataset:{count}, parentElement:mock()}));
+  const lanes = keys.map(state => ({...mock(),dataset:{state}}));
+  const map = {...mock(),querySelectorAll:s => s === "[data-count]" ? counts : s === "[data-state]" ? lanes : []};
   const show = (flows, reason = "") => {
     env.renderStreamMap(map, flows, reason);
     return counts.map(e => String(e.textContent));
   };
-  // Some targets have both active and stalled connections. Top rows are only a subset.
-  const flows = {moving:31, stalled:7, total:32, top:[{moving:1, stalled:0, flows:3}]};
-  assert.deepEqual(show(flows), ["31","7","32"]);
-  assert.ok(states.has("has-exchange") && states.has("has-delay"));
-  assert.ok(props["--exchange"] > props["--delays"] && props["--exchange"] <= 1);
-  assert.deepEqual(show({...flows, moving:0}), ["0","7","32"]);
-  assert.ok(!states.has("has-exchange") && states.has("has-delay"));
-  assert.deepEqual(show({moving:0, stalled:0, total:0}), ["0","0","0"]);
-  assert.equal(states.size,0);
-  assert.deepEqual(show({moving:-1, stalled:7, total:2}), ["—","—","2"]);
-  assert.deepEqual(show(flows, "stale"), ["—","—","—"]);
-  assert.equal(states.size,0);
-  assert.equal(props["--exchange"],0);
-  assert.equal(props["--delays"],0);
-  assert.deepEqual(show(flows), ["31","7","32"]);
-  assert.match(html, /<use href="#flow-orb"/);
-  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{\s*\.has-exchange \.stream-packet/);
-  assert.match(html, /\[dir="rtl"\] \.stream-art\s*\{\s*transform:\s*scaleX\(-1\)/);
+  const flows = {moving:31, receiving:8, stalled:7, idle:4, no_data:2, passive:1,
+    total:32, top:[{moving:1, stalled:0, flows:3}]};
+  assert.deepEqual(show(flows), ["31","8","7","4","2","1"]);
+  assert.equal(env.streamSignals(flows, "").total, 32);
+  for (let i=0; i<lanes.length; i++) {
+    assert.ok(lanes[i].classList.lit && counts[i].parentElement.classList.lit);
+    const level = lanes[i].style["--level"];
+    assert.ok(level > 0 && level <= 1);
+    if (i) assert.ok(level < lanes[i-1].style["--level"]);
+  }
+  assert.deepEqual(show({...flows,moving:0}), ["0","8","7","4","2","1"]);
+  assert.ok(!lanes[0].classList.lit && lanes[1].classList.lit);
+  assert.deepEqual(show({total:0,...Object.fromEntries(keys.map(k=>[k,0]))}), keys.map(()=>"0"));
+  assert.ok(lanes.every(el => !el.classList.lit));
+  assert.deepEqual(show({moving:-1, stalled:7, total:2}), keys.map(()=>"—"));
+  assert.deepEqual(show(flows, "stale"), keys.map(()=>"—"));
+  assert.ok(lanes.every(el => !el.classList.lit && el.style["--level"]===0));
+  assert.deepEqual(show(flows), ["31","8","7","4","2","1"]);
+  const scene = html.slice(html.indexOf('class="stream-map"'),html.indexOf('class="surface object-panel"'));
+  for (const key of keys) {
+    assert.equal(scene.split('data-state="'+key+'"').length,2,key);
+    assert.equal(scene.split('data-count="'+key+'"').length,2,key);
+  }
+  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[^@]*\.lane\.lit \.stream-packet/);
+  assert.match(html, /\[dir="rtl"\] \.stream-lines\s*\{\s*transform:\s*scaleX\(-1\)/);
+  assert.match(html, /animation-duration:[^;]*var\(--level/);
+  assert.match(html, /stroke-width:[^;]*var\(--level/);
+});
+
+test("winter changes the globe, and both keyboard buttons open the same table and restore focus", () => {
+  const globe = html.match(/<button[^>]+id="flowGlobe"[^>]*>[\s\S]*?<\/button>/)[0];
+  for (const label of ['data-act="open_flows"', 'aria-controls="flowsModal"', 'href="#flow-orb"',
+    'href="#globe-tree"', 'class="globe-snow"', 'id="flowRate"', 'id="flowTargets"']) assert.ok(globe.includes(label),label);
+  assert.match(html, /\.globe-winter\s*\{\s*display:\s*none/);
+  assert.match(html, /\.winter \.globe-winter\s*\{\s*display:\s*inline/);
+  assert.match(html, /clip-path="url\(#globe-clip\)"/);
+  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[^@]*\.winter \.globe-snow/);
+  assert.match(globe, /clip-path="url\(#snow-border\)"/);
+  assert.doesNotMatch(html, /^\s+\.globe-snow\s*\{\s*animation:/m);
+  assert.match(html, /act === "open_flows"\) openFlows\(btn\)/);
+  let opened = false, focused, rendered;
+  const el = {flowsModal:{classList:{add(){opened=true;},remove(){opened=false;},contains(){return opened;}}}};
+  for (const id of ["flowGlobe","flowPill","flowsClose"]) el[id]={focus(){ focused=id; }};
+  const flows = {total:2, top:[]};
+  const env = {$:id=>el[id],lastStatus:{d2k:{flows}}, unavailableReason:()=>"", renderFlows:f=>{rendered=f;}};
+  vm.runInNewContext(panelPart("let flowTrigger", "let toastTimer"),env);
+  for (const id of ["flowGlobe","flowPill"]) {
+    env.openFlows(el[id]);
+    assert.ok(opened);
+    assert.equal(rendered,flows);
+    assert.equal(focused,"flowsClose");
+    env.closeFlows();
+    assert.equal(focused,id);
+    assert.ok(!opened);
+  }
+  env.unavailableReason=()=>"stale";
+  env.openFlows(el.flowGlobe);
+  assert.ok(!opened);
+});
+
+test("engine counters stay independent of searches, rankings and stale data", () => {
+  const env={};
+  vm.runInNewContext(panelPart("function engineReadings", "function renderEngine"), env);
+  const snap={confirms_count:5,probes_used:12,linked:true,targets_count:21,measurements:{active:3,limit:8},
+    families_count:0,boxes_count:2,flows:{total:15},searches:[]};
+  const values=(data, reason="")=>({...env.engineReadings(data,reason)});
+  assert.deepEqual(values(snap),{confirms:5,probes:12,targets:21,samples:"3/8",engine:true,flows:true,catalog:true});
+  const empty={...snap,confirms_count:0,probes_used:0,linked:false,boxes_count:0,targets_count:0,flows:{total:0}};
+  assert.deepEqual(values(empty),{confirms:0,probes:0,targets:0,samples:"3/8",engine:false,flows:false,catalog:false});
+  assert.deepEqual(values(snap,"stale"),{confirms:"—",probes:"—",targets:"—",samples:"—",engine:false,flows:false,catalog:false});
+  assert.equal(values({...snap,linked:"false",probes_used:-7}).engine,false);
+  assert.equal(values({...snap,probes_used:-7}).probes,"—");
+  assert.equal(values({...snap,boxes_count:0,families_count:1}).catalog,true);
+  assert.match(html,/id="d2kSearchesBox"[^>]*><\/div>\s*<[^>]*class="engine-summary"/);
+  const search = panelPart("function renderSearches", "function showDisconnected");
+  for (const key of ["s.attempts","s.probes","s.family","s.since","renderEngine("]) assert.ok(search.includes(key),key);
+});
+
+test("flow states, plural target captions and engine readings in all five languages", () => {
   for (const lang of languages) {
-    const {t} = load(lang);
-    for (const key of ["flowMapHint","flowMoving","flowStalled","flowTargets","flowShown"]) {
+    const {t,root} = load(lang);
+    for (const key of ["flowMapHint","flowMoving","flowReceiving","flowStalled","flowIdle","flowNoData","flowPassive",
+      "flowShown","flowTargetOne","flowTargetFew","flowTargetMany","engineConfirms","engineProbes","engineTargets",
+      "engineSamples","samplesHint","searchAttempts","stageEngine","stageFlows","stageCatalog"]) {
       assert.notEqual(t(key),key);
     }
+    const env = {t,document:{documentElement:root}};
+    vm.runInNewContext(panelPart("function targetCaption", "function renderTraffic"),env);
+    assert.equal(env.targetCaption(null),"—");
+    assert.ok(env.targetCaption(15).includes("15"));
+    if (lang === "ru") assert.deepEqual([1,2,11,15,21,34].map(env.targetCaption),
+      ["1 цель","2 цели","11 целей","15 целей","21 цель","34 цели"]);
+    if (lang === "en") assert.deepEqual([1,2].map(env.targetCaption),["1 target","2 targets"]);
   }
 });

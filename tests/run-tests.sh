@@ -1058,5 +1058,58 @@ if (
   fsr_d2k_present && [ "$(fsr_d2k_controller)" = "$root/etc/init.d/d2k" ]
 ); then ok "OpenWrt D2K discovery via service, live data or installation"; else fail "OpenWrt D2K discovery"; fi
 
+# Run the status block itself, including its defaults. No services or router files.
+sed -n '/^  D2K_DEFAULT=/,/^  \[ -n "\$D2K_JSON" \] || D2K_JSON=/p' \
+  "$ROOT_DIR/www/cgi-bin/api.cgi" | sed 's|/tmp/d2k/live.json|"$TMP_TEST/live.json"|g' > "$TMP_TEST/d2k-status.sh"
+d2k_snapshot() (
+  jq() { "$TEST_JQ" "$@"; }
+  cat > "$TMP_TEST/live.json" || exit 1
+  fsr_d2k_live() { [ -s "$TMP_TEST/live.json" ]; }
+  D2K_CONTROL=false D2K_VER=test D2K_MODE=apply D2K_QUEUE=2000
+  D2K_LIVE_AGE=1 D2K_UPDATE=null D2K_PRESENT=true
+  . "$TMP_TEST/d2k-status.sh"
+  printf '%s\n' "$D2K_JSON"
+)
+
+# A target can match more than one predicate. Summaries cover even unranked targets.
+if (
+  d2k_snapshot <<'JSON' > "$TMP_TEST/traffic" || exit 1
+{"confirms":[{},{}],"probes_used":12,"linked":true,"flow_health":[
+  {"target":"a.test","moving":2,"idle":1,"in_kBps":2.34,"bytes_in":5},
+  {"target":"b.test","stalled":2,"idle":1,"in_kBps":5,"bytes_in":10},
+  {"target":"c.test","moving":1,"stalled":1},
+  {"target":"d.test","in_kBps":0.21},
+  {"target":"e.test","bytes_in":1,"idle":2},
+  {"target":"f.test","idle":3,"no_data":2},
+  {"target":"g.test","no_data":1,"passive":3},
+  {"moving":2,"no_data":1,"passive":2},
+  {"stalled":2,"no_data":1,"passive":1},
+  {"stalled":1,"no_data":1,"passive":2},
+  {"idle":2,"no_data":1,"passive":1},
+  {"idle":1,"passive":2},{"idle":1},{},{},{},{"target":"z.test","passive":1},null]}
+JSON
+  "$TEST_JQ" -se 'select(length==1) | .[0] | .live and .linked and .confirms_count==2 and .probes_used==12 and
+    (.flows | .total==17 and .moving==3 and .receiving==2 and .stalled==4 and
+     .idle==5 and .no_data==6 and .passive==7 and .in_kbps==7.6 and
+     (.top|length)==15 and .top[0].target=="b.test" and
+     (all(.top[]; .target!="z.test" and (has("no_data") or has("passive") | not))))' \
+    "$TMP_TEST/traffic" >/dev/null
+); then ok "D2K snapshot counts six overlapping states before ranking"; else fail "D2K flow states"; fi
+
+if (
+  for value in 7 '"7"' '"none"' null; do
+    case "$value" in 7|'"7"') expected=7 ;; *) expected=0 ;; esac
+    printf '{"confirms":%s}\n' "$value" | d2k_snapshot |
+      "$TEST_JQ" -se --argjson expected "$expected" 'select(length==1) | .[0] | .live and .confirms_count==$expected and
+        .probes_used==0 and .linked==false and .flows.total==0 and .flows.receiving==0' >/dev/null || exit 1
+  done
+  for input in '' 'not-json'; do
+    printf '%s' "$input" | d2k_snapshot |
+      "$TEST_JQ" -se 'select(length==1) | .[0] | .present and .live==false and .confirms_count==0 and .probes_used==0 and
+        .linked==false and .flows=={total:0,moving:0,receiving:0,stalled:0,idle:0,
+          no_data:0,passive:0,in_kbps:0,top:[]}' >/dev/null || exit 1
+  done
+); then ok "D2K snapshot normalizes confirmations and defaults offline telemetry"; else fail "D2K snapshot defaults"; fi
+
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
