@@ -2,6 +2,10 @@ module github.com/Dens777666555/fsr/tools/warp-cli
 
 go 1.27.5
 
+// Pinned upstream with scoped OpenVPN TLS settings and handshake events.
+// See third_party/ovpn/FSR.md for the exact changes.
+replace github.com/gen2brain/ovpn v0.1.1 => ./third_party/ovpn
+
 require (
 	github.com/Diniboy1123/connect-ip-go v0.0.0-20261213152932-780f1c005fe0
 	github.com/Diniboy1123/usque v1.5.1-0.20261213205028-671805cc9fd5

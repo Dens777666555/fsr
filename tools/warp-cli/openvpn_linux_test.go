@@ -2,9 +2,8 @@ package main
 
 import (
 	"bytes"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -23,10 +22,14 @@ import (
 
 // All addresses, certificates and servers live only inside the disposable
 // network namespace in warp-cli.yml. No credentials or public VPNs required.
-func TestLinuxOpenVPN(t *testing.T) {
-	if os.Getenv("FSR_TUN_LAB") != "1" {
-		t.Skip("requires the isolated OpenVPN lab")
-	}
+type labCredentials struct {
+	dir                                     string
+	save                                    func(string, []byte) string
+	authority, cert, key, client, clientKey []byte
+}
+
+func newCredentials(t *testing.T) labCredentials {
+	t.Helper()
 	ifaces, err := net.Interfaces()
 	if err != nil || len(ifaces) != 1 || ifaces[0].Name != "lo" {
 		t.Fatal("expected an isolated loopback device")
@@ -41,10 +44,10 @@ func TestLinuxOpenVPN(t *testing.T) {
 		return path
 	}
 	var ca *x509.Certificate
-	var signer *ecdsa.PrivateKey
+	var signer *rsa.PrivateKey
 	issue := func(name string, usage x509.ExtKeyUsage) ([]byte, []byte) {
 		t.Helper()
-		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		k, err := rsa.GenerateKey(rand.Reader, 2048)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,23 +60,37 @@ func TestLinuxOpenVPN(t *testing.T) {
 			ca, signer = c, k
 		} else {
 			c.ExtKeyUsage = []x509.ExtKeyUsage{usage}
+			c.KeyUsage |= x509.KeyUsageKeyEncipherment
 		}
 		der, err := x509.CreateCertificate(rand.Reader, c, ca, &k.PublicKey, signer)
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: must(t, der, err)})
-		b, err := x509.MarshalPKCS8PrivateKey(k)
-		return cert, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: must(t, b, err)})
+		return cert, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})
 	}
 	authority, _ := issue("lab", x509.ExtKeyUsageAny)
 	cert, key := issue("server", x509.ExtKeyUsageServerAuth)
-	client, clientKey := issue("client", x509.ExtKeyUsageClientAuth)
-	log := filepath.Join(dir, "openvpn.log")
+	client, clientKey := issue("fsrlab", x509.ExtKeyUsageClientAuth)
+	return labCredentials{dir, save, authority, cert, key, client, clientKey}
+}
+
+func (k labCredentials) profile(name string, port int) string {
+	profile := fmt.Sprintf("# FSR-VPNGate 1.0.0.1\nclient\ndev tun\nproto tcp\nremote 1.0.0.1 %d\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\ncipher AES-128-CBC\ndata-ciphers AES-128-CBC\nauth SHA1\nverb 3\nremote-cert-tls server\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n", port, k.authority, k.client, k.clientKey)
+	return k.save(name+".ovpn", []byte(strings.ReplaceAll(profile, "\n", "\r\n")))
+}
+
+func (k labCredentials) startOpenVPN(t *testing.T, suite string) {
+	t.Helper()
+	log := filepath.Join(k.dir, "openvpn.log")
 	// The public-looking address is assigned to lo by the test runner. Private
 	// addresses are correctly refused by the production catalogue validator.
-	srv := exec.CommandContext(t.Context(), "openvpn", "--dev", "tun", "--topology", "subnet", "--disable-dco",
+	args := []string{"--dev", "tun", "--topology", "subnet", "--disable-dco",
 		"--local", "1.0.0.1", "--port", "1194", "--proto", "tcp-server", "--server", "10.29.41.0", "255.255.255.0",
-		"--dh", "none", "--ca", save("ca.crt", authority), "--cert", save("server.crt", cert), "--key", save("server.key", key),
+		"--dh", "none", "--ca", k.save("ca.crt", k.authority), "--cert", k.save("server.crt", k.cert), "--key", k.save("server.key", k.key),
 		"--data-ciphers", "AES-128-CBC", "--data-ciphers-fallback", "AES-128-CBC", "--auth", "SHA1",
-		"--duplicate-cn", "--verb", "3", "--log", log)
+		"--duplicate-cn", "--verb", "3", "--log", log}
+	if suite != "" {
+		args = append(args, "--tls-version-min", "1.2", "--tls-version-max", "1.2", "--tls-cipher", suite)
+	}
+	srv := exec.CommandContext(t.Context(), "openvpn", args...)
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +105,15 @@ func TestLinuxOpenVPN(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	bad := save("bad.ovpn", []byte("invalid"))
+}
+
+func TestLinuxOpenVPN(t *testing.T) {
+	if os.Getenv("FSR_TUN_LAB") != "1" {
+		t.Skip("requires the isolated OpenVPN lab")
+	}
+	k := newCredentials(t)
+	k.startOpenVPN(t, "")
+	bad := k.save("bad.ovpn", []byte("invalid"))
 	for _, scenario := range []string{"direct", "auto", "warp", "auto-fallback"} {
 		t.Run(scenario, func(t *testing.T) {
 			route := scenario
@@ -127,8 +152,7 @@ func TestLinuxOpenVPN(t *testing.T) {
 			}
 			// Exercise the real inline profile reader, CBC/SHA1 OpenVPN server,
 			// PUSH_REPLY, userspace UDP, QUIC migration and direct HTTPS trace.
-			profile := fmt.Sprintf("# FSR-VPNGate 1.0.0.1\nclient\ndev tun\nproto tcp\nremote 1.0.0.1 %d\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\ncipher AES-128-CBC\ndata-ciphers AES-128-CBC\nauth SHA1\nverb 3\nremote-cert-tls server\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n", port, authority, client, clientKey)
-			path := save(scenario+".ovpn", []byte(strings.ReplaceAll(profile, "\n", "\r\n")))
+			path := k.profile(scenario, port)
 			o, err := parseFlags([]string{"-ovpn", bad, "-ovpn", bad, "-ovpn", bad, "-ovpn", path,
 				"-ovpn-route", route, "-expect", "NL", "-timeout", "20s"}, io.Discard)
 			if err != nil {
@@ -150,6 +174,46 @@ func TestLinuxOpenVPN(t *testing.T) {
 					t.Fatal("temporary WARP still active after migration")
 				}
 			}
+		})
+	}
+}
+
+// Exercise the three exact TLS 1.2 suites through ovpn.Dial, not just a
+// tls.Config inspection. A real PUSH_REPLY and a UDP exchange must follow.
+func TestLinuxOpenVPNRSA(t *testing.T) {
+	if os.Getenv("FSR_TUN_LAB") != "1" {
+		t.Skip("requires the isolated OpenVPN lab")
+	}
+	for _, suite := range []string{"AES128-GCM-SHA256", "AES128-SHA", "AES256-SHA"} {
+		t.Run(suite, func(t *testing.T) {
+			k := newCredentials(t)
+			k.startOpenVPN(t, suite)
+			path := k.profile("legacy", 1194)
+			l := newLabAt(t, true, net.IPv4(10, 29, 41, 1))
+			args := []string{"-ovpn", path, "-v", "-expect", "NL", "-timeout", "6s"}
+			o, err := parseFlags(args, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out, log bytes.Buffer
+			if err = run(t.Context(), l.p, o, &out, &log); err == nil || out.Len() != 0 || l.h3.Load() != 0 {
+				t.Fatal("default unexpectedly allowed static RSA")
+			}
+			checkEvents(t, log.String(), "ovpn_dial type=reset_ok", "ovpn_tls")
+			if strings.Contains(log.String(), "ovpn_push") {
+				t.Fatal("unexpected handshake success")
+			}
+			log.Reset()
+			o, err = parseFlags(append(args, "-ovpn-tls12-rsa"), io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = run(t.Context(), l.p, o, &out, &log)
+			checkEvents(t, log.String())
+			if err != nil || !l.directSeen.Load() || l.earlyData.Load() || l.traces.Load() != 1 {
+				t.Fatalf("RSA opt-in: %s\n%s", reason(err), log.String())
+			}
+			checkEvents(t, log.String(), "ovpn_tls type=tls12_rsa_ok", "ovpn_push type=reply_received", "ovpn_flow type=ok", "quic_migrate type=ok", "trace type=ok")
 		})
 	}
 }

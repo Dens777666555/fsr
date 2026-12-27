@@ -226,8 +226,10 @@ func TestWireGuardRelay(t *testing.T) {
 	}
 }
 
+const gateProfile = "# FSR-VPNGate 8.8.8.8\nclient\ndev tun\nproto tcp\nremote 8.8.8.8 443\ncipher AES-128-CBC\ndata-ciphers AES-128-CBC\nauth SHA1\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\nverb 3\n<ca>\nfixture\n</ca>\n<cert>\ncert\n</cert>\n<key>\nfixture-key\n</key>\n"
+
 func TestOVPNProfile(t *testing.T) {
-	profile := "# FSR-VPNGate 8.8.8.8\nclient\ndev tun\nproto tcp\nremote 8.8.8.8 443\ncipher AES-128-CBC\ndata-ciphers AES-128-CBC\nauth SHA1\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\nverb 3\n<ca>\nfixture\n</ca>\n<cert>\ncert\n</cert>\n<key>\nfixture-key\n</key>\n"
+	profile := gateProfile
 	for _, proto := range []string{"tcp", "udp"} {
 		input := strings.Replace(profile, "proto tcp", "proto "+proto, 1)
 		if proto == "tcp" {
@@ -249,7 +251,7 @@ func TestOVPNProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	warp, _ := testProfile(t)
-	if _, err := warp.openVPN(t.Context(), path, "direct"); err == nil {
+	if _, err := warp.openVPN(t.Context(), &attempt{options: options{ovpn: []string{path}, ovpnRoute: "direct"}}); err == nil {
 		t.Fatal("accepted invalid certificates")
 	}
 }

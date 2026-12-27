@@ -4,8 +4,6 @@ github.com/Diniboy1123/usque v1.5.1-0.20261213205028-671805cc9fd5 h1:6ASIPPVpEb9
 github.com/Diniboy1123/usque v1.5.1-0.20261213205028-671805cc9fd5/go.mod h1:nCuDl5D5rRUZySTOVqPSzqigVmRfoHCrTyk6ZBIu6UU=
 github.com/dunglas/httpsfv v1.1.2 h1:432E+FKy2DLMbVcZeAnOuM7nhyJ4vTiH7b9iXJ/Dkmc=
 github.com/dunglas/httpsfv v1.1.2/go.mod h1:zID2mqw9mFsnt7YC3vYQ9/cjq30q41W+1AnDwH8TiMg=
-github.com/gen2brain/ovpn v0.1.1 h1:Yb0ncLW5Y+AQDoj76cGyLpaiWWYBUueiO6HrFhNNHxI=
-github.com/gen2brain/ovpn v0.1.1/go.mod h1:DtEPHVhrfS3Hte8qWO0hgdAO3uN5NXR36PYIS4p1U5A=
 github.com/google/btree v1.1.3 h1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=
 github.com/google/btree v1.1.3/go.mod h1:qOPhT0dTNdNzV6Z/lhRX0YXUafgPLFUh+gZMl761Gm4=
 github.com/metacubex/mipstack v0.0.0-20261019124225-9a80a07eaeb9 h1:/uFijgwBH3L7m/Ztfd+XpQjMmYgN74FjNTxperKhtdQ=

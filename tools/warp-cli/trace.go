@@ -144,17 +144,21 @@ func (p profile) startStack(ctx context.Context, link *connectip.Conn) (*warpSta
 func (p profile) serve(ctx context.Context, link *connectip.Conn, a *attempt) (observation, error) {
 	b, err := p.startStack(ctx, link)
 	if err != nil {
+		a.diag.failed(ctx, traceExit, err, "stack_failed")
 		return observation{}, err
 	}
 	defer b.close()
 	ctx = b.ctx
 	exit, err := p.observe(ctx, b.stack)
 	if err != nil {
+		a.diag.failed(ctx, traceExit, err, "trace_failed")
 		return exit, fmt.Errorf("%w: %w", errTrace, err)
 	}
 	if a.expect != "" && exit.loc != a.expect {
+		a.diag.event(traceExit, "country_mismatch")
 		return exit, errMismatch
 	}
+	a.diag.event(traceExit, "ok")
 	if a.tun == "" {
 		return exit, nil
 	}

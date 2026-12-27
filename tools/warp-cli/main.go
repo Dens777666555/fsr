@@ -27,6 +27,7 @@ type options struct {
 	wg                        string
 	ovpn                      []string
 	ovpnRoute                 string
+	ovpnRSA, verbose          bool
 	tun, status, hook         string
 	timeout                   time.Duration
 	checkDonor                bool
@@ -57,6 +58,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	donor := fs.String("donor", "", "SOCKS5 UDP relay (IPv4:port or env for WARP_DONOR_ADDR)")
 	fs.BoolVar(&o.checkDonor, "check-donor", false, "validate SOCKS5 or WireGuard settings offline")
 	fs.StringVar(&o.wg, "wg", "", "single-peer WireGuard profile")
+	fs.BoolVar(&o.verbose, "v", false, "report safe startup stages and elapsed milliseconds on stderr")
+	fs.BoolVar(&o.ovpnRSA, "ovpn-tls12-rsa", false, "also offer legacy RSA/AES suites for OpenVPN TLS 1.2 only")
 	fs.StringVar(&o.ovpnRoute, "ovpn-route", "direct", "VPN Gate TCP path: direct, warp (required) or auto (prefer WARP)")
 	fs.Func("ovpn", "VPN Gate inline OpenVPN profile (up to four in order)", func(s string) error {
 		if s == "" || len(o.ovpn) >= 4 {
@@ -117,6 +120,9 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	if kinds > 1 || kinds == 1 && o.transport == "h2" || present["wg"] && o.wg == "" {
 		return o, errDonor
 	}
+	if present["ovpn-tls12-rsa"] && !present["ovpn"] {
+		return o, errDonor
+	}
 	if present["ovpn-route"] && (!present["ovpn"] || o.ovpnRoute != "auto" && o.ovpnRoute != "warp" && o.ovpnRoute != "direct") {
 		return o, errDonor
 	}
@@ -173,6 +179,7 @@ func reason(err error) string {
 
 type attempt struct {
 	options
+	diag       *diagnostics
 	timer      *time.Timer
 	donorTimer *time.Timer
 	started    bool
@@ -200,6 +207,9 @@ func run(ctx context.Context, p profile, o options, stdout, stderr io.Writer) er
 	for i, mode := range modes {
 		try, cancel := context.WithCancelCause(ctx)
 		a := attempt{options: o}
+		if o.verbose {
+			a.diag = &diagnostics{out: stderr, attempt: i + 1, start: time.Now()}
+		}
 		if len(o.ovpn) > 0 {
 			a.ovpn = o.ovpn[i : i+1]
 		}
@@ -234,7 +244,7 @@ func run(ctx context.Context, p profile, o options, stdout, stderr io.Writer) er
 			o.transport == "auto" && (errors.Is(err, errTrace) || errors.Is(err, errMismatch)) {
 			return err
 		}
-		if o.transport == "auto" {
+		if o.transport == "auto" && !o.verbose {
 			fmt.Fprintln(stderr, "h3 unavailable. Retrying via h2")
 		}
 	}

@@ -52,7 +52,7 @@ func (p profile) checkH3(ctx context.Context, a *attempt) (observation, error) {
 	case a.wg != "":
 		relay, err = wireGuard(ctx, a.wg, p.h3)
 	case len(a.ovpn) > 0:
-		relay, err = p.openVPN(ctx, a.ovpn[0], a.ovpnRoute)
+		relay, err = p.openVPN(ctx, a)
 	}
 	if err != nil {
 		if errors.Is(err, errPeer) {
@@ -62,23 +62,29 @@ func (p profile) checkH3(ctx context.Context, a *attempt) (observation, error) {
 	}
 	s, err := p.openH3(ctx, relay)
 	if err != nil {
+		a.diag.failed(ctx, quicDial, err, "connect_failed")
 		return observation{}, err
 	}
 	defer s.close()
+	a.diag.event(quicDial, "ok")
 	if relay != nil {
 		direct, err := directSocket()
 		if err != nil {
+			a.diag.failed(ctx, quicMigrate, err, "socket_failed")
 			return observation{}, err
 		}
 		s.next = &quic.Transport{Conn: direct, ConnectionIDLength: 20}
 		if err := migrate(ctx, s.conn, s.next); err != nil {
+			a.diag.failed(ctx, quicMigrate, err, "switch_failed")
 			return observation{}, errMigration
 		}
 		inTime := a.donorTimer.Stop()
 		relay.retire()
 		if !inTime {
+			a.diag.event(quicMigrate, "timeout")
 			return observation{}, context.DeadlineExceeded
 		}
+		a.diag.event(quicMigrate, "ok")
 	}
 	return p.serve(ctx, s.takeLink(), a)
 }

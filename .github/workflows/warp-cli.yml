@@ -44,8 +44,31 @@ jobs:
             ip link set lo up
             ip address add 1.0.0.1/32 dev lo
             export FSR_TUN_LAB=1
-            exec "$1" -test.run "^TestLinux(Tun|OpenVPN)$" -test.timeout 75s -test.v
+            exec "$1" -test.run "^TestLinux(Tun|OpenVPN|OpenVPNRSA)$" -test.timeout 120s -test.v
           ' sh "$RUNNER_TEMP/warp-net-test"
+      - name: SoftEther OpenVPN over direct TCP and private WARP
+        run: |
+          # Only the management client is installed. Extract the server without
+          # installing a service or exposing a listener on the Actions runner.
+          sudo apt-get install -y -qq --no-install-recommends softether-vpncmd
+          cd "$RUNNER_TEMP"
+          mkdir softether-lab
+          cd softether-lab
+          apt-get download softether-vpnserver
+          dpkg-deb -x ./softether-vpnserver_*.deb root
+          server="$PWD/root/usr/libexec/softether/vpnserver/vpnserver"
+          test -x "$server"
+          sudo unshare --net --mount --pid --fork --mount-proc -- sh -ec '
+            umask 077
+            for dir in /run /var/lib /var/log; do
+              mount -t tmpfs -o mode=755 tmpfs "$dir"
+              mkdir "$dir/softether"
+            done
+            ip link set lo up
+            ip address add 1.0.0.1/32 dev lo
+            export FSR_TUN_LAB=1 FSR_SOFTETHER_LAB="$1"
+            exec "$2" -test.run "^TestLinuxSoftEther$" -test.timeout 90s -test.v
+          ' sh "$server" "$RUNNER_TEMP/warp-net-test"
       - name: Cross-compile Linux binaries
         run: |
           make all
