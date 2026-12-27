@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera, feat/v041-opera-transparent-tunnel, feat/v042-opera-diagnostics-ux, feat/v044-warp-sni-resilience, feat/v050-openwrt-d2k-redesign, feat/v060-warp-exit-country ]
+    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera, feat/v041-opera-transparent-tunnel, feat/v042-opera-diagnostics-ux, feat/v044-warp-sni-resilience, feat/v050-openwrt-d2k-redesign, feat/v060-warp-exit-country, feat/v061-live-waves-service-probe ]
   pull_request:
     branches: [ main ]
 

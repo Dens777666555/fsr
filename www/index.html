@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=12"></script>
+  <script src="/i18n.js?v=13"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -398,6 +398,8 @@
     #searchCountLbl { white-space: nowrap; }
     #searchCountLbl.active { color: var(--warn); }
     #flowPill { min-height: 27px; font-size: 12.5px; color: var(--muted); padding: 4px 3px; flex: none; }
+    /* Foreground and surface must switch themes together, including during a hover. */
+    .live-panels button, #probeModal button { transition-property: border-color; }
     #flowPill .ico { width: 15px; height: 15px; }
     .searches-box, .scroll-box {
       overflow: auto; min-height: 0; min-width: 0; overscroll-behavior: contain;
@@ -427,9 +429,41 @@
       background: var(--trace);
       background: color-mix(in srgb, var(--steel), var(--trace) var(--progress, 100%));
     }
-    .step-track i.current { background: var(--amber); }
-    .step-track[data-step="0"] i.current { background: var(--steel); }
-    .step-track[data-step="6"] i.current { background: var(--trace); }
+    .step-track i.current { --step-ink: var(--amber); background: var(--step-ink); }
+    .step-track[data-step="0"] i.current { --step-ink: var(--steel); }
+    .step-track[data-step="6"] i.current { --step-ink: var(--trace); }
+    @media (prefers-reduced-motion: no-preference) {
+      /* Throw from the longer side of the track. One flight per actual change of step. */
+      .winter .step-track { --side: 1; }
+      [dir="rtl"] .winter .step-track { --side: -1; }
+      .winter .step-track i.current {
+        position: relative; transition: none; --throw: calc(var(--side) * min(36px, 8cqi));
+        animation: snow-hit .9s ease-out;
+      }
+      .winter .step-track i.current:nth-child(n+4) { --throw: calc(var(--side) * max(-36px, -8cqi)); }
+      .winter .step-track i.current::after {
+        content: ""; position: absolute; left: calc(50% - 3.5px); top: calc(50% - 3.5px);
+        width: 7px; height: 7px; border-radius: 50%; opacity: 0; pointer-events: none;
+        background: radial-gradient(circle at 34% 25%, #fff 18%, #e2f4ff 54%, #94b6d3);
+        box-shadow: 0 0 0 1px var(--rim), 0 1px 4px #87bde55c;
+        animation: snow-arc .9s linear;
+      }
+      @keyframes snow-arc {
+        0% { transform: translate(var(--throw),0) scale(.4); opacity: 0; }
+        12% { transform: translate(calc(var(--throw) * .833),-5px); opacity: 1; }
+        24% { transform: translate(calc(var(--throw) * .667),-8px); }
+        36% { transform: translate(calc(var(--throw) * .5),-9px); }
+        48% { transform: translate(calc(var(--throw) * .333),-8px); }
+        60% { transform: translate(calc(var(--throw) * .167),-5px); }
+        72% { transform: translate(0,0); opacity: 1; }
+        90%, 100% { transform: translate(0,0) scale(.25); opacity: 0; }
+      }
+      @keyframes snow-hit {
+        0%, 70% { background: var(--divider); box-shadow: none; transform: scaleY(1); }
+        78% { background: var(--step-ink); box-shadow: 0 0 6px var(--step-ink); transform: scaleY(1.35); }
+        100% { background: var(--step-ink); transform: scaleY(1); }
+      }
+    }
     .phase-name { text-overflow: ellipsis; overflow: hidden; color: var(--text); }
     .phase-name::before { content: "· "; color: var(--muted); }
     .phase-name + .search-stat { margin-inline-start: 4px; }
@@ -518,12 +552,12 @@
     :is(.lane, .stream-label).no_data { --signal: var(--coral); }
     :is(.lane, .stream-label).passive { --signal: var(--muted); }
     .lane {
-      --level: 0; color: var(--signal); opacity: .24; stroke-width: 1;
+      --level: 0; color: var(--signal); opacity: 0; stroke-width: 1;
       transition: opacity .32s, stroke-width .32s;
     }
-    .lane.lit { opacity: calc(.73 + .27 * var(--level)); stroke-width: calc(1.2 + 2.6 * var(--level)); }
-    .lane .filament { opacity: .48; stroke-width: calc(.72 + var(--level)); }
-    .lane:not(.lit) .filament, .stream-packet { display: none; }
+    .lane.lit { opacity: calc(.78 + .22 * var(--level)); stroke-width: calc(1.35 + 2.35 * var(--level)); }
+    .lane .filament { opacity: .65; stroke-width: calc(1.1 + var(--level)); }
+    .stream-packet { display: none; }
     .stream-key { display: grid; grid-auto-rows: var(--lane-height); font-size: 13px; }
     .stream-label { display: flex; align-items: center; gap: 9px; color: var(--muted); white-space: nowrap; }
     .stream-label::before { content: ""; background: var(--signal); width: 6px; height: 6px; border-radius: 50%; opacity: .45; }
@@ -544,23 +578,45 @@
       .stream-label bdi { font-size: 13px; }
     }
     @media (prefers-reduced-motion: no-preference) {
+      .lane.lit .ray { stroke-dasharray: 100 101; animation: stream-fill .65s ease-out; }
       .lane.lit .stream-packet {
-        display: inline; color: var(--packet); stroke: currentColor; stroke-width: calc(1 + var(--level));
-        stroke-dasharray: 8 92; animation: stream-out linear infinite;
-        animation-duration: calc(4.4s - 3.2s * var(--level));
+        display: inline; stroke: var(--packet); stroke-width: calc(1 + .85 * var(--level));
+        stroke-dasharray: var(--spark, 10) 124;
+        animation: stream-out linear .62s infinite backwards;
+        animation-duration: calc(var(--period, 2.1s) - .55s * var(--level));
       }
-      .lane:nth-child(2n) .stream-packet { animation-delay: -1.35s; }
-      .lane:nth-child(3n) .stream-packet { animation-delay: -2.5s; }
+      .moving .stream-packet:nth-child(4) { --spark: 6; --period: 1.77s; animation-delay: 1.28s; }
+      .moving .stream-packet:nth-child(6) { --spark: 3; --period: 2.52s; animation-delay: 1.85s; }
+      .receiving { --period: 3.6s; --spark: 14; }
+      .receiving .stream-packet:nth-child(4) { --period: 4.17s; --spark: 7; animation-delay: 2.34s; }
+      .lane.stalled.lit .stream-packet { --spark: 5; --period: 4.9s; animation-name: stream-stop; }
+      .lane.idle.lit .ray { animation: stream-fill .65s ease-out, stream-breathe 6.4s ease-in-out infinite; }
+      .lane.idle.lit .stream-packet { display: none; }
+      .lane:is(.no_data, .passive).lit .stream-packet {
+        --spark: 5; --period: 9.8s; animation-name: stream-rare; opacity: .63;
+      }
+      .lane.passive.lit .stream-packet { --period: 13.1s; animation-delay: 3.5s; }
+      .stream-map.waves-paused .lane.lit path, .winter .waves-paused .globe-snow { animation-play-state: paused; }
+      @keyframes stream-fill { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+      @keyframes stream-out { from { stroke-dashoffset: 17; } to { stroke-dashoffset: -102; } }
+      @keyframes stream-stop {
+        0% { stroke-dashoffset: 17; }
+        28%, 40% { stroke-dashoffset: -32; }
+        61%, 74% { stroke-dashoffset: -63; }
+        100% { stroke-dashoffset: -102; }
+      }
+      @keyframes stream-breathe { 50% { opacity: .58; } }
+      @keyframes stream-rare { 0%, 60% { stroke-dashoffset: 17; } 100% { stroke-dashoffset: -102; } }
+    }
+    @media (prefers-reduced-motion: no-preference) {
       .winter .globe-snow { animation: globe-fall 8s linear infinite; }
       .winter .globe-snow.distant { animation-duration: 13s; animation-delay: -3s; }
-      @keyframes stream-out { from { stroke-dashoffset: 8; } to { stroke-dashoffset: -92; } }
       @keyframes globe-fall {
         0% { transform: translate(0,0); }
         45% { transform: translate(4px,73.8px); }
         100% { transform: translate(0,164px); }
       }
     }
-    body:is(.expert-active, :has(.sc-overlay.open)) .flow-panel :is(.stream-packet, .globe-snow) { animation-play-state: paused; }
 
     /* History and ranked targets are available on demand in the dialog. */
     #dialogReading {
@@ -892,6 +948,61 @@
     .sc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
     .sc-title { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.015em; }
     .sc-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    /* A single scroll area keeps the long domain list and its action reachable on a phone. */
+    #probeModal .sc-card { width: min(856px, 100%); gap: 15px; }
+    #probeModal .sc-card > * { flex-shrink: 0; min-width: 0; }
+    #probeForm { display: flex; gap: 8px; }
+    #probeDomainInp { flex: 1; border-color: var(--outline); }
+    #probeDomainInp::placeholder { color: var(--muted); opacity: 1; }
+    #btnRunProbe { flex: none; min-width: 100px; }
+    #probeModal .btn-primary:disabled { color: var(--surface); }
+    #probeModal .btn-primary:not(:disabled):hover { background: var(--focus); color: var(--surface); }
+    #probeModal input:read-only { cursor: progress; }
+    #probeReset { margin-inline-end: auto; }
+    .probe-shelf + .probe-shelf { margin-top: 16px; }
+    .probe-shelf h3 { margin: 0 0 6px; font-size: 13px; font-weight: 610; }
+    .probe-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .probe-chips .chip-btn { gap: 8px; font-size: 13px; border-radius: 10px; }
+    .probe-chips small { color: var(--muted); font-size: 12px; }
+    #probeMeter { align-items: center; gap: 14px; font-size: 13px; font-weight: 580; }
+    #probeMeter:not([hidden]) { display: flex; }
+    #probeProgress:focus-visible { border-radius: 4px; outline-offset: 3px; }
+    #probeBar { flex: 1; width: 0; height: 6px; border: none; accent-color: var(--trace); }
+    #probeBar::-webkit-progress-bar { border-radius: 4px; background: var(--divider); }
+    #probeBar::-webkit-progress-value { border-radius: 4px; background: var(--trace); }
+    .probe-note { color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 0; }
+    .probe-table { width: 100%; text-align: start; border-collapse: collapse; font-size: 13px; }
+    .probe-table :is(th,td) { text-align: start; padding: 10px 4px; vertical-align: middle; line-height: 1.4; border: 0; }
+    .probe-table th { font-weight: 570; color: var(--text); white-space: normal; }
+    .probe-table thead th { color: var(--muted); font-weight: 510; font-size: 12px; padding-block-start: 0; }
+    .probe-table tr { border-block-end: 1px solid var(--divider); }
+    .probe-table th:first-child { width: 37%; padding-inline-start: 0; }
+    .probe-table td:last-child { width: 22%; padding-inline-end: 0; font-weight: 540; }
+    .probe-table bdi { overflow-wrap: anywhere; }
+    .probe-table .pending { color: var(--muted); }
+    .probe-table .current { background: var(--sub-bg); }
+    .probe-table .via-warp { display: inline-block; color: var(--ok); white-space: nowrap; }
+    #probeResultBox :is(.probe-table,.probe-advice) .ok { color: var(--ok); }
+    #probeResultBox :is(.probe-table,.probe-advice) .warn { color: var(--warn); }
+    #probeResultBox :is(.probe-table,.probe-advice) .fail { color: var(--danger); }
+    .probe-advice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+    .probe-advice p { flex: 1 1 240px; margin: 0; font-size: 13.5px; font-weight: 550; }
+    .probe-advice + .probe-note { margin-top: 8px; }
+    @media (max-width: 680px) {
+      #probeModal .sc-card { gap: 10px; }
+      #probeDomainInp { font-size: 16px; }
+      #btnRunProbe { min-width: 0; }
+      .probe-chips .chip-btn { padding: 6px 8px; font-size: 12px; }
+      .probe-table, .probe-table tbody { display: block; }
+      .probe-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+      .probe-table tbody tr { display: grid; grid-template-columns: .75fr 1.25fr 1fr; gap: 4px; padding-block: 7px; }
+      .probe-table :is(th,td) { padding: 0; min-width: 0; }
+      .probe-table th:first-child, .probe-table td:last-child { grid-column: 1 / -1; width: auto; }
+      .probe-table td[data-col]::before { content: attr(data-col); display: block; color: var(--muted); font-size: 11.5px; }
+      .probe-table .current { padding-inline: 6px; }
+      .probe-advice { margin-top: 10px; gap: 7px; }
+      .probe-advice .btn { width: 100%; }
+    }
     .sc-list {
       max-height: 52vh; max-height: 52dvh; overflow-y: auto; padding: 0 4px;
       display: flex; flex-direction: column;
@@ -1342,8 +1453,6 @@
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after, .flow-dot { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-      .winter .searches-empty .winter-note { display: none; }
-      .winter .searches-empty .normal-note { display: block; }
     }
   </style>
 </head>
@@ -1373,7 +1482,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.6.0</span>
+        <span id="fsrVersion" dir="ltr">v0.6.1</span>
       </div>
       <div class="rail-head">
         <div class="mode-switch">
@@ -1469,7 +1578,7 @@
         </div>
         <div class="top-actions">
           <button type="button" class="action" data-act="run_check" data-i18n-title="selfCheck" data-i18n-aria-label="selfCheck"><svg aria-hidden="true" class="ico"><use href="#ic-scan"/></svg><span data-i18n="selfCheck">Самодиагностика</span></button>
-          <button type="button" class="action" data-act="probe_site" data-i18n-title="probeSite" data-i18n-aria-label="probeSite"><svg aria-hidden="true" class="ico"><use href="#ic-globe"/></svg><span data-i18n="probeSite">Проверить сайт</span></button>
+          <button type="button" class="action" data-act="probe_site" data-i18n-title="siteDiag" data-i18n-aria-label="siteDiag"><svg aria-hidden="true" class="ico"><use href="#ic-globe"/></svg><span data-i18n="probeSite">Проверить сайт</span></button>
           <button type="button" class="action" data-act="backup" data-i18n-title="backup" data-i18n-aria-label="backup"><svg aria-hidden="true" class="ico"><use href="#ic-backup"/></svg><span data-i18n="backup">Бэкап</span></button>
           <button type="button" class="action" data-act="rollback" data-i18n-title="rollback" data-i18n-aria-label="rollback"><svg aria-hidden="true" class="ico"><use href="#ic-undo"/></svg><span data-i18n="rollback">Откат</span></button>
         </div>
@@ -1641,34 +1750,25 @@
                 </button>
                 <svg class="stream-lines" viewBox="0 0 240 180" preserveAspectRatio="none" aria-hidden="true">
                   <g class="lane moving" data-state="moving">
-                    <path id="ray-moving" pathLength="100" d="M0 78C48 77 58 25 122 18S191 24 240 15"/>
-                    <path class="filament" d="M0 78C70 69 80 31 131 22S211 8 240 15"/>
-                    <use class="stream-packet" href="#ray-moving"/>
+                    <path class="ray" pathLength="100"/><path class="stream-packet" pathLength="100"/>
+                    <path class="ray filament" pathLength="100"/><path class="stream-packet" pathLength="100"/>
+                    <path class="ray filament" pathLength="100"/><path class="stream-packet" pathLength="100"/>
                   </g>
                   <g class="lane receiving" data-state="receiving">
-                    <path id="ray-receiving" pathLength="100" d="M0 83C53 83 80 43 134 42S195 52 240 45"/>
-                    <path class="filament" d="M0 83C72 89 84 40 151 48S203 39 240 45"/>
-                    <use class="stream-packet" href="#ray-receiving"/>
+                    <path class="ray" pathLength="100"/><path class="stream-packet" pathLength="100"/>
+                    <path class="ray filament" pathLength="100"/><path class="stream-packet" pathLength="100"/>
                   </g>
                   <g class="lane stalled" data-state="stalled">
-                    <path id="ray-stalled" pathLength="100" d="M0 88C66 88 91 68 143 73S205 77 240 75"/>
-                    <path class="filament" d="M0 88C71 97 89 76 146 78S220 67 240 75"/>
-                    <use class="stream-packet" href="#ray-stalled"/>
+                    <path class="ray" pathLength="100"/><path class="stream-packet" pathLength="100"/>
                   </g>
                   <g class="lane idle" data-state="idle">
-                    <path id="ray-idle" pathLength="100" d="M0 93C60 92 89 112 146 106S201 100 240 105"/>
-                    <path class="filament" d="M0 93C61 85 109 106 143 101S204 111 240 105"/>
-                    <use class="stream-packet" href="#ray-idle"/>
+                    <path class="ray" pathLength="100"/><path class="stream-packet" pathLength="100"/>
                   </g>
                   <g class="lane no_data" data-state="no_data">
-                    <path id="ray-no_data" pathLength="100" d="M0 98C69 98 77 140 140 138S215 128 240 135"/>
-                    <path class="filament" d="M0 98C69 97 101 139 148 132S204 143 240 135"/>
-                    <use class="stream-packet" href="#ray-no_data"/>
+                    <path class="ray" pathLength="100"/><path class="stream-packet" pathLength="100"/>
                   </g>
                   <g class="lane passive" data-state="passive">
-                    <path id="ray-passive" pathLength="100" d="M0 103C57 107 69 157 124 163S192 155 240 165"/>
-                    <path class="filament" d="M0 103C77 121 84 164 156 158S210 172 240 165"/>
-                    <use class="stream-packet" href="#ray-passive"/>
+                    <path class="ray" pathLength="100"/><path class="stream-packet" pathLength="100"/>
                   </g>
                 </svg>
                 <div class="stream-key">
@@ -2492,25 +2592,30 @@
     </div>
   </div>
 
-  <!-- Probe Specific Site Modal -->
-  <div id="probeModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="probeTitle" onclick="if(event.target===this)closeProbeModal()">
-    <div class="glass sc-card" style="width:min(560px,100%);">
+  <!-- Site diagnostics. The catalog is local and a check is always user-initiated. -->
+  <div id="probeModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="probeTitle">
+    <div class="glass sc-card">
       <div class="sc-head">
         <div>
-          <h2 id="probeTitle" class="sc-title" data-i18n="siteDiag">Диагностика сайта</h2>
-          <div class="sc-sub" data-i18n="siteHint">Проверяет DNS, прямой канал / D2K, туннель WARP и коробки ТСПУ прямо с роутера</div>
+          <h2 id="probeTitle" class="sc-title" data-i18n="siteDiag">Проверить сайт или сервис</h2>
+          <div class="sc-sub" data-i18n="siteHint">Сравните доступ с роутера напрямую и через WARP.</div>
         </div>
-        <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" onclick="closeProbeModal()">✕</button>
+        <button type="button" class="btn btn-icon" data-act="probe_close" aria-label="Закрыть" data-i18n-aria-label="close">✕</button>
       </div>
-      <div style="display:flex;gap:8px;">
-        <input id="probeDomainInp" dir="ltr" class="inp" placeholder="например: x.com, instagram.com, discord.com" data-i18n-placeholder="siteExample" onkeydown="if(event.key==='Enter')runSiteProbe()" />
-        <button id="btnRunProbe" class="btn btn-green" style="white-space:nowrap;" onclick="runSiteProbe()" data-i18n="test">Проверить</button>
+      <form id="probeForm" autocomplete="off">
+        <input id="probeDomainInp" dir="auto" type="search" class="inp" data-i18n-aria-label="svcQuery"
+          placeholder="Домен или имя" data-i18n-placeholder="siteExample" spellcheck="false" autocapitalize="none" />
+        <button id="btnRunProbe" type="submit" class="btn btn-primary" data-i18n="test">Проверить</button>
+      </form>
+      <div id="probePicks"></div>
+      <div id="probeMeter" hidden>
+        <span id="probeProgress" tabindex="-1" role="status" aria-live="polite"></span>
+        <progress id="probeBar" aria-labelledby="probeProgress" value="0" max="4"></progress>
       </div>
-      <div id="probeResultBox" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;">
-        <div class="muted" style="font-size:12.5px;padding:6px 2px;" data-i18n="sitePrompt">Введите адрес проблемного сайта и нажмите «Проверить» — роутер определит причину и предложит решение в 1 клик.</div>
-      </div>
+      <div id="probeResultBox"></div>
       <div class="sc-foot">
-        <button class="btn btn-primary" onclick="closeProbeModal()" data-i18n="close">Закрыть</button>
+        <button type="button" class="btn" id="probeReset" data-act="probe_reset" data-i18n="svcAll" hidden>Все сервисы</button>
+        <button type="button" class="btn" data-act="probe_close" data-i18n="close">Закрыть</button>
       </div>
     </div>
   </div>
@@ -2658,7 +2763,6 @@
       let diagLastFilename = "fsr-diag.txt";
       let diagLastContent = "";
       let lastPorts = null;
-      let lastProbe = null;
       let lastProviders = null;
       let testingProviders = false;
       let quickDnsBusy = false;
@@ -2987,6 +3091,72 @@
         return counts;
       }
 
+      // Fixed endpoints keep the six readings aligned, even with a narrow or mirrored chart.
+      function wavePath(row, side, time, speed, lift) {
+        const start = 78 + row * 5, end = 15 + row * 30;
+        const phase = time * speed + row * 2.39;
+        const bend = lift * Math.sin(phase + .38 * side);
+        const crest = end + (start - end) * .19 + lift * .74 * Math.sin(phase * .71 - 1.8 + .61 * side);
+        const tail = end + lift * Math.sin(phase * 1.13 - 3.4 + .45 * side);
+        const split = side * (5 + 2 * Math.sin(phase * .47));
+        const mid = 120 + Math.round(10 * Math.sin(phase * .53));
+        return `M0 ${start} C38 ${(start + bend + split).toFixed(1)} 77 ${(crest + bend - split).toFixed(1)} ` +
+          `${mid} ${(crest + split).toFixed(1)} S198 ${(tail - split).toFixed(1)} 240 ${end}`;
+      }
+
+      function createStreamWaves(map) {
+        // Angular speed and amplitude in SVG units, ordered like the six labels.
+        const profiles = [[2.83,13], [1.46,9], [.91,7], [.49,5], [.34,4], [.27,5]];
+        const lanes = Array.from(map.querySelectorAll("[data-state]"), (el, i) => {
+          const rays = Array.from(el.querySelectorAll(".ray"));
+          function draw(time) {
+            const [speed, lift] = profiles[i];
+            rays.forEach((ray, n) => {
+              const d = wavePath(i, n === 2 ? -1 : n, time, speed, lift);
+              ray.setAttribute("d", d);
+              ray.nextElementSibling.setAttribute("d", d);
+            });
+          }
+          draw(0); // Also the reduced-motion view.
+          return {el, draw, fast: i < 2};
+        });
+        const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+        let frame = null, last = null, time = 0, inView = true, active = [], interval;
+        function tick(now) {
+          // One clock, slower for quiet states. Discard time spent in the background.
+          if (last === null || now - last >= interval) {
+            if (last !== null) time += Math.min(100, now - last) / 1000;
+            last = now;
+            for (const lane of active) lane.draw(time);
+          }
+          frame = requestAnimationFrame(tick);
+        }
+        function sync() {
+          active = lanes.filter(lane => lane.el.classList.contains("lit"));
+          interval = active.some(lane => lane.fast) ? 33 : 80;
+          const visible = inView && !document.hidden && !reduced?.matches &&
+            activeTab === "overview" && !document.querySelector(".sc-overlay.open");
+          map.classList.toggle("waves-paused", !visible);
+          const play = visible && active.length > 0;
+          if (play && frame === null) frame = requestAnimationFrame(tick);
+          else if (!play && frame !== null) {
+            cancelAnimationFrame(frame);
+            frame = last = null;
+          }
+        }
+        document.addEventListener("visibilitychange", sync);
+        if (reduced?.addEventListener) reduced.addEventListener("change", sync);
+        else reduced?.addListener(sync);
+        if (typeof IntersectionObserver !== "undefined") {
+          new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; sync(); }).observe(map);
+        }
+        const modals = new MutationObserver(sync);
+        for (const overlay of document.querySelectorAll(".sc-overlay")) {
+          modals.observe(overlay, {attributeFilter: ["class"]});
+        }
+        return sync;
+      }
+
       function targetCaption(total) {
         if (total == null) return "—";
         const form = new Intl.PluralRules(document.documentElement.lang).select(total);
@@ -2997,6 +3167,7 @@
         const reason = unavailableReason(d2k);
         const flows = d2k.flows || {};
         const counts = renderStreamMap(overviewMap, flows, reason);
+        syncWaves();
         $("flowTargets").textContent = targetCaption(counts.total);
         $("flowGlobe").disabled = $("flowPill").disabled = !!reason;
         $("flowNotice").hidden = !reason;
@@ -3030,10 +3201,10 @@
         toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
       }
 
-      async function apiPost(action, bodyObj) {
+      async function apiPost(action, bodyObj, signal) {
         if (!csrfToken) {
           try {
-            const sr = await fetch("/cgi-bin/api.cgi?action=status&lite=1", { cache: "no-store" });
+            const sr = await fetch("/cgi-bin/api.cgi?action=status&lite=1", { cache: "no-store", signal });
             const sd = await sr.json();
             if (sd && sd.csrf_token) csrfToken = sd.csrf_token;
             if (sd && sd.system) isOpenWrt = sd.system.platform === "openwrt";
@@ -3044,7 +3215,7 @@
         else headers["X-FSR-Token"] = csrfToken;
         const r = await fetch("/cgi-bin/api.cgi?action=" + encodeURIComponent(action), {
           method: "POST",
-          headers,
+          headers, signal,
           body: bodyObj ? JSON.stringify(bodyObj) : "{}"
         });
         const j = await r.json();
@@ -4483,6 +4654,7 @@
       window.openTab = function (id, fromUser) {
         if (activeTab === "expert" && id !== activeTab) clearExitSecrets();
         activeTab = id;
+        syncWaves();
         if (id === "expert" && lastStatus && exitDraft.mode === "vpngate" && !exitList) exitAction("warp_countries", false);
         if (id !== "overview") lastExpertTab = id;
         ["overview", "d2k", "groups", "smartdns", "logs", "expert"].forEach((t) => {
@@ -5225,7 +5397,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.6.0");
+        $("fsrVersion").textContent = "v" + (data.version || "0.6.1");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -5671,7 +5843,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.6.0") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.6.1") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -5718,13 +5890,240 @@
         toast(t("fileSaved", diagLastFilename));
       };
 
-      // Specific Site Diagnostics & Smart Recommendations
+      // The browser queues these fixed sets. Only explicit checks reach the router.
+      const siteServices = [
+        {name:"Fortnite", game:true, domains:["epicgames.com","account-public-service-prod.ol.epicgames.com",
+          "fortnite-public-service-prod11.ol.epicgames.com","cdn1.epicgames.com"]},
+        {name:"Brawl Stars / Supercell", game:true, domains:["supercell.com","store.supercell.com","id.supercell.com"]},
+        {name:"Roblox", game:true, domains:["roblox.com","apis.roblox.com","auth.roblox.com"]},
+        {name:"Steam", game:true, domains:["store.steampowered.com","steamcommunity.com","api.steampowered.com"]},
+        {name:"PlayStation (PSN)", game:true, domains:["playstation.com","store.playstation.com","auth.api.sonyentertainmentnetwork.com"]},
+        {name:"Xbox Live", game:true, domains:["xbox.com","xboxlive.com","login.live.com"]},
+        {name:"CS2 / FACEIT", game:true, domains:["faceit.com","api.faceit.com","steamcommunity.com"]},
+        {name:"YouTube", domains:["youtube.com","i.ytimg.com","youtubei.googleapis.com"]},
+        {name:"Discord", domains:["discord.com","gateway.discord.gg","cdn.discordapp.com"]},
+        {name:"ChatGPT / OpenAI", domains:["chatgpt.com","api.openai.com","auth.openai.com"]},
+        {name:"Gemini", domains:["gemini.google.com","aistudio.google.com","generativelanguage.googleapis.com"]},
+        {name:"Telegram", domains:["telegram.org","web.telegram.org","api.telegram.org"]},
+        {name:"Twitch", domains:["twitch.tv","gql.twitch.tv","usher.ttvnw.net"]}
+      ];
+
+      function serviceMatches(value) {
+        const fold = text => text.toLowerCase().replace(/\s+/g, "");
+        const q = fold(value);
+        return siteServices.filter(s => fold(s.name).includes(q));
+      }
+
+      function serviceResult(domain, r) {
+        const check = id => r.checks.find(item => item?.id === id);
+        if (r?.ok !== true || r.domain !== domain || !Array.isArray(r.checks)) return {domain, verdict:"checkError"};
+        const dns = check("dns"), direct = check("direct"), warp = check("warp"), d2k = check("d2k");
+        if (![dns, direct, warp, d2k].every(c => ["ok","warn","fail","skip"].includes(c?.status))) {
+          return {domain, verdict:"checkError"};
+        }
+        // A D2K warning can set action=warp even if the tunnel was down. Never add those blindly.
+        const eligible = r.action === "warp" && r.in_warp === false && dns.status === "ok" &&
+          warp.status === "ok" && !r.warp_geoblock && /^2\d\d$/.test(warp.http_code) &&
+          (direct.status === "fail" || direct.status === "warn" || (direct.status === "ok" && d2k.status === "warn"));
+        let verdict = "svcReply";
+        if (dns.status !== "ok") verdict = "dnsProblem";
+        else if (r.geoblock || direct.http_code === "451") verdict = "svcGeo";
+        else if (r.warp_geoblock || warp.http_code === "451") verdict = "svcWarpGeo";
+        else if (direct.status === "skip") {
+          verdict = warp.status === "ok" ? "inWarp" : warp.status === "warn" ? "svcHttp" : "svcNoReply";
+        }
+        else if (direct.status === "fail") verdict = "svcNoReply";
+        else if (direct.status === "warn") verdict = "svcDenied";
+        else if (d2k.status === "warn") verdict = "svcD2k";
+        else if (/^[45]/.test(direct.http_code)) verdict = "svcHttp";
+        return {domain, dns, direct, warp, d2k, verdict, eligible, listed:r.in_warp === true};
+      }
+
+      function serviceCell(label, check, d2k) {
+        if (!check) return `<td data-col="${esc(label)}">—</td>`;
+        const code = /^[1-5]\d\d$/.test(check.http_code) ? "HTTP " + check.http_code : "";
+        const state = check.status === "ok" && /^HTTP [45]/.test(code) ? "warn" : check.status;
+        const mark = {ok:"✓", warn:"!", fail:"×", skip:"–"}[state];
+        const summary = code && state !== "fail" ? code : t({ok:"pass",warn:"warn",fail:"errorLabel",skip:"skip"}[state]);
+        const hint = [message(check.detail) || summary, message(d2k?.detail)].filter(Boolean).join(" · ");
+        return `<td data-col="${esc(label)}" class="${state}" title="${esc(hint)}">
+          <span aria-hidden="true">${mark}</span> <bdi>${esc(summary)}</bdi></td>`;
+      }
+
+      function serviceSaveMessage(saved) {
+        const valid = saved?.ok === true && [saved.added,saved.skipped,saved.errors].every(n=>Number.isSafeInteger(n) && n>=0);
+        if (!valid) return {text:requestError(saved, "addError"), tone:"fail"};
+        return {text:t("svcSaved", saved.added, saved.skipped, saved.errors), tone:saved.errors || !saved.added ? "warn" : "ok"};
+      }
+
+      function serviceAdvice(run) {
+        const {rows, saved} = run;
+        const count = rows.filter(r => r.eligible).length;
+        let note, tone = "", button = "";
+        if (saved) {
+          ({text:note, tone} = serviceSaveMessage(saved));
+        } else {
+          const has = key => rows.some(r => r.verdict === key);
+          const advice = has("dnsProblem") ? "svcDnsHint" : has("checkError") ? "svcRetry" :
+            has("svcGeo") || has("svcWarpGeo") ? "geoAdvice" :
+            has("svcDenied") || has("svcNoReply") || has("svcD2k") ? "svcReview" :
+            has("svcHttp") ? "svcHttpHint" : "svcHealthy";
+          if (count) {
+            note = t("svcBetter", count, rows.length);
+            if (has("checkError") || has("dnsProblem")) note += " " + t(advice);
+            const label = run.saving ? t("adding") : t("svcAdd", count);
+            button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${run.saving ? " disabled" : ""}>${esc(label)}</button>`;
+          } else {
+            note = t(advice);
+            tone = advice === "svcHealthy" ? "ok" : "warn";
+          }
+        }
+        return `<div class="probe-advice"><p class="${tone}" role="status">${esc(note)}</p>${button}</div>` +
+          (run.service.game ? `<p class="probe-note">${esc(t("svcUdp"))}</p>` : "");
+      }
+
+      function serviceTable(run) {
+        const {service,rows} = run;
+        const cols = [t("svcDomain"),"DNS",t("svcDirect"),"WARP",t("svcVerdict")];
+        const body = service.domains.map((domain, i) => {
+          const row = rows[i], current = i === rows.length;
+          const kind = !row ? (current ? "current" : "pending") : "";
+          const label = row ? t(row.verdict) : current ? t("checking") : "—";
+          const tone = !row ? "" : row.verdict === "checkError" ? "fail" :
+            ["svcReply","inWarp"].includes(row.verdict) ? "ok" : "warn";
+          const route = row?.eligible ? ` <bdi class="via-warp">→ WARP</bdi>` :
+            row?.listed && row.verdict !== "inWarp" ? ` · ${esc(t("svcListed"))}` : "";
+          return `<tr class="${kind}">
+            <th scope="row"><bdi dir="ltr">${esc(domain)}</bdi></th>
+            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k)}${serviceCell(cols[3],row?.warp)}
+            <td class="${tone}">${esc(label)}${route}</td></tr>`;
+        }).join("");
+        return `<table class="probe-table" aria-label="${esc(service.name)}">
+          <thead><tr>${cols.map(col=>`<th scope="col">${esc(col)}</th>`).join("")}</tr></thead>
+          <tbody>${body}</tbody></table>` + (run.pending ? "" : serviceAdvice(run));
+      }
+
+      function serviceChips(value) {
+        const matches = serviceMatches(value);
+        return [true,false].map(game => {
+          const picks = matches.filter(s => !!s.game === game);
+          if (!picks.length) return "";
+          const buttons = picks.map(s => `<button type="button" class="chip-btn" data-act="probe_service"
+            data-v1="${esc(s.name)}" aria-label="${esc(t("svcStart",s.name,s.domains.length))}">
+            <bdi dir="ltr">${esc(s.name)}</bdi><small>${s.domains.length}</small></button>`).join("");
+          return `<section class="probe-shelf"><h3>${esc(t(game ? "svcGames" : "svcApps"))}</h3>
+            <div class="probe-chips">${buttons}</div></section>`;
+        }).join("");
+      }
+
+      let siteRun = null, siteFlight = null, siteSaving = false, probeTrigger;
+
+      function showSiteProbe() {
+        const run = siteRun, input = $("probeDomainInp"), box = $("probeResultBox");
+        const busy = !!run?.pending || siteSaving;
+        $("btnRunProbe").disabled = busy;
+        $("btnRunProbe").textContent = t(siteSaving ? "adding" : run?.pending ? "checking" : "test");
+        input.readOnly = busy;
+        $("probeReset").hidden = !input.value || siteSaving;
+        $("probeMeter").hidden = !run?.service;
+        const picks = $("probePicks");
+        picks.hidden = !!run;
+        if (!run) {
+          picks.innerHTML = serviceChips(input.value);
+          picks.hidden = !picks.innerHTML;
+          box.innerHTML = `<p class="probe-note">${esc(t(picks.hidden ? "svcSingle" : "sitePrompt"))}</p>`;
+        } else if (run.service) {
+          const total = run.service.domains.length;
+          $("probeProgress").textContent = t("svcProgress",run.rows.length,total);
+          $("probeBar").max = total;
+          $("probeBar").value = run.rows.length;
+          box.innerHTML = serviceTable(run);
+        } else if (run.pending) {
+          box.innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>${esc(t("probing", run.value))}</div></div>`;
+        } else renderSiteProbe(run.single);
+      }
+
+      function resetSiteProbe(value = "") {
+        siteRun = null;
+        $("probeDomainInp").value = value;
+        showSiteProbe();
+        $("probeDomainInp").focus();
+      }
+
       window.openProbeModal = function (prefill) {
+        probeTrigger = document.activeElement;
         $("probeModal").classList.add("open");
-        if (prefill) $("probeDomainInp").value = prefill;
-        setTimeout(() => $("probeDomainInp").focus(), 60);
+        resetSiteProbe(prefill);
       };
-      window.closeProbeModal = function () { $("probeModal").classList.remove("open"); };
+      window.closeProbeModal = function () {
+        if (!$("probeModal").classList.contains("open")) return;
+        siteRun = null; // Stop the queue and discard any late result.
+        $("probeModal").classList.remove("open");
+        probeTrigger?.focus();
+      };
+
+      async function probeOne(domain) {
+        const controller = new AbortController();
+        // Two 6s HTTP requests plus DNS and CGI overhead on a small router.
+        const timer = setTimeout(() => controller.abort(), 30000);
+        try {
+          return await apiPost("probe_site", {domain}, controller.signal);
+        } catch (_) {
+          return {ok:false, error:t("probeError")};
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      window.runSiteProbe = async function () {
+        if (siteRun?.pending || siteSaving || !$("probeModal").classList.contains("open")) return;
+        const input = $("probeDomainInp"), value = input.value.trim();
+        if (!value) { toast(t("enterDomain")); input.focus(); return; }
+        const matches = serviceMatches(value);
+        if (matches.length > 1) { toast(t("svcChoose")); input.focus(); return; }
+        const service = matches[0];
+        if (service) input.value = service.name;
+        const run = siteRun = {value, service, rows:[], pending:true};
+        showSiteProbe();
+        if (service) $("probeProgress").focus({preventScroll:true});
+        else input.focus();
+        // Even after a close/reopen, let the one outstanding CGI finish before starting another.
+        if (siteFlight) await siteFlight;
+        for (const domain of service ? service.domains : [value]) {
+          if (siteRun !== run) return;
+          const result = await (siteFlight = probeOne(domain));
+          siteFlight = null;
+          if (siteRun !== run) return;
+          if (service) run.rows.push(serviceResult(domain, result));
+          else run.single = result;
+          run.pending = !!service && run.rows.length < service.domains.length;
+          showSiteProbe();
+        }
+      };
+
+      async function addServiceDomains() {
+        const run = siteRun;
+        if (!run?.service || run.pending || siteSaving || run.saved) return;
+        const domains = run.service.domains.filter((domain,i) => run.rows[i]?.eligible && run.rows[i].domain === domain);
+        if (!domains.length) return;
+        siteSaving = run.saving = true;
+        showSiteProbe();
+        try {
+          run.saved = await apiPost("bulk_add", {list:"custom",text:domains.join("\n")}) || {ok:false};
+        } catch (_) {
+          run.saved = {ok:false,error:t("requestError")};
+        } finally {
+          siteSaving = run.saving = false;
+          if ($("probeModal").classList.contains("open")) showSiteProbe();
+        }
+        if (run.saved.ok && run.saved.added > 0) {
+          window.loadPresets();
+          poll();
+        }
+        if (siteRun !== run) {
+          toast(serviceSaveMessage(run.saved).text);
+        }
+      }
 
       function renderSiteProbe(r) {
         const box = $("probeResultBox");
@@ -5783,26 +6182,6 @@
             ${actBtn ? `<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">${actBtn}</div>` : ''}
           </div>`;
       }
-      window.runSiteProbe = async function () {
-        const dom = $("probeDomainInp").value.trim();
-        if (!dom) { toast(t("enterDomain")); return; }
-        const btn = $("btnRunProbe");
-        const box = $("probeResultBox");
-        btn.disabled = true; btn.textContent = t("checking");
-        lastProbe = null;
-        box.innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>${esc(t("probing", dom))}</div></div>`;
-        try {
-          const r = await apiPost("probe_site", { domain: dom });
-          lastProbe = r;
-          renderSiteProbe(r);
-
-        } catch (_) {
-          box.innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">${t("probeError")}</div></div></div>`;
-        } finally {
-          btn.disabled = false; btn.textContent = t("test");
-        }
-      };
-
       window.applyProbeWarp = async function (domain, reason, boxes, cdnStr) {
         const allList = [domain].concat((cdnStr || "").split(/\s+/).filter(Boolean));
         toast(t("addingWarp", allList.join(", ")));
@@ -6029,6 +6408,24 @@
         } catch (_) { toast(t("saveError")); }
       };
 
+      $("probeForm").addEventListener("submit", event => {
+        event.preventDefault();
+        window.runSiteProbe();
+      });
+      $("probeDomainInp").addEventListener("input", () => {
+        if (siteRun?.pending || siteSaving) return;
+        siteRun = null;
+        showSiteProbe();
+      });
+      $("probeModal").addEventListener("keydown", event => {
+        if (event.key !== "Tab") return;
+        const items = $("probeModal").querySelectorAll("button:not([disabled]):not([hidden]), input");
+        const first = items[0], last = items[items.length - 1];
+        if ((event.shiftKey && event.target === first) || (!event.shiftKey && event.target === last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      });
       // Delegated safe click handler for dynamic data-act buttons (eliminates inline JS XSS)
       document.addEventListener("toggle", e => {
         const crate = e.target;
@@ -6060,6 +6457,7 @@
       });
       document.addEventListener("click", (e) => {
         if (e.target === $("flowsModal")) { closeFlows(); return; }
+        if (e.target === $("probeModal")) { window.closeProbeModal(); return; }
         const btn = e.target.closest("[data-act]");
         if (!btn) return;
         const act = btn.getAttribute("data-act");
@@ -6083,6 +6481,13 @@
         else if (act === "health_report") window.openHealthReport();
         else if (act === "run_check") window.runSelfcheck();
         else if (act === "probe_site") window.openProbeModal();
+        else if (act === "probe_close") window.closeProbeModal();
+        else if (act === "probe_reset") resetSiteProbe();
+        else if (act === "probe_add_service") addServiceDomains();
+        else if (act === "probe_service" && !siteRun && !siteSaving) {
+          $("probeDomainInp").value = v1;
+          window.runSiteProbe();
+        }
         else if (act === "backup") window.doBackup();
         else if (act === "rollback") window.openRollbackModal();
         else if (act === "fsr_report") window.openFsrDiagModal();
@@ -6106,7 +6511,7 @@
         else if (act === "flow_probe" && flowDomain(v1)) {
           closeFlows();
           window.openProbeModal(v1);
-          setTimeout(window.runSiteProbe, 120);
+          window.runSiteProbe();
         } else if (act === "d2k_check") window.checkD2kUpdate();
         else if (act === "d2k_restart") window.restartD2k();
         else if (act === "d2k_clear") window.clearD2kFound();
@@ -6141,9 +6546,9 @@
         else if (act === "pick_ai_prov") window.pickBestAiProvider(v1);
         else if (act === "rec_warp") window.sendRecToWarp(v1);
         else if (act === "rec_ignore") window.ignoreRec(v1);
-        else if (act === "probe_domain") { window.openProbeModal(v1); setTimeout(window.runSiteProbe, 120); }
+        else if (act === "probe_domain") { window.openProbeModal(v1); window.runSiteProbe(); }
         else if (act === "return_d2k") window.returnDomainToD2k(v1);
-        else if (act === "fam_probe") { window.closeFamModal(); window.openProbeModal(v1); setTimeout(window.runSiteProbe, 120); }
+        else if (act === "fam_probe") { window.closeFamModal(); window.openProbeModal(v1); window.runSiteProbe(); }
         else if (act === "probe_warp") window.applyProbeWarp(v1, v2, v3, v4);
         else if (act === "del_group") { e.preventDefault(); window.deletePresetGroup(v1); }
         else if (act === "del_entry") window.deletePresetEntry(v1, v2);
@@ -6171,7 +6576,7 @@
         if (lastProviders || testingProviders) renderProviderTest();
         if (lastPresets) renderPresetLists(lastPresets);
         if (devicesLoaded) { window.renderLanDevices(); window.renderModalDevices(); }
-        if (lastProbe) renderSiteProbe(lastProbe);
+        if ($("probeModal").classList.contains("open")) showSiteProbe();
         if (nodeTest && $("warpProbeModal").classList.contains("open") && !transportBusy) renderWarpProbeModal(nodeTest);
         if (lastSelfcheck && !$("scRetry").disabled) renderSelfcheckResult(lastSelfcheck);
         if (lastFamily) renderFamily(lastFamily);
@@ -6182,6 +6587,7 @@
 
       // Both views share the same six translated labels and the full snapshot.
       const overviewMap = document.querySelector(".flow-panel .stream-map");
+      const syncWaves = createStreamWaves(overviewMap);
       const dialogMap = overviewMap.querySelector(".stream-key").cloneNode(true);
       dialogMap.querySelector("#flowCount").id = "dialogFlowCount";
       $("dialogReading").appendChild(dialogMap);

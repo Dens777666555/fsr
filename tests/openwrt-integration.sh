@@ -81,7 +81,7 @@ probe() {
   printf '%s' "$2" > "$FSR_RUN/direct.body"
   echo "${3:-}" > "$FSR_RUN/warp"
   [ -n "${3:-}" ] || : > "$FSR_RUN/warp"
-  echo '<html></html>' > "$FSR_RUN/warp.body"
+  printf '%s' "${4:-<html></html>}" > "$FSR_RUN/warp.body"
   cgi POST probe_site '{"domain":"example.org"}'
   jq -e '.ok' "$box/json" >/dev/null
   for f in "$FSR_RUN"/probe.*; do [ ! -e "$f" ]; done
@@ -89,23 +89,33 @@ probe() {
 probe 403 'Access denied'
 jq -e '.action=="denied" and .title=="Сайт отказал в доступе (HTTP 403)" and
   (.recommendation | contains("не подтверждена") and contains("авторизац")) and
-  (.checks[1].detail|contains("гео")|not) and .checks[2].status=="skip"' "$box/json" >/dev/null
+  (.checks[1].detail|contains("гео")|not) and .checks[2].status=="skip" and
+  .geoblock==false and .checks[1].http_code=="403" and .checks[2].http_code=="000"' "$box/json" >/dev/null
 probe 403 "$(printf '%02048d' 0)geoblock"
 jq -e '.action=="denied"' "$box/json" >/dev/null
 probe 451 'unavailable'
 jq -e '.action=="geoblock" and .title=="Вероятная гео-блокировка (HTTP 451)" and (.recommendation|contains("зарубежн"))' "$box/json" >/dev/null
 for marker in 'block access from your country' 'NOT AVAILABLE IN YOUR COUNTRY' 'GeoBlock'; do
   probe 403 "private-marker $marker" 403
-  jq -e '.action=="geoblock" and .title=="Вероятная гео-блокировка (HTTP 403)" and (.recommendation|contains("зарубежн"))' "$box/json" >/dev/null
+  jq -e '.action=="geoblock" and .geoblock and .title=="Вероятная гео-блокировка (HTTP 403)" and (.recommendation|contains("зарубежн"))' "$box/json" >/dev/null
   if grep -Fq private-marker "$box/json"; then exit 1; fi
 done
 probe 200 'not available in your country' 503
 jq -e '.action=="geoblock"' "$box/json" >/dev/null
+# A sibling in the same service must not mark the bare domain as already routed.
+echo '192.0.2.8 # store.example.org (store.example.org)' > "$FSR_ETC/presets/custom.list"
 probe 403 'captcha' 200
-jq -e '.action=="warp" and (.title|contains("гео")|not) and (.recommendation|contains("зарубежн")|not)' "$box/json" >/dev/null
+jq -e '.action=="warp" and .in_warp==false and .geoblock==false and .warp_geoblock==false and
+  .checks[1].http_code=="403" and .checks[2].http_code=="200" and (.title|contains("гео")|not) and (.recommendation|contains("зарубежн")|not)' "$box/json" >/dev/null
 probe 451 'blocked' 200
-jq -e '.action=="warp" and (.recommendation|contains("зарубежн")|not)' "$box/json" >/dev/null
-rm "$FSR_RUN/warp"
+jq -e '.action=="warp" and .geoblock and .checks[1].http_code=="451" and
+  (.recommendation|contains("зарубежн")|not)' "$box/json" >/dev/null
+echo '192.0.2.17 # Games (EXAMPLE.ORG)' >> "$FSR_ETC/presets/custom.list"
+probe 200 'normal' 200 'not available in your country'
+jq -e '.in_warp and .geoblock==false and .warp_geoblock and .checks[2].status=="warn"' "$box/json" >/dev/null
+probe 200 'normal' 451
+jq -e '.geoblock==false and .warp_geoblock and .checks[2].http_code=="451"' "$box/json" >/dev/null
+rm "$FSR_RUN/warp" "$FSR_ETC/presets/custom.list"
 echo 'PASS: neutral 403, explicit country markers, 2 KiB cutoff, 451 and WARP outcomes'
 
 cgi GET status
