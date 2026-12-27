@@ -171,10 +171,40 @@ run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/apk-plan"
 grep -Fq '(apk): ca-bundle' "$root/tmp/apk-plan"
 grep -q 'D2K .*подхватить' "$root/tmp/apk-plan"
 [ ! -e "$root/tmp/apk.calls" ] && [ ! -e "$root/etc/fsr" ] || exit 1
+# Issue #16: an interrupted first install after creating backup/initial must
+# resume safely while keeping the intact initial snapshot, yet still reject
+# foreign files or a corrupted initial snapshot.
+: > "$root/tmp/apk.fail-once"
+cat > "$root/usr/bin/apk" <<'APK'
+#!/bin/sh
+case "$*" in
+  --print-arch) echo aarch64_generic; exit 0 ;;
+  update|'add ca-bundle') [ -s /etc/fsr/backup/initial/fsr.conf ] || exit 1 ;;
+  *) echo "unexpected apk: $*" >> /tmp/unexpected; exit 1 ;;
+esac
+echo "$*" >> /tmp/apk.calls
+if [ "$1" = add ] && [ -e /tmp/apk.fail-once ]; then rm -f /tmp/apk.fail-once; exit 1; fi
+if [ "$1" = add ]; then cp /tmp/bundle /etc/ssl/certs/ca-certificates.crt; fi
+APK
+chmod 755 "$root/usr/bin/apk"
+if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
+[ -s "$root/etc/fsr/backup/initial/fsr.conf" ] && [ ! -e "$root/etc/fsr/fsr.conf" ] && [ ! -e "$root/usr/share/fsr/.installed" ] || exit 1
+cp "$root/etc/fsr/backup/initial/fsr.conf" "$root/tmp/initial.saved"
+# Foreign file inside /etc/fsr must still block resumption.
+printf 'foreign\n' > "$root/etc/fsr/foreign"
+if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
+rm "$root/etc/fsr/foreign"
+# Corrupted initial snapshot must also block resumption.
+mv "$root/etc/fsr/backup/initial/fsr.conf" "$root/tmp/initial.orig"
+: > "$root/etc/fsr/backup/initial/fsr.conf"
+if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
+mv "$root/tmp/initial.orig" "$root/etc/fsr/backup/initial/fsr.conf"
+# Intact initial snapshot allows clean resumption and stays untouched.
 run_image /bin/sh /src/install.sh --adopt
+cmp "$root/tmp/initial.saved" "$root/etc/fsr/backup/initial/fsr.conf"
 grep -qx 'MOD_D2K="1"' "$root/etc/fsr/fsr.conf"
 run_image /bin/sh /src/install.sh --adopt
-[ "$(cat "$root/tmp/apk.calls")" = "$(printf 'update\nadd ca-bundle')" ]
+[ "$(cat "$root/tmp/apk.calls")" = "$(printf 'update\nadd ca-bundle\nupdate\nadd ca-bundle')" ]
 run_image /bin/sh /usr/share/fsr/uninstall.sh
 [ ! -e "$root/tmp/unexpected" ] && [ -x "$root/etc/init.d/d2k" ] || exit 1
 grep -qx 'MODE=apply' "$root/opt/d2k/config"
