@@ -167,7 +167,9 @@ By default, `usque` uses the nearest endpoint. For an FSR-managed tunnel, click 
 2. You can also paste a single-peer **WireGuard** `.conf` with an IPv4 address, for example from Proton VPN Free, or enter a **SOCKS5** `IPv4:port` that supports UDP ASSOCIATE. Username and password are optional.
 3. **Test exit** shows the country (`loc`) and data center (`colo`) without changing routes. **Apply to tunnel** takes a checkpoint. If the panel does not confirm connectivity within 60 seconds, FSR restores the previous settings.
 
-Country selection requires HTTP/3 over UDP. The temporary server helps establish the initial connection, typically for 2–3 seconds. It disconnects as soon as QUIC migrates. Traffic then goes directly through Cloudflare WARP. Throughput and available countries depend on the network. **WARP MASQUE** shows the active exit. On failure, FSR returns to ordinary `usque` or uses `opera0` if selected and Opera automatic fallback is enabled.
+Country selection requires HTTP/3 over UDP. Each attempt can use the temporary server for up to 15 seconds. It disconnects as soon as QUIC migrates. Traffic then goes directly through Cloudflare WARP. Throughput and available countries depend on the network. **WARP MASQUE** shows the active exit. On failure, FSR returns to ordinary `usque` or uses `opera0` if selected and Opera automatic fallback is enabled.
+
+For VPN Gate TCP profiles, FSR first tries to reach the OpenVPN server through a temporary WARP connection. It can connect directly if that path is unavailable. A WARP key mismatch stops all attempts. UDP profiles connect directly. Use the [CLI options](tools/warp-cli/README.md) to require WARP for TCP.
 
 Enter secrets only over a trusted connection. SOCKS5 sends the password to the proxy in plain text. Applying saves your profile and credentials in separate `0600` files and private checkpoints. Switch to another mode before deleting saved settings.
 

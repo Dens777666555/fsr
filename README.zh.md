@@ -167,7 +167,9 @@ WARP 开关控制 YouTube、IPTV 和自定义子网。Telegram 可单独选择�
 2. 也可以粘贴单个对端且包含 IPv4 地址的 **WireGuard** `.conf` 配置（如 Proton VPN Free），或填写支持 UDP ASSOCIATE 的 **SOCKS5** `IPv4:端口`。用户名和密码可选。
 3. 点击**测试出口**可查看国家 (`loc`) 和数据中心 (`colo`)，现有路由保持不变。点击**应用到隧道**后会创建还原点。若面板在 60 秒内未确认连接，FSR 将恢复原设置。
 
-切换国家需要 HTTP/3 和 UDP。临时服务器只参与建连，通常需要 2–3 秒。QUIC 迁移后立即断开临时服务器，流量随即直接经 Cloudflare WARP 传输。速度和可用国家取决于网络。**WARP MASQUE** 卡片显示当前出口。失败时恢复普通 `usque`，若已选择 `opera0` 且开启了 Opera 自动备用，则使用备用通道。
+切换国家需要 HTTP/3 和 UDP。每次尝试最多使用临时服务器 15 秒。QUIC 迁移后立即断开临时服务器，流量随即直接经 Cloudflare WARP 传输。速度和可用国家取决于网络。**WARP MASQUE** 卡片显示当前出口。失败时恢复普通 `usque`，若已选择 `opera0` 且开启了 Opera 自动备用，则使用备用通道。
+
+对于 VPN Gate 的 TCP 配置，FSR 优先通过临时 WARP 连接访问 OpenVPN 服务器。若此路径不可用，FSR 可尝试直连。WARP 公钥不匹配时将停止所有尝试。UDP 配置始终直连。可通过 [CLI 参数](tools/warp-cli/README.md) 要求 TCP 只能通过 WARP 连接。
 
 请仅在可信网络中输入凭据。SOCKS5 会向代理明文发送密码。应用后，配置和凭据分别保存在权限为 `0600` 的文件和私有还原点中。删除已保存的资料前，请先切换到其他模式。
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -43,7 +44,6 @@ func directSocket() (*net.UDPConn, error) {
 }
 
 func (p profile) checkH3(ctx context.Context, a *attempt) (observation, error) {
-	var pc net.PacketConn
 	var relay *association
 	var err error
 	switch {
@@ -52,27 +52,88 @@ func (p profile) checkH3(ctx context.Context, a *attempt) (observation, error) {
 	case a.wg != "":
 		relay, err = wireGuard(ctx, a.wg, p.h3)
 	case len(a.ovpn) > 0:
-		relay, err = openVPN(ctx, a.ovpn[0], p.h3)
-	default:
-		pc, err = directSocket()
+		relay, err = p.openVPN(ctx, a.ovpn[0], a.ovpnRoute)
 	}
-	if a.migrated() {
-		if err != nil {
-			return observation{}, errDonor
+	if err != nil {
+		if errors.Is(err, errPeer) {
+			return observation{}, errPeer
 		}
-		pc = relay
+		return observation{}, errDonor
 	}
+	s, err := p.openH3(ctx, relay)
 	if err != nil {
 		return observation{}, err
 	}
-	first := &quic.Transport{Conn: pc, ConnectionIDLength: 20}
-	defer first.Close()
-	defer pc.Close() // release a retired association's parked reader before first.Close
-	var next *quic.Transport
+	defer s.close()
+	if relay != nil {
+		direct, err := directSocket()
+		if err != nil {
+			return observation{}, err
+		}
+		s.next = &quic.Transport{Conn: direct, ConnectionIDLength: 20}
+		if err := migrate(ctx, s.conn, s.next); err != nil {
+			return observation{}, errMigration
+		}
+		inTime := a.donorTimer.Stop()
+		relay.retire()
+		if !inTime {
+			return observation{}, context.DeadlineExceeded
+		}
+	}
+	return p.serve(ctx, s.takeLink(), a)
+}
+
+// Both the final tunnel and the private TCP bootstrap use the same pinned
+// MASQUE handshake. A bootstrap has no relay, migration, host TUN or hooks.
+type h3Session struct {
+	first, next *quic.Transport
+	conn        *quic.Conn
+	http        *http3.Transport
+	link        *connectip.Conn
+	stop        func() bool
+}
+
+// Once handed off, the private stack owns and closes the CONNECT-IP stream.
+func (s *h3Session) takeLink() *connectip.Conn {
+	link := s.link
+	s.link = nil
+	return link
+}
+
+func (s *h3Session) close() {
+	if s.link != nil {
+		s.link.Close()
+	}
+	if s.http != nil {
+		s.http.Close()
+	}
+	if s.conn != nil {
+		s.stop()
+		s.conn.CloseWithError(0, "done")
+	}
+	if s.next != nil {
+		s.next.Close()
+		s.next.Conn.Close()
+	}
+	s.first.Conn.Close() // release a retired relay's parked reader first
+	s.first.Close()
+}
+
+func (p profile) openH3(ctx context.Context, relay *association) (*h3Session, error) {
+	var pc net.PacketConn
+	if relay != nil {
+		pc = relay
+	} else {
+		direct, err := directSocket()
+		if err != nil {
+			return nil, err
+		}
+		pc = direct
+	}
+	s := &h3Session{first: &quic.Transport{Conn: pc, ConnectionIDLength: 20}}
 	defer func() {
-		if next != nil {
-			next.Close()
-			next.Conn.Close()
+		if s.link == nil {
+			s.close()
 		}
 	}()
 
@@ -82,53 +143,33 @@ func (p profile) checkH3(ctx context.Context, a *attempt) (observation, error) {
 	if relay != nil && relay.maxPacket > 0 {
 		initial = min(initial, relay.maxPacket)
 	}
-	conn, err := first.Dial(ctx, net.UDPAddrFromAddrPort(p.h3), cfg, &quic.Config{
+	conn, err := s.first.Dial(ctx, net.UDPAddrFromAddrPort(p.h3), cfg, &quic.Config{
 		EnableDatagrams: true, InitialPacketSize: uint16(initial), KeepAlivePeriod: 15 * time.Second,
 	})
 	if err != nil {
-		return observation{}, fmt.Errorf("QUIC handshake: %w", err)
+		return nil, fmt.Errorf("QUIC handshake: %w", err)
 	}
-	defer conn.CloseWithError(0, "done")
+	s.conn = conn
 	// Reading the CONNECT response can otherwise outlive the request context.
-	stop := context.AfterFunc(ctx, func() { conn.CloseWithError(0, "cancelled") })
-	defer stop()
-
-	h3 := &http3.Transport{
+	s.stop = context.AfterFunc(ctx, func() { conn.CloseWithError(0, "cancelled") })
+	s.http = &http3.Transport{
 		EnableDatagrams:    true,
 		DisableCompression: true,
 		AdditionalSettings: map[uint64]uint64{0x276: 1}, // WARP also advertises draft H3_DATAGRAM
 	}
-	defer h3.Close()
 	req, err := connectip.NewRequest(ctx, warpURI)
 	if err != nil {
-		return observation{}, err
+		return nil, err
 	}
 	req.SetProtocol("cf-connect-ip")
 	req.SetIgnoreExtendedConnect(true)
 	req.Header().Set("User-Agent", "")
-	link, _, err := connectip.NewClientConn(h3.NewClientConn(conn)).Dial(req)
+	link, _, err := connectip.NewClientConn(s.http.NewClientConn(conn)).Dial(req)
 	if err != nil {
-		return observation{}, fmt.Errorf("CONNECT-IP: %w", err)
+		return nil, fmt.Errorf("CONNECT-IP: %w", err)
 	}
-	if relay != nil {
-		direct, err := directSocket()
-		if err != nil {
-			link.Close()
-			return observation{}, err
-		}
-		next = &quic.Transport{Conn: direct, ConnectionIDLength: 20}
-		if err := migrate(ctx, conn, next); err != nil {
-			link.Close()
-			return observation{}, errMigration
-		}
-		inTime := a.donorTimer.Stop()
-		relay.retire()
-		if !inTime {
-			link.Close()
-			return observation{}, context.DeadlineExceeded
-		}
-	}
-	return p.serve(ctx, link, a)
+	s.link = link
+	return s, nil
 }
 
 func migrate(ctx context.Context, conn *quic.Conn, next *quic.Transport) error {

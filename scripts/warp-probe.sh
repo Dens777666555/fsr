@@ -216,7 +216,7 @@ EOF
 fsr_warp_test() (
   _migrate=false
   _donor="$1"
-  set -- "$FSR_SBIN/warp-cli" -config "$FSR_USQUE_DIR/config.json" -timeout 8s
+  set -- "$FSR_SBIN/warp-cli" -config "$FSR_USQUE_DIR/config.json"
   if [ -n "$_donor" ]; then
     fsr_valid_donor "$_donor" || exit 1
     _migrate=true
@@ -227,15 +227,15 @@ fsr_warp_test() (
     trap 'exit 1' HUP INT TERM
     printf 'WARP_DONOR_ADDR=%s\nWARP_DONOR_USER=\nWARP_DONOR_PASS=\n' "$_donor" > "$WARP_DONOR_ENV_FILE" || exit 1
     export WARP_DONOR_ENV_FILE
-    set -- "$@" -transport h3 -donor env
+    set -- "$@" -timeout 20s -transport h3 -donor env
   else
-    set -- "$@" -transport auto
+    set -- "$@" -timeout 8s -transport auto
   fi
   fsr_warp_sni || exit 1
   [ -z "$WARP_SNI" ] || set -- "$@" -sni "$WARP_SNI"
   [ -z "$USQUE_ENDPOINT" ] || set -- "$@" -endpoint "$USQUE_ENDPOINT"
   [ -z "$USQUE_PORT" ] || set -- "$@" -port "$USQUE_PORT"
-  if command -v timeout >/dev/null 2>&1; then set -- timeout 20 "$@"; fi
+  if command -v timeout >/dev/null 2>&1; then set -- timeout 24 "$@"; fi
   _out="$("$@" </dev/null 2>/dev/null)" || exit 1
   printf '%s\n' "$_out" | fsr_warp_result "$_migrate"
 )

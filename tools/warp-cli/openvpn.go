@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -63,7 +64,8 @@ func parseOVPN(data []byte) (*ovpn.Profile, error) {
 		return nil, errDonor
 	}
 	// The catalogue helper binds the decoded profile to the advertised IP.
-	if first, _, _ := strings.Cut(string(data), "\n"); strings.HasPrefix(first, "# FSR-VPNGate ") && first != "# FSR-VPNGate "+addr.Addr().String() {
+	first, _, _ := strings.Cut(string(data), "\n")
+	if ip, ok := strings.CutPrefix(first, "# FSR-VPNGate "); ok && strings.TrimSuffix(ip, "\r") != addr.Addr().String() {
 		return nil, errDonor
 	}
 	return p, nil
@@ -73,7 +75,61 @@ type closeFunc func()
 
 func (fn closeFunc) Close() error { fn(); return nil }
 
-func openVPN(ctx context.Context, path string, target netip.AddrPort) (*association, error) {
+// Closing the OpenVPN transport also tears down its private WARP, including
+// a blocked TCP reader. No listener, host route or resolver is installed.
+type gateConn struct {
+	net.Conn
+	stop func()
+}
+
+func (c *gateConn) Close() error { c.stop(); return nil }
+
+func (p profile) gateTCP(ctx context.Context, remote netip.AddrPort) (net.Conn, error) {
+	s, err := p.openH3(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	b, err := p.startStack(ctx, s.takeLink())
+	if err != nil {
+		s.close()
+		return nil, err
+	}
+	c, err := b.stack.DialTCP(b.ctx, "tcp4", netip.AddrPort{}, remote)
+	if err != nil {
+		b.close()
+		s.close()
+		return nil, err
+	}
+	stop := sync.OnceFunc(func() {
+		c.Close()
+		b.close()
+		s.close()
+	})
+	context.AfterFunc(b.ctx, stop)
+	return &gateConn{Conn: c, stop: stop}, nil
+}
+
+func (p profile) dialGate(ctx context.Context, network, addr, route string) (net.Conn, error) {
+	remote, err := netip.ParseAddrPort(addr)
+	if err != nil || !publicIPv4(remote.Addr()) || remote.Port() == 0 {
+		return nil, errDonor
+	}
+	if route == "warp" || route == "auto" {
+		if network == "tcp" || network == "tcp4" {
+			c, err := p.gateTCP(ctx, remote)
+			// Only auto may use a direct socket if the private path cannot
+			// be opened. Never bypass the WARP pin or retry a failed TLS login.
+			if err == nil || route == "warp" || ctx.Err() != nil || errors.Is(err, errPeer) {
+				return c, err
+			}
+		} else if route == "warp" {
+			return nil, errDonor
+		}
+	}
+	return (&net.Dialer{}).DialContext(ctx, network, remote.String())
+}
+
+func (warp profile) openVPN(ctx context.Context, path, route string) (*association, error) {
 	data, err := readDonor(path)
 	if err != nil {
 		return nil, errDonor
@@ -84,8 +140,10 @@ func openVPN(ctx context.Context, path string, target netip.AddrPort) (*associat
 		return nil, errDonor
 	}
 	var transport net.Conn
-	p.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+	// ovpn cancels the short-lived Dial callback context immediately after
+	// connect. The outer attempt stays live through TLS, PUSH_REPLY and Switch.
+	p.Dial = func(_ context.Context, network, addr string) (net.Conn, error) {
+		c, err := warp.dialGate(ctx, network, addr, route)
 		transport = c
 		return c, err
 	}
@@ -95,13 +153,16 @@ func openVPN(ctx context.Context, path string, target netip.AddrPort) (*associat
 		if transport != nil {
 			transport.Close()
 		}
+		if errors.Is(err, errPeer) {
+			return nil, errPeer
+		}
 		return nil, errDonor
 	}
 	// Close the actual socket first. A graceful OpenVPN UDP exit notification
 	// would otherwise keep the relay alive after QUIC path.Switch.
 	stop := func() { transport.Close(); <-c.Done(); c.Close() }
 	opts := c.Options()
-	return vpnFlow(ctx, c, stop, opts.Addr.Addr(), opts.MTU, target)
+	return vpnFlow(ctx, c, stop, opts.Addr.Addr(), opts.MTU, warp.h3)
 }
 
 func vpnFlow(ctx context.Context, c io.ReadWriter, stop func(), local netip.Addr, size int, target netip.AddrPort) (*association, error) {

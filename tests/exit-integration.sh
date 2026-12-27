@@ -136,7 +136,7 @@ cat > "$FSR_BIN/warp-cli" <<'CLI'
 set -eu
 [ -d "$FSR_RUN/update.lock" ] && [ "$GOMEMLIMIT" = 24MiB ] || exit 1
 case "$*" in *fixture-private*|*fixture-login*|*192.0.2.41*|*fixture-opaque*) exit 1 ;; esac
-live=0; count=0; migrated=false; expect=""; loc=NL
+live=0; count=0; migrated=false; expect=""; loc=NL; route=""; budget=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -config) [ "$2" = "$FSR_ETC/usque/config.json" ] ;;
@@ -145,6 +145,7 @@ while [ "$#" -gt 0 ]; do
     -port) port="$2" ;;
     -transport) transport="$2" ;;
     -expect) expect="$2" ;;
+    -ovpn-route) route="$2" ;;
     -ovpn)
       grep -q '^client' "$2" && [ -f "$2" ]
       migrated=true; count=$((count+1)); loc=JP ;;
@@ -158,7 +159,7 @@ while [ "$#" -gt 0 ]; do
     -tun) [ "$2" = wpfixture ]; live=1 ;;
     -status-file) status="$2" ;;
     -route-hook) [ "$2" = "$FSR_SHARE/scripts/warp-country.sh" ] ;;
-    -timeout) [ "$2" = 7s ] ;;
+    -timeout) budget="$2" ;;
     -check-donor)
       [ "$migrated" = true ] && [ "$live" = 0 ] && [ "$#" = 1 ] || exit 1
       [ ! -e "$FSR_RUN/reject-profile" ] || exit 1
@@ -169,7 +170,8 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$sni:$ip:$port" = edge.example:162.159.199.1:8443 ] || exit 1
 [ "$migrated" = false ] || [ "$transport" = h3 ] || exit 1
-[ "$count:$expect" = '0:' ] || [ "$count:$expect" = '4:JP' ] || exit 1
+[ "$count:$expect:$route" = '0::' ] || [ "$count:$expect:$route" = '4:JP:auto' ] || exit 1
+case "$migrated:$budget" in true:20s|false:7s) ;; *) exit 1 ;; esac
 if [ -f "$FSR_RUN/mismatch" ]; then loc=US; fi
 if [ -f "$FSR_RUN/fail-launch" ]; then
   echo migration_failed > "$FSR_RUN/warp-exit-failed"

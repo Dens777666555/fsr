@@ -61,9 +61,9 @@ fsr_gate_refresh() (
       fsr_warp_link_up "$USQUE_IFACE" || continue
       set -- --interface "$USQUE_IFACE"
     fi
-    curl -q --noproxy '*' -fsS --proto '=https' --proto-redir '=https' -m 10 \
-      --max-filesize 2097152 "$@" -o "$work/list" https://www.vpngate.net/api/iphone/ 2>/dev/null &&
-      [ "$(wc -c < "$work/list")" -le 2097152 ] &&
+    curl -q --noproxy '*' -fsS --proto '=https' --proto-redir '=https' --connect-timeout 8 -m 30 \
+      --max-filesize 4194304 "$@" -o "$work/list" https://www.vpngate.net/api/iphone/ 2>/dev/null &&
+      [ "$(wc -c < "$work/list")" -le 4194304 ] &&
       fsr_gate_parse "$work/list" > "$work/cache" &&
       chmod 600 "$work/cache" && mv -f "$work/cache" "$cache" && exit 0
   done
@@ -141,12 +141,15 @@ fsr_exit_launch() {
   export GOMEMLIMIT="${GOMEMLIMIT_MB}MiB"
   if [ "$WARP_EXIT_MODE" = auto ]; then
     _transport="$USQUE_TRANSPORT"
+    _attempt=7s
   else
     _transport=h3
+    # The donor gets up to 15 seconds. Leave time for the direct HTTPS trace.
+    _attempt=20s
   fi
   USQUE_TRANSPORT="$_transport" fsr_warp_effective
   fsr_warp_sni || return 1
-  set -- "$FSR_SBIN/warp-cli" -config "$FSR_USQUE_DIR/config.json" -timeout 7s -transport "$_transport"
+  set -- "$FSR_SBIN/warp-cli" -config "$FSR_USQUE_DIR/config.json" -timeout "$_attempt" -transport "$_transport"
   [ -z "$WARP_IP" ] || set -- "$@" -endpoint "$WARP_IP"
   [ -z "$WARP_PORT" ] || set -- "$@" -port "$WARP_PORT"
   [ -z "$WARP_SNI" ] || set -- "$@" -sni "$WARP_SNI"
@@ -158,7 +161,7 @@ fsr_exit_launch() {
       if [ "$_kind" != live ] || [ "${FSR_GATE_READY:-0}" != 1 ]; then
         fsr_gate_files "$_work" || return 1
       fi
-      set -- "$@" -expect "$WARP_EXIT_COUNTRY"
+      set -- "$@" -expect "$WARP_EXIT_COUNTRY" -ovpn-route auto
       _count=0
       for _n in 0 1 2 3; do
         _profile="$_work/warp-gate-$_n.ovpn"
@@ -185,7 +188,10 @@ fsr_exit_launch() {
     exec "$@" </dev/null >/dev/null 2>&1
   fi
   [ "$_kind" = test ] || return 1
-  if command -v timeout >/dev/null 2>&1; then set -- timeout 32 "$@"; fi
+  # Preview has no network mutation or rollback timer. Allow four attempts.
+  _limit=32
+  if [ "$WARP_EXIT_MODE" = vpngate ]; then _limit=84; fi
+  if command -v timeout >/dev/null 2>&1; then set -- timeout "$_limit" "$@"; fi
   exec "$@" </dev/null
 }
 
@@ -258,7 +264,11 @@ fsr_exit_save() (
 # its new ifindex, not simply the successful delivery of SIGTERM to the old PID.
 fsr_exit_wait() {
   _tries=0
-  while [ "$_tries" -lt 38 ]; do
+  # Keep room inside the 60-second rollback window for routes and confirmation.
+  # Include the service restart and polling overhead, even on a slow router.
+  while [ "$_tries" -lt 48 ]; do
+    _now="$(awk '{print int($1)}' /proc/uptime 2>/dev/null)" || return 1
+    [ "$((_now-$2))" -lt 48 ] || return 1
     [ ! -e "$FSR_RUN/warp-exit-failed" ] || return 1
     _new="$(fsr_warp_process_pid)" || _new=""
     if [ -n "$_new" ] && [ "$_new" != "$1" ] && fsr_warp_link_up "$USQUE_IFACE"; then

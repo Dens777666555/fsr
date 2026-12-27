@@ -26,6 +26,7 @@ type options struct {
 	auth                      credentials
 	wg                        string
 	ovpn                      []string
+	ovpnRoute                 string
 	tun, status, hook         string
 	timeout                   time.Duration
 	checkDonor                bool
@@ -56,6 +57,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	donor := fs.String("donor", "", "SOCKS5 UDP relay (IPv4:port or env for WARP_DONOR_ADDR)")
 	fs.BoolVar(&o.checkDonor, "check-donor", false, "validate SOCKS5 or WireGuard settings offline")
 	fs.StringVar(&o.wg, "wg", "", "single-peer WireGuard profile")
+	fs.StringVar(&o.ovpnRoute, "ovpn-route", "direct", "VPN Gate TCP path: direct, warp (required) or auto (prefer WARP)")
 	fs.Func("ovpn", "VPN Gate inline OpenVPN profile (up to four in order)", func(s string) error {
 		if s == "" || len(o.ovpn) >= 4 {
 			return errDonor
@@ -113,6 +115,9 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		}
 	}
 	if kinds > 1 || kinds == 1 && o.transport == "h2" || present["wg"] && o.wg == "" {
+		return o, errDonor
+	}
+	if present["ovpn-route"] && (!present["ovpn"] || o.ovpnRoute != "auto" && o.ovpnRoute != "warp" && o.ovpnRoute != "direct") {
 		return o, errDonor
 	}
 	if o.checkDonor && (o.tun != "" || !present["wg"] && !present["donor"]) {
@@ -202,7 +207,7 @@ func run(ctx context.Context, p profile, o options, stdout, stderr io.Writer) er
 		a.timer = time.AfterFunc(o.timeout, expire)
 		// Bound each temporary path independently of the later trace.
 		if a.migrated() {
-			a.donorTimer = time.AfterFunc(3*time.Second, expire)
+			a.donorTimer = time.AfterFunc(min(o.timeout, 15*time.Second), expire)
 		}
 		var exit observation
 		var err error

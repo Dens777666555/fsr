@@ -211,12 +211,13 @@ jq -e '.ok and .installed==false' "$box/json" >/dev/null
 cat > "$FSR_BIN/warp-cli" <<'CLI'
 #!/bin/sh
 [ "$1" = -config ] && [ "$2" = "$FSR_ETC/usque/config.json" ] && [ "$3" = -timeout ] &&
-  [ "$4" = 8s ] && [ "$5" = -transport ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
+  [ "$5" = -transport ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
 echo called >> "$FSR_RUN/cli.calls"
 if [ -f "$FSR_RUN/bad-cli" ]; then echo "not a trace"; exit 0; fi
 case "$6" in
-  auto) echo 'transport=h2 migrated=false loc=DE colo=FRA warp=on' ;;
-  h3) [ "$7" = -donor ] && [ "$8" = env ] && [ -z "${WARP_DONOR_ADDR:-}" ] &&
+  auto) [ "$4" = 8s ] || exit 1
+        echo 'transport=h2 migrated=false loc=DE colo=FRA warp=on' ;;
+  h3) [ "$4" = 20s ] && [ "$7" = -donor ] && [ "$8" = env ] && [ -z "${WARP_DONOR_ADDR:-}" ] &&
       grep -qx 'WARP_DONOR_ADDR=127.0.0.1:1080' "$WARP_DONOR_ENV_FILE" || exit 1
       echo 'transport=h3 migrated=true loc=NL colo=AMS warp=plus' ;;
   *) exit 1 ;;

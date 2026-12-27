@@ -640,9 +640,10 @@ fsr_owns_pid() {
       prev=="--on-connect" && $0==dir "/on-connect.sh" {hook=1}
       $0=="nativetun" {tun=1}
       exe==cli && NR%2==0 {
-        if ($0 !~ /^-(config|tun|status-file|route-hook|sni|port|endpoint|transport|timeout|donor|ovpn|wg|expect)$/) bad=1
+        if ($0 !~ /^-(config|tun|status-file|route-hook|sni|port|endpoint|transport|timeout|donor|ovpn|ovpn-route|wg|expect)$/) bad=1
         if ($0!="-ovpn" && ++seen[$0]>1) bad=1
       }
+      prev=="-ovpn-route" && $0!="auto" {bad=1}
       prev=="-config" && $0==dir "/config.json" {profile++}
       prev=="-tun" && $0==iface {device++}
       prev=="-status-file" && $0==run "/usque-loc" {status++}

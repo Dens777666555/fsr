@@ -12,6 +12,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,7 +72,8 @@ func TestLinuxOpenVPN(t *testing.T) {
 	srv := exec.CommandContext(t.Context(), "openvpn", "--dev", "tun", "--topology", "subnet", "--disable-dco",
 		"--local", "1.0.0.1", "--port", "1194", "--proto", "tcp-server", "--server", "10.29.41.0", "255.255.255.0",
 		"--dh", "none", "--ca", save("ca.crt", authority), "--cert", save("server.crt", cert), "--key", save("server.key", key),
-		"--verb", "3", "--log", log)
+		"--data-ciphers", "AES-128-CBC", "--data-ciphers-fallback", "AES-128-CBC", "--auth", "SHA1",
+		"--duplicate-cn", "--verb", "3", "--log", log)
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -86,22 +88,68 @@ func TestLinuxOpenVPN(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Exercise the unmodified catalogue file reader, OpenVPN client, user-space
-	// UDP, QUIC migration and HTTPS trace. Only candidate four is usable.
-	profile := fmt.Sprintf("# FSR-VPNGate 1.0.0.1\nclient\ndev tun\nproto tcp\nremote 1.0.0.1 1194\nnobind\nremote-cert-tls server\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n", authority, client, clientKey)
-	l := newLabAt(t, true, net.IPv4(10, 29, 41, 1))
 	bad := save("bad.ovpn", []byte("invalid"))
-	o, err := parseFlags([]string{"-ovpn", bad, "-ovpn", bad, "-ovpn", bad, "-ovpn", save("last.ovpn", []byte(profile)), "-expect", "NL", "-timeout", "7s"}, io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err = run(t.Context(), l.p, o, &out, io.Discard); err != nil {
-		t.Fatal(reason(err))
-	}
-	initial, _ := l.initial.Load().(string)
-	if !strings.HasPrefix(initial, "10.29.41.") || strings.HasPrefix(initial, "10.29.41.1:") || !l.directSeen.Load() || l.earlyData.Load() ||
-		l.traces.Load() != 1 || l.h3.Load() != 1 || out.String() != "transport=h3 migrated=true loc=NL colo=AMS warp=on\n" {
-		t.Fatal("trace did not traverse the same migrated connection")
+	for _, scenario := range []string{"direct", "auto", "warp", "auto-fallback"} {
+		t.Run(scenario, func(t *testing.T) {
+			route := scenario
+			l := newLabAt(t, true, net.IPv4(10, 29, 41, 1))
+			port, wantH3 := 1194, int32(1)
+			var gate *labGate
+			if route != "direct" {
+				// No kernel listener exists at port 2443. Only the first private
+				// CONNECT-IP stack can reach this simulated remote.
+				port, wantH3 = 2443, 2
+				gate = &labGate{addr: netip.MustParseAddrPort("1.0.0.1:2443"), closed: make(chan struct{})}
+				ctx := t.Context()
+				gate.accept = func(c net.Conn) {
+					if route == "auto" {
+						// Reproduce a slow overseas TLS setup beyond BOTH old cutoffs.
+						select {
+						case <-time.After(8 * time.Second):
+						case <-ctx.Done():
+							return
+						}
+					}
+					upstream, err := (&net.Dialer{}).DialContext(ctx, "tcp4", "1.0.0.1:1194")
+					if err != nil {
+						return
+					}
+					defer upstream.Close()
+					go func() { io.Copy(upstream, c); upstream.Close() }()
+					io.Copy(c, upstream)
+				}
+				if scenario == "auto-fallback" {
+					// Nothing listens on 1194 inside the private stack. The
+					// kernel listener is reachable only by a fresh direct dial.
+					port, route = 1194, "auto"
+				}
+				l.bootstrap.Store(gate)
+			}
+			// Exercise the real inline profile reader, CBC/SHA1 OpenVPN server,
+			// PUSH_REPLY, userspace UDP, QUIC migration and direct HTTPS trace.
+			profile := fmt.Sprintf("# FSR-VPNGate 1.0.0.1\nclient\ndev tun\nproto tcp\nremote 1.0.0.1 %d\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\ncipher AES-128-CBC\ndata-ciphers AES-128-CBC\nauth SHA1\nverb 3\nremote-cert-tls server\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n", port, authority, client, clientKey)
+			path := save(scenario+".ovpn", []byte(strings.ReplaceAll(profile, "\n", "\r\n")))
+			o, err := parseFlags([]string{"-ovpn", bad, "-ovpn", bad, "-ovpn", bad, "-ovpn", path,
+				"-ovpn-route", route, "-expect", "NL", "-timeout", "20s"}, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err = run(t.Context(), l.p, o, &out, io.Discard); err != nil {
+				t.Fatal(reason(err))
+			}
+			initial, _ := l.initial.Load().(string)
+			if !strings.HasPrefix(initial, "10.29.41.") || strings.HasPrefix(initial, "10.29.41.1:") || !l.directSeen.Load() || l.earlyData.Load() ||
+				l.traces.Load() != 1 || l.h3.Load() != wantH3 || out.String() != "transport=h3 migrated=true loc=NL colo=AMS warp=on\n" {
+				t.Fatal("trace did not traverse the same migrated connection")
+			}
+			if gate != nil {
+				select {
+				case <-gate.closed:
+				case <-time.After(2 * time.Second):
+					t.Fatal("temporary WARP still active after migration")
+				}
+			}
+		})
 	}
 }

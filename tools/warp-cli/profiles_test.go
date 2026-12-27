@@ -27,6 +27,7 @@ func TestExitFlags(t *testing.T) {
 		{"-sni", ""}, {"-sni", "a..test"}, {"-sni", "host"}, {"-sni", "-bad.test"}, {"-sni", "bad.test-"}, {"-sni", "1.1.1.1"}, {"-sni", "test.123"}, {"-sni", "1.2.3.999"}, {"-sni", strings.Repeat("a", 64) + ".test"},
 		{"-port", "0"}, {"-port", "65536"}, {"-port", "user-secret"}, {"-tun", "lo"}, {"-tun", "tun%d"}, {"-tun", "../../bad"}, {"-tun", strings.Repeat("x", 16)}, {"-status-file", "trace"},
 		{"-check-donor"}, {"-check-donor", "-tun", "usque0", "-wg", "file"}, {"-check-donor", "-ovpn", "file"},
+		{"-ovpn-route", "warp"}, {"-wg", "file", "-ovpn-route", "auto"}, {"-ovpn", "a", "-ovpn-route", "user-secret"},
 		{"-wg", "a", "-ovpn", "b"}, {"-donor", "1.1.1.1:2", "-wg", "other"}, {"-ovpn", "a", "-transport", "h2"}, {"-wg", ""},
 		{"-ovpn", "a", "-ovpn", "b", "-ovpn", "c", "-ovpn", "d", "-ovpn", "e"}, {"-donor", "user-secret:password@proxy"},
 	} {
@@ -226,10 +227,15 @@ func TestWireGuardRelay(t *testing.T) {
 }
 
 func TestOVPNProfile(t *testing.T) {
-	profile := "# FSR-VPNGate 8.8.8.8\nclient\ndev tun\nproto tcp\nremote 8.8.8.8 443\ncipher AES-128-CBC\ndata-ciphers AES-128-CBC\nauth SHA1\nnobind\npersist-key\npersist-tun\n<ca>\nfixture\n</ca>\n<cert>\ncert\n</cert>\n<key>\nfixture-key\n</key>\n"
+	profile := "# FSR-VPNGate 8.8.8.8\nclient\ndev tun\nproto tcp\nremote 8.8.8.8 443\ncipher AES-128-CBC\ndata-ciphers AES-128-CBC\nauth SHA1\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\nverb 3\n<ca>\nfixture\n</ca>\n<cert>\ncert\n</cert>\n<key>\nfixture-key\n</key>\n"
 	for _, proto := range []string{"tcp", "udp"} {
-		parsed, err := parseOVPN([]byte(strings.Replace(profile, "proto tcp", "proto "+proto, 1)))
-		if err != nil || parsed.Remotes[0].Network != proto {
+		input := strings.Replace(profile, "proto tcp", "proto "+proto, 1)
+		if proto == "tcp" {
+			input = strings.ReplaceAll(input, "\n", "\r\n")
+		}
+		parsed, err := parseOVPN([]byte(input))
+		if err != nil || parsed.Remotes[0].Network != proto || parsed.Cipher != "AES-128-CBC" ||
+			len(parsed.Ciphers) != 1 || parsed.Ciphers[0] != parsed.Cipher || parsed.Auth != "SHA1" {
 			t.Fatalf("catalogue %s: %v", proto, err)
 		}
 	}
@@ -242,7 +248,8 @@ func TestOVPNProfile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(profile), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openVPN(t.Context(), path, netip.MustParseAddrPort("1.1.1.1:443")); err == nil {
+	warp, _ := testProfile(t)
+	if _, err := warp.openVPN(t.Context(), path, "direct"); err == nil {
 		t.Fatal("accepted invalid certificates")
 	}
 }

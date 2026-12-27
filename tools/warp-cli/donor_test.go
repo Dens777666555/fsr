@@ -65,27 +65,36 @@ func serveDonor(t *testing.T, target netip.AddrPort) (netip.AddrPort, string, <-
 }
 
 func TestStalledDonorHasIndependentLimit(t *testing.T) {
-	tcp, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tcp.Close()
-	o := options{transport: "h3", donor: tcp.Addr().(*net.TCPAddr).AddrPort(), timeout: 15 * time.Second}
-	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- run(ctx, profile{}, o, io.Discard, io.Discard) }()
-	tcp.SetDeadline(time.Now().Add(2 * time.Second))
-	c, err := tcp.AcceptTCP()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	// Consume the greeting without returning a selected method.
-	n, err := io.Copy(io.Discard, c)
-	if err != nil || n != 3 || !errors.Is(<-done, context.DeadlineExceeded) || ctx.Err() != nil {
-		t.Fatal("donor did not close before the overall timeout")
+	for _, tc := range []struct{ timeout, limit time.Duration }{
+		{350 * time.Millisecond, 350 * time.Millisecond},
+		{20 * time.Second, 15 * time.Second},
+	} {
+		t.Run(tc.timeout.String(), func(t *testing.T) {
+			tcp, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tcp.Close()
+			o := options{transport: "h3", donor: tcp.Addr().(*net.TCPAddr).AddrPort(), timeout: tc.timeout}
+			ctx, cancel := context.WithTimeout(t.Context(), tc.limit+3*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			start := time.Now()
+			go func() { done <- run(ctx, profile{}, o, io.Discard, io.Discard) }()
+			tcp.SetDeadline(start.Add(2 * time.Second))
+			c, err := tcp.AcceptTCP()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			c.SetReadDeadline(start.Add(tc.limit + 2*time.Second))
+			// Consume the greeting without returning a selected method.
+			n, err := io.Copy(io.Discard, c)
+			elapsed := time.Since(start)
+			if err != nil || n != 3 || elapsed < tc.limit-30*time.Millisecond || !errors.Is(<-done, context.DeadlineExceeded) || ctx.Err() != nil {
+				t.Fatalf("socket lifetime %v, expected %v", elapsed, tc.limit)
+			}
+		})
 	}
 }
 

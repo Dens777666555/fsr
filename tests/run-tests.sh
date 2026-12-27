@@ -1081,10 +1081,13 @@ if (
     echo 'b,8.8.4.4,1,1,99,US,US,1,0,0,0,0,0,0,Y2xpZW50Cg=='
     echo 'x,8.8.4.5,1,1,99,France,FR,1,0,0,0,0,0,0,'
     echo 'x,8.8.4.6,1,1,99,France,FR,1,0,0,0,0,0,0,<unsafe>'
+    # A valid catalogue above the old 2 MiB cap, with ignored malformed rows.
+    awk 'BEGIN {s="x"; for(i=0;i<13;i++) s=s s; for(i=0;i<260;i++) print s}'
     echo '*'
   } > "$FSR_RUN/fixture"
   fsr_gate_refresh || exit 1
-  grep -q -- "--interface $USQUE_IFACE" "$FSR_RUN/calls" &&
+  [ "$(grep -c -- '--connect-timeout 8 -m 30 --max-filesize 4194304' "$FSR_RUN/calls")" -eq 2 ] &&
+    grep -q -- "--interface $USQUE_IFACE" "$FSR_RUN/calls" &&
     [ "$(wc -l < "$FSR_RUN/calls")" -eq 2 ] || exit 1
   fsr_gate_countries | jq -e '.time>0 and .countries==[{"cc":"JP","count":6},{"cc":"US","count":1}]' >/dev/null || exit 1
   jq -e '.countries[] | select(.cc=="JP") | [.servers[].ip]==["8.8.8.5","8.8.8.3","8.8.8.4","8.8.8.1"]' \
@@ -1097,10 +1100,16 @@ if (
   fsr_gate_clear "$FSR_RUN" && [ ! -e "$FSR_RUN/warp-gate-0.ovpn" ] || exit 1
   prev="$(cat "$FSR_RUN/vpngate-cache.json")"
   sed '$d' "$FSR_RUN/fixture" > "$FSR_RUN/partial"
+  # Simulate a curl that did not enforce max-filesize. Even a complete
+  # oversized result with a new valid entry must leave the old cache intact.
+  cat "$FSR_RUN/partial" "$FSR_RUN/partial" > "$FSR_RUN/fixture"
+  echo '*' >> "$FSR_RUN/fixture"
+  if fsr_gate_refresh; then exit 1; fi
+  [ "$prev" = "$(cat "$FSR_RUN/vpngate-cache.json")" ] || exit 1
   mv "$FSR_RUN/partial" "$FSR_RUN/fixture"
   if fsr_gate_refresh; then exit 1; fi
   [ "$prev" = "$(cat "$FSR_RUN/vpngate-cache.json")" ]
-); then ok "VPN Gate priority, ranking, four profiles and intact cache after truncation"; else fail "VPN Gate cache"; fi
+); then ok "VPN Gate transfer limits, ranking, four profiles and intact cache on size/truncation errors"; else fail "VPN Gate cache"; fi
 
 if (
   FSR_RUN="$TMP_TEST/exit-pid"; FSR_PLATFORM=openwrt
@@ -1116,12 +1125,23 @@ if (
   printf '%s\0' -tun "$USQUE_IFACE" -status-file "$FSR_RUN/usque-loc" >> "$target"
   if fsr_warp_cli_running; then exit 1; fi
   printf '%s\0' -route-hook "$FSR_SCRIPTS/warp-country.sh" >> "$target"
+  printf '%s\0' -ovpn-route auto -timeout 20s -ovpn "$FSR_RUN/warp-gate-0.ovpn" -ovpn "$FSR_RUN/warp-gate-1.ovpn" >> "$target"
   fsr_warp_cli_running && fsr_warp_running true && [ "$(fsr_warp_active_sni)" = edge.example ] || exit 1
   . "$ROOT_DIR/scripts/warp-country.sh"
   fsr_exit_owner 44331 || exit 1
+  # A slow service restart counts towards the apply budget. A new PID
+  # and valid link must not cause a late success near automatic rollback.
+  (
+    WARP_EXIT_MODE=auto
+    awk() { echo 1000; }
+    fsr_warp_process_pid() { echo 223; }
+    fsr_warp_link_up() { return 0; }
+    fsr_warp_cli_running() { return 1; }
+    fsr_exit_wait 222 960 && ! fsr_exit_wait 222 952
+  ) || exit 1
   if fsr_exit_owner 44332; then exit 1; fi
   cp "$target" "$target.good"
-  for opt in -tun --tun -status-file -route-hook -config -sni; do
+  for opt in -tun --tun -status-file -route-hook -config -sni -ovpn-route; do
     cp "$target.good" "$target"
     printf '%s\0' "$opt" other >> "$target"
     if fsr_warp_running true; then exit 1; fi

@@ -31,6 +31,16 @@ type lab struct {
 	directSeen, earlyData atomic.Bool
 	allowOnly             atomic.Value
 	live                  atomic.Pointer[quic.Conn]
+	bootstrap             atomic.Pointer[labGate]
+}
+
+// Only the first CONNECT-IP can reach the synthetic VPN Gate TCP listener.
+// Track its UDP address separately, so it cannot masquerade as path.Switch.
+type labGate struct {
+	addr   netip.AddrPort
+	accept func(net.Conn)
+	peer   atomic.Value
+	closed chan struct{}
 }
 
 func newLab(t *testing.T, serveQUIC bool) *lab {
@@ -92,6 +102,9 @@ func (s *labSocket) ReadFrom(p []byte) (int, net.Addr, error) {
 		// quic-go can deliver a datagram before it updates RemoteAddr.
 		// Observe the socket instead, and cut off the first path as soon
 		// as a probe arrives from the second peer.
+		if g := s.lab.bootstrap.Load(); g != nil && g.peer.Load() == src.String() {
+			return n, src, nil
+		}
 		if first := s.lab.initial.Load(); first != nil {
 			if src.String() != first {
 				s.lab.directSeen.Store(true)
@@ -113,11 +126,21 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var read func() ([]byte, error)
 	var write func([]byte) error
+	var gate *labGate
+	dst := netip.MustParseAddrPort("1.1.1.1:443")
 	if r.ProtoMajor == 3 && r.Proto == "cf-connect-ip" {
-		l.h3.Add(1)
+		if l.h3.Add(1) == 1 {
+			gate = l.bootstrap.Load()
+		}
 		conn := r.Context().Value(connKey{}).(*quic.Conn)
-		l.live.Store(conn)
-		l.initial.Store(conn.RemoteAddr().String())
+		if gate != nil {
+			dst = gate.addr
+			gate.peer.Store(conn.RemoteAddr().String())
+			defer close(gate.closed)
+		} else {
+			l.live.Store(conn)
+			l.initial.Store(conn.RemoteAddr().String())
+		}
 		w.WriteHeader(200)
 		w.(http.Flusher).Flush()
 		s := w.(http3.HTTPStreamer).HTTPStream()
@@ -127,10 +150,12 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if err != nil || len(b) < 2 || b[0] != 0 {
 				return nil, io.EOF
 			}
-			if !l.directSeen.Load() {
-				l.earlyData.Store(true)
+			if gate == nil {
+				if !l.directSeen.Load() {
+					l.earlyData.Store(true)
+				}
+				l.final.Store(conn.RemoteAddr().String())
 			}
-			l.final.Store(conn.RemoteAddr().String())
 			return b[1:], nil
 		}
 		write = func(b []byte) error { return s.SendDatagram(append([]byte{0}, b...)) }
@@ -159,7 +184,7 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected CONNECT-IP", 400)
 		return
 	}
-	stack, err := mipstack.New(mipstack.Config{LocalAddresses: []netip.Prefix{netip.MustParsePrefix("1.1.1.1/32")}, MTU: mtu})
+	stack, err := mipstack.New(mipstack.Config{LocalAddresses: []netip.Prefix{netip.PrefixFrom(dst.Addr(), 32)}, MTU: mtu})
 	if err != nil {
 		return
 	}
@@ -167,21 +192,30 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if stack.Start() != nil {
 		return
 	}
-	ln, err := stack.ListenTCP(r.Context(), "tcp4", netip.MustParseAddrPort("1.1.1.1:443"))
+	ln, err := stack.ListenTCP(r.Context(), "tcp4", dst)
 	if err != nil {
 		return
 	}
 	defer ln.Close()
-	trace := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.Host != "one.one.one.one" || r.URL.Path != "/cdn-cgi/trace" {
-			http.NotFound(w, r)
-			return
-		}
-		l.traces.Add(1)
-		fmt.Fprint(w, "loc=NL\ncolo=AMS\nwarp=on\n")
-	})}
-	defer trace.Close()
-	go trace.Serve(tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{l.cert}}))
+	if gate != nil {
+		go func() {
+			if c, err := ln.Accept(); err == nil {
+				defer c.Close()
+				gate.accept(c)
+			}
+		}()
+	} else {
+		trace := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" || r.Host != "one.one.one.one" || r.URL.Path != "/cdn-cgi/trace" {
+				http.NotFound(w, r)
+				return
+			}
+			l.traces.Add(1)
+			fmt.Fprint(w, "loc=NL\ncolo=AMS\nwarp=on\n")
+		})}
+		defer trace.Close()
+		go trace.Serve(tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{l.cert}}))
+	}
 	go func() {
 		defer stack.Close()
 		for {

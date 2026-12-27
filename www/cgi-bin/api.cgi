@@ -1110,11 +1110,12 @@ case "$ACTION" in
         api_error "400 Bad Request" bad_exit "Invalid or missing exit settings"
     fi
     _previous_pid="$(fsr_warp_process_pid)" || _previous_pid=""
+    _exit_start="$(awk '{print int($1)}' /proc/uptime 2>/dev/null)" || config_error
     require_checkpoint_and_arm "Перед сменой страны выхода WARP"
     fsr_exit_save "$_exit_dir" || config_error
     fsr_load_conf
     rm -f "$FSR_RUN/warp-exit-failed" "$FSR_RUN/usque-loc" "$FSR_RUN/usque-fails" "$FSR_RUN/warp-probe.json" || config_error
-    if ! fsr_restart_usque >/dev/null 2>&1 || ! fsr_exit_wait "$_previous_pid" || ! fsr_exit_routes; then
+    if ! fsr_restart_usque >/dev/null 2>&1 || ! fsr_exit_wait "$_previous_pid" "$_exit_start" || ! fsr_exit_routes; then
       _cause="$(fsr_exit_failure)" || _cause=connection_failed
       if [ "$WARP_EXIT_MODE" != auto ]; then
         fsr_exit_recover "$_cause" || _cause=fallback_failed
