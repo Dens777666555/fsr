@@ -3,6 +3,29 @@
   "use strict";
   const languages = ["ru", "en", "zh", "ar", "fa"];
   const messages = {
+    // Dashboard
+    panelOverview: ["Обзор сети", "Network overview", "网络概览", "نظرة على الشبكة", "نمای کلی شبکه"],
+    modulesShort: ["Модули", "Modules", "模块", "الوحدات", "ماژول‌ها"],
+    routerTemp: ["Темп.", "Temp.", "温度", "الحرارة", "دما"],
+    customGroup: ["Свои", "Custom", "自定义", "مخصَّص", "سفارشی"],
+    liveSelection: ["Текущий подбор D2K", "D2K selection", "D2K 当前匹配", "اختيار D2K الحالي", "انتخاب جاری D2K"],
+    allFlows: ["Все потоки", "All flows", "全部流量", "كل التدفقات", "همهٔ جریان‌ها"],
+    rateUnit: ["кБ/с", "kB/s", "千字节/秒", "كيلوبايت/ث", "کیلوبایت/ثانیه"],
+    searchTargets: ["Поиск цели…", "Find a target…", "搜索目标…", "ابحث عن وجهة…", "جست‌وجوی مقصد…"],
+    staleTelemetry: ["Данные D2K устарели", "D2K data is out of date", "D2K 数据已过期", "بيانات D2K قديمة", "داده‌های D2K قدیمی است"],
+    idleD2k: ["D2K наблюдает за трафиком", "D2K is monitoring traffic", "D2K 正在监测流量", "يراقب D2K حركة البيانات", "D2K در حال پایش ترافیک است"],
+    localDnsShort: ["Локальный DNS", "Local DNS", "本地 DNS", "\u200fDNS محلي", "DNS محلی"],
+    reserveStopped: ["Резерв не запущен", "Backup not running", "备用代理未运行", "الاحتياطي متوقف", "پشتیبان متوقف است"],
+    localProxyShort: ["Локальный прокси", "Local proxy", "本地代理", "وكيل محلي", "پراکسی محلی"],
+    standbyShort: ["В резерве", "Standby", "备用就绪", "احتياطي جاهز", "آماده‌به‌کار"],
+    reserveOff: ["Резерв выключен", "Backup off", "备用代理已关闭", "الوكيل الاحتياطي متوقف", "پشتیبان خاموش است"],
+    noOperaRoute: ["Нет маршрутов opera0", "No opera0 routes", "无 opera0 路由", "لا مسارات عبر opera0", "مسیری از opera0 نمی‌گذرد"],
+    winterMode: ["Зимний режим", "Winter mode", "冬日模式", "الوضع الشتوي", "حالت زمستانی"],
+    winterQuiet: ["Тихая зима. D2K на посту.", "A quiet winter. D2K is keeping watch.", "冬日静好，D2K 正在守候。", "شتاء هادئ. يراقب D2K الشبكة.", "زمستان آرام است. D2K مراقب شبکه است."],
+    lastReportAt: ["Проверено в {0}", "Checked at {0}", "检查时间 {0}", "آخر فحص في {0}", "زمان بررسی {0}"],
+    panelUpdates: ["Обновления", "Updates", "更新", "التحديثات", "به‌روزرسانی‌ها"],
+    activeSearches: ["Активных {0}", "{0} active", "{0} 项进行中", "النشطة {0}", "{0} فعال"],
+
     // Navigation and settings
     theme: ["Сменить тему", "Change theme", "切换主题", "تغيير المظهر", "تغییر پوسته"],
     themeLight: ["Светлая", "Light", "浅色", "فاتح", "روشن"],

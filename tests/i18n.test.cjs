@@ -916,3 +916,191 @@ test("dashboard controls, WARP capabilities and neutral site diagnoses in five l
     assert.match(message("Вероятная гео-блокировка (HTTP 451)"),/451/);
   }
 });
+
+test("winter follows the local Dec 15–Jan 15 season until explicitly changed", () => {
+  const now = (month, day) => new Date(2026, month - 1, day, 12);
+  const simulate = (saved, blocked = false) => {
+    const storage = {fsr_winter: saved};
+    const classes = new Set();
+    const toggle = {getAttribute(k) { return this[k]; }, setAttribute(k,v) {this[k]=String(v);}};
+    const root = {classList: {toggle(key, value) { if (value) classes.add(key); else classes.delete(key); }}};
+    const env = {
+      $: id => id === "winterToggle" ? toggle : root,
+      localStorage: {
+        getItem(key) { if (blocked) throw Error("denied"); return storage[key]; },
+        setItem(key,v) { if (blocked) throw Error("denied"); storage[key]=v; }
+      }
+    };
+    vm.runInNewContext(panelPart("function inWinterSeason", "function moduleName"), env);
+    const check = on => {
+      assert.equal(classes.has("winter"), on);
+      assert.equal(toggle["aria-pressed"], String(on));
+    };
+    return {env, storage, check};
+  };
+  for (const [m,d,on] of [[12,14,false],[12,15,true],[12,31,true],[1,1,true],[1,15,true],[1,16,false],[7,10,false]]) {
+    const {env, storage, check} = simulate();
+    env.initWinter(now(m,d));
+    check(on);
+    assert.equal(storage.fsr_winter, undefined);
+    env.toggleWinter();
+    check(!on);
+    assert.equal(storage.fsr_winter, on ? "off" : "on");
+  }
+  for (const saved of ["off", "on", "unknown"]) {
+    const {env, check} = simulate(saved);
+    env.initWinter(now(12,30));
+    check(saved !== "off");
+    env.applyWinter(now(1,16));
+    check(saved === "on");
+  }
+  const blocked = simulate(null, true);
+  blocked.env.initWinter(now(12,15));
+  blocked.env.toggleWinter();
+  blocked.check(false);
+  assert.match(html, /id="winterToggle"[^>]*data-act="toggle_winter"/);
+  assert.match(html, /act === "toggle_winter"/);
+  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[^{]*\{[^}]*\.snowfall/);
+  assert.match(html, /\.snowfall\s*\{[^}]*pointer-events:\s*none/);
+  const flakes = html.match(/class="snowflake"/g) || [];
+  assert.ok(flakes.length >= 10 && flakes.length <= 12);
+});
+
+test("four live metrics keep 20 real polls and handle absent sensors, stale and missing D2K", () => {
+  const env = {};
+  vm.runInNewContext(panelPart("function statusSample", "function setModCard"), env);
+  const data = {
+    system: {cpu:{total:0}, mem:{used_mb:48,total_mb:128}, temp_c:47},
+    d2k: {present:true,live:true,live_age_sec:1,flows:{in_kbps:412.6}}
+  };
+  const sample = () => JSON.parse(JSON.stringify(env.statusSample(data)));
+  assert.deepEqual(sample(), {cpu:0,ram:38,temp:47,rate:412.6});
+  const history = {cpu:[], ram:[], temp:[], rate:[]};
+  for (let i=0;i<30;i++) {
+    data.system.cpu.total=i;
+    env.collectSamples(history, sample());
+  }
+  assert.deepEqual(history.cpu, Array.from({length:20},(_,i)=>i+10));
+  assert.equal(history.rate.length,20);
+  assert.equal(history.rate[19],412.6);
+  data.system = {mem:{used_mb:10,total_mb:0},temp_c:0};
+  data.d2k.live_age_sec=60;
+  assert.deepEqual(sample(), {cpu:null,ram:null,temp:null,rate:null});
+  data.d2k.live_age_sec=0;
+  data.d2k.live=false;
+  assert.equal(sample().rate,null);
+  data.d2k.live=true;
+  data.d2k.present=false;
+  assert.equal(sample().rate,null);
+  data.d2k.present=true;
+  data.d2k.flows.in_kbps=0;
+  assert.equal(sample().rate,0);
+  for (const series of [[], [null], [0], [2,2], [1,2,4,0], [null,2,null,4,5]]) {
+    const path = env.sparkPath(series);
+    assert.doesNotMatch(path, /NaN|Infinity/);
+    if (series.length > 3) assert.match(path, /C/);
+  }
+  assert.match(panelPart("async function poll()", "function schedulePoll"), /collectSamples\(/);
+  assert.doesNotMatch(panelPart("function render(data", "function renderLogsBox"), /collectSamples\(/);
+});
+
+test("equal live columns expose the fastest five targets, full dialog and seven search steps", () => {
+  assert.match(html, /\.live-panels\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  const pair = html.slice(html.indexOf('class="live-panels"'), html.indexOf('id="protocolSwitch"'));
+  for (const id of ["d2kSearchesBox","flowRate","flowSpark","flowPreview","flowPill"]) {
+    assert.ok(pair.includes('id="' + id + '"'), id);
+  }
+  assert.match(pair, /id="flowPill"[^>]+data-act="open_flows"/);
+  assert.match(html, /class="step-track"[^>]+role="progressbar"/);
+  assert.match(html, /\.step-track\s*\{[^}]*repeat\(7,/);
+  const env = {};
+  vm.runInNewContext(panelPart("function protocolTag", "function renderD2kOverview"), env);
+  const top = Array.from({length:15}, (_,i) => ({target:"host"+i+".test",in_kbps:i,bytes_in:i*2}));
+  assert.deepEqual(Array.from(env.topPreview(top,""), r=>r.in_kbps), [14,13,12,11,10]);
+  assert.deepEqual(Array.from(env.topPreview(top,"host2"), r=>r.target), ["host2.test"]);
+  assert.equal(env.flowTone({moving:2,stalled:0}),"");
+  assert.equal(env.flowTone({moving:2,stalled:1}),"stalled");
+  assert.equal(env.flowTone({error:true}),"error");
+  assert.equal(env.searchAge("2026-12-25T10:00:00Z", Date.parse("2026-12-25T10:00:24Z")), "0:24");
+  assert.equal(env.searchAge("not a timestamp",0), "");
+  for (const language of languages) {
+    const {t}=load(language);
+    for (const key of ["winterMode","winterQuiet","allFlows","liveSelection","panelOverview","staleTelemetry","routerTemp"]) {
+      assert.notEqual(t(key),key);
+    }
+  }
+});
+
+test("dashboard channel and reserve reflect WARP, Fail-Open and routed Opera in every locale", () => {
+  for (const lang of languages) {
+    const {t} = load(lang);
+    const fields = {};
+    const $ = id => fields[id] ||= {dataset:{}};
+    const env = {$, t};
+    vm.runInNewContext(panelPart("function renderChannel", "function tickSearches"), env);
+    const usque = {health:"ok", colo:"HEL", active_sni:"example.org", transport:"h3"};
+    const opera = {installed:true, auto_fallback:1, running:false, region:"EU"};
+    const render = active => env.renderChannel({usque, opera}, active);
+    render(false);
+    assert.equal(fields.channelValue.textContent, "HEL · H3");
+    assert.equal(fields.channelSni.textContent, "SNI · example.org");
+    assert.equal(fields.reserveStatus.textContent, t("standbyShort") + " · EU");
+    usque.active_sni = "consumer-masque.cloudflareclient.com";
+    render(false);
+    assert.equal(fields.channelSni.textContent, "SNI · " + t("warpSniDefault"));
+    assert.ok(fields.warpKpi.title.includes(usque.active_sni));
+    Object.assign(usque, {health:"degraded", fail_open:true});
+    render(false);
+    assert.equal(fields.channelValue.textContent, t("failOpen"));
+    assert.equal(fields.warpKpi.dataset.health, "degraded");
+    assert.equal(fields.reserveStatus.textContent, t("reserveStopped") + " · EU");
+    assert.doesNotMatch(fields.channelSni.textContent, /cloudflareclient/);
+    opera.running = true;
+    render(false);
+    assert.equal(fields.reserveStatus.textContent, t("localProxyShort") + " · EU");
+    assert.equal(fields.channelValue.textContent, t("failOpen"));
+    Object.assign(opera, {tun_up:true, active_region:"AS"});
+    render(false);
+    assert.equal(fields.reserveStatus.textContent, t("noOperaRoute") + " · AS");
+    render(true);
+    assert.equal(fields.channelValue.textContent, "opera0 · AS");
+    assert.equal(fields.reserveStatus.dataset.health, "ok");
+    assert.equal(fields.channelTitle.textContent, t("operaTitle"));
+  }
+});
+
+test("dashboard secondary and status text have AA contrast on both sets of surfaces", () => {
+  const luminance = hex => {
+    const [r,g,b] = hex.match(/../g).map(x => parseInt(x,16) / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const selector of ["body", "body.theme-dark"]) {
+    const block = html.split("\n    " + selector + " {")[1].split("}")[0];
+    const colors = Object.fromEntries([...block.matchAll(/--([\w-]+):\s*#([a-f0-9]{6});/gi)]
+      .map(([,key,hex]) => [key,luminance(hex)]));
+    for (const ink of ["muted","text","ok","warn","danger"]) {
+      for (const bg of ["paper","rail","surface","sub-bg","hover"]) {
+        const a = colors[ink], b = colors[bg];
+        const ratio = (Math.max(a,b) + 0.05) / (Math.min(a,b) + 0.05);
+        assert.ok(ratio >= 4.5, selector + " " + ink + " on " + bg + " " + ratio.toFixed(2));
+      }
+    }
+  }
+});
+
+test("local panel symbols, delegated actions and reduced motion remain self-contained", () => {
+  const artwork = read("www/assets.js");
+  const all = html + artwork;
+  const ids = [...all.matchAll(/\sid="([\w-]+)"/g)].map(x => x[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const [,id] of html.matchAll(/<use href="#([\w-]+)"/g)) assert.ok(ids.includes(id), id);
+  for (const id of ["quiet-winter","quiet-scan","family-stone","tspu-cell"]) assert.ok(ids.includes(id), id);
+  assert.doesNotMatch(artwork, /<script|https?:\/\/|\bon\w+=|\$\{/i);
+  const dashboard = html.slice(html.indexOf('<div class="shell">'), html.indexOf('id="tab-d2k"'));
+  assert.ok(dashboard.includes('id="winterToggle"'));
+  assert.doesNotMatch(dashboard, /\son\w+=/i);
+  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*reduce\)[^@]*\.winter-note\s*\{\s*display:\s*none/);
+  assert.match(html, /\.flow-dot\s*\{\s*display:\s*none/);
+  assert.match(html, /:is\(\.stalled, \.error\) \.flow-dot/);
+});
