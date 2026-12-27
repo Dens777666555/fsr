@@ -24,17 +24,17 @@ import (
 // A local MASQUE endpoint and a second userspace TCP/IP stack. The HTTPS
 // responder exists only inside that stack, never on the host's network.
 type lab struct {
-	p                     profile
-	cert                  tls.Certificate
-	h3, h2, traces        atomic.Int32
-	initial, final        atomic.Value
-	directSeen, earlyData atomic.Bool
-	allowOnly             atomic.Value
-	live                  atomic.Pointer[quic.Conn]
-	bootstrap             atomic.Pointer[labGate]
+	p                         profile
+	cert                      tls.Certificate
+	h3, h2, traces            atomic.Int32
+	initial, final            atomic.Value
+	directSeen, earlyData     atomic.Bool
+	allowOnly                 atomic.Value
+	live                      atomic.Pointer[quic.Conn]
+	bootstrap, retryBootstrap atomic.Pointer[labGate]
 }
 
-// Only the first CONNECT-IP can reach the synthetic VPN Gate TCP listener.
+// Only designated CONNECT-IP sessions can reach the VPN Gate TCP listener.
 // Track its UDP address separately, so it cannot masquerade as path.Switch.
 type labGate struct {
 	addr   netip.AddrPort
@@ -102,8 +102,10 @@ func (s *labSocket) ReadFrom(p []byte) (int, net.Addr, error) {
 		// quic-go can deliver a datagram before it updates RemoteAddr.
 		// Observe the socket instead, and cut off the first path as soon
 		// as a probe arrives from the second peer.
-		if g := s.lab.bootstrap.Load(); g != nil && g.peer.Load() == src.String() {
-			return n, src, nil
+		for _, g := range []*labGate{s.lab.bootstrap.Load(), s.lab.retryBootstrap.Load()} {
+			if g != nil && g.peer.Load() == src.String() {
+				return n, src, nil
+			}
 		}
 		if first := s.lab.initial.Load(); first != nil {
 			if src.String() != first {
@@ -129,8 +131,11 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var gate *labGate
 	dst := netip.MustParseAddrPort("1.1.1.1:443")
 	if r.ProtoMajor == 3 && r.Proto == "cf-connect-ip" {
-		if l.h3.Add(1) == 1 {
+		switch l.h3.Add(1) {
+		case 1:
 			gate = l.bootstrap.Load()
+		case 2:
+			gate = l.retryBootstrap.Load()
 		}
 		conn := r.Context().Value(connKey{}).(*quic.Conn)
 		if gate != nil {

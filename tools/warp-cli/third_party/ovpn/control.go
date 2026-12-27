@@ -2,6 +2,7 @@ package ovpn
 
 import (
 	"cmp"
+	"crypto/aes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
@@ -85,7 +86,27 @@ func (c *Conn) optionsString() string {
 	if c.tr.stream {
 		proto = "TCPv4_CLIENT"
 	}
-	s := "V4,dev-type tun,link-mtu 1500,tun-mtu 1500,proto " + proto
+	// The options compatibility string describes the initial data-v1
+	// framing, before any peer-id or cipher is negotiated by PUSH_REPLY.
+	const tunMTU = 1500
+	linkMTU := tunMTU
+	spec, _ := findCipher(c.cfg.Cipher) // validated by newConn
+	if spec.keyLen != 0 {
+		linkMTU += 1 + 4 // opcode and packet ID
+		if c.tr.stream {
+			linkMTU += 2
+		}
+		if c.cfg.Compress == FramingLZO || c.cfg.Compress == FramingStub {
+			linkMTU++
+		}
+		if spec.aead == nil {
+			h, _ := digest(c.cfg.Auth)
+			linkMTU += h().Size() + 2*aes.BlockSize // MAC, IV, maximum padding
+		} else {
+			linkMTU += tagSize
+		}
+	}
+	s := fmt.Sprintf("V4,dev-type tun,link-mtu %d,tun-mtu %d,proto %s", linkMTU, tunMTU, proto)
 	if c.cfg.TLSAuth != nil {
 		switch c.cfg.KeyDirection {
 		case DirectionNormal:
@@ -97,7 +118,11 @@ func (c *Conn) optionsString() string {
 	if c.cfg.Cipher != "" {
 		s += ",cipher " + strings.ToUpper(c.cfg.Cipher)
 	}
-	s += ",auth " + strings.ToUpper(c.cfg.auth()) + ",key-method 2,tls-client"
+	s += ",auth " + strings.ToUpper(c.cfg.auth())
+	if spec.keyLen != 0 {
+		s += ",keysize " + strconv.Itoa(8*spec.keyLen)
+	}
+	s += ",key-method 2,tls-client"
 	return s
 }
 
@@ -132,7 +157,13 @@ func platform() string {
 func (c *Conn) peerInfo() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "IV_VER=%s\nIV_PLAT=%s\nIV_TCPNL=1\nIV_MTU=1600\nIV_NCP=2\n", Version, platform())
-	fmt.Fprintf(&b, "IV_CIPHERS=%s\n", strings.ToUpper(strings.Join(c.cfg.dataCiphers(), ":")))
+	// Include the explicitly allowed legacy cipher exactly once, even if
+	// an older profile only provided "cipher" and no "data-ciphers".
+	names := c.cfg.dataCiphers()
+	if c.cfg.Cipher != "" && !slices.ContainsFunc(names, func(s string) bool { return strings.EqualFold(s, c.cfg.Cipher) }) {
+		names = c.cfg.allowedCiphers()
+	}
+	fmt.Fprintf(&b, "IV_CIPHERS=%s\n", strings.ToUpper(strings.Join(names, ":")))
 	fmt.Fprintf(&b, "IV_PROTO=%d\n", protoAll&^c.cfg.withoutProto)
 	b.WriteString("IV_LZO_STUB=1\nIV_COMP_STUB=1\nIV_COMP_STUBv2=1\nIV_GUI_VER=ovpn_" + Version + "\n")
 	var sso []string

@@ -26,7 +26,7 @@ type options struct {
 	auth                      credentials
 	wg                        string
 	ovpn                      []string
-	ovpnRoute                 string
+	ovpnRoute, ovpnAuth       string
 	ovpnRSA, verbose          bool
 	tun, status, hook         string
 	timeout                   time.Duration
@@ -60,6 +60,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.StringVar(&o.wg, "wg", "", "single-peer WireGuard profile")
 	fs.BoolVar(&o.verbose, "v", false, "report safe startup stages and elapsed milliseconds on stderr")
 	fs.BoolVar(&o.ovpnRSA, "ovpn-tls12-rsa", false, "also offer legacy RSA/AES suites for OpenVPN TLS 1.2 only")
+	fs.StringVar(&o.ovpnAuth, "ovpn-auth", "auto", "VPN Gate authentication: auto, cert only or vpn (public VPN Gate login)")
 	fs.StringVar(&o.ovpnRoute, "ovpn-route", "direct", "VPN Gate TCP path: direct, warp (required) or auto (prefer WARP)")
 	fs.Func("ovpn", "VPN Gate inline OpenVPN profile (up to four in order)", func(s string) error {
 		if s == "" || len(o.ovpn) >= 4 {
@@ -118,6 +119,9 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		}
 	}
 	if kinds > 1 || kinds == 1 && o.transport == "h2" || present["wg"] && o.wg == "" {
+		return o, errDonor
+	}
+	if present["ovpn-auth"] && (!present["ovpn"] || o.ovpnAuth != "auto" && o.ovpnAuth != "cert" && o.ovpnAuth != "vpn") {
 		return o, errDonor
 	}
 	if present["ovpn-tls12-rsa"] && !present["ovpn"] {

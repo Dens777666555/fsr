@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net"
@@ -146,6 +148,89 @@ func configureOpenVPN(p *ovpn.Profile, rsa bool) {
 		tls.TLS_RSA_WITH_AES_128_CBC_SHA, tls.TLS_RSA_WITH_AES_256_CBC_SHA)
 }
 
+// This names a profile format, not a trust anchor. The same client leaf
+// is distributed in public VPN Gate exports, including those without FSR's
+// catalogue comment. ovpn still verifies the key pair and server chain.
+func vpnGateClient(cert []byte) bool {
+	block, _ := pem.Decode(cert)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return false
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	return err == nil && leaf.Subject.CommonName == "VPNGateClientCert"
+}
+
+// Permit a single documented public login only after a certificate-only
+// attempt got a bare AUTH_FAILED immediately following key exchange.
+func (p *ovpnProgress) canTryPublic(ctx context.Context, err error) bool {
+	auth, ok := errors.AsType[*ovpn.AuthError](err)
+	return !p.publicLogin && p.awaitingReply && ctx.Err() == nil && ok && !auth.Temporary && auth.Reason == ""
+}
+
+func (warp profile) dialOpenVPN(ctx context.Context, a *attempt, p *ovpn.Profile) (*ovpn.Conn, net.Conn, error) {
+	gate := vpnGateClient(p.Cert)
+	if a.ovpnAuth == "vpn" && !gate {
+		a.diag.event(ovpnParse, "not_vpngate")
+		return nil, nil, errDonor
+	}
+	remote := p.Remotes[0]
+	route := a.ovpnRoute
+	public := a.ovpnAuth == "vpn"
+	parsed := false
+	for {
+		// The previous connection can still be unwinding. Never mutate
+		// a Config retained by ovpn, or extend the original donor timer.
+		cfg := p.Config
+		if public {
+			cfg.Username, cfg.Password = "vpn", "vpn"
+		}
+		status := ovpnProgress{diag: a.diag, waiting: ovpnParse, fallback: "invalid_config", publicLogin: public}
+		cfg.Progress = status.advance
+		var transport net.Conn
+		cfg.Dial = func(_ context.Context, network, addr string) (net.Conn, error) {
+			if !parsed {
+				status.diag.event(ovpnParse, "ok")
+				parsed = true
+			}
+			status.waiting, status.fallback = ovpnDial, "connect_failed"
+			// ovpn cancels its Dial callback context as soon as connect
+			// returns. The outer context stays live through path.Switch.
+			c, err := warp.dialGate(ctx, network, addr, route)
+			if err != nil {
+				return nil, err
+			}
+			transport = c
+			// Pin auto to the path that actually connected. Never fall back
+			// from a working WARP connection to direct TCP on a login retry.
+			if _, ok := c.(*gateConn); ok {
+				route = "warp"
+				status.diag.event(ovpnDial, "warp_connected")
+			} else {
+				route = "direct"
+				status.diag.event(ovpnDial, "direct_connected")
+			}
+			status.fallback = "reset_failed"
+			return c, nil
+		}
+		c, err := ovpn.Dial(ctx, remote.Network, remote.Address, &cfg)
+		if err == nil {
+			return c, transport, nil
+		}
+		status.diag.failed(ctx, status.waiting, err, status.fallback)
+		if transport != nil {
+			transport.Close()
+		}
+		if errors.Is(err, errPeer) {
+			return nil, nil, errPeer
+		}
+		if !gate || a.ovpnAuth != "auto" || !status.canTryPublic(ctx, err) {
+			return nil, nil, errDonor
+		}
+		a.diag.event(ovpnPush, "retry_public")
+		public = true
+	}
+}
+
 func (warp profile) openVPN(ctx context.Context, a *attempt) (*association, error) {
 	data, err := readDonor(a.ovpn[0])
 	if err != nil {
@@ -159,50 +244,21 @@ func (warp profile) openVPN(ctx context.Context, a *attempt) (*association, erro
 		return nil, errDonor
 	}
 	configureOpenVPN(p, a.ovpnRSA)
-	status := ovpnProgress{a.diag, ovpnParse, "invalid_config"}
-	p.Progress = status.advance
-	var transport net.Conn
-	// ovpn cancels the short-lived Dial callback context immediately after
-	// connect. The outer attempt stays live through TLS, PUSH_REPLY and Switch.
-	p.Dial = func(_ context.Context, network, addr string) (net.Conn, error) {
-		status.diag.event(ovpnParse, "ok")
-		status.waiting, status.fallback = ovpnDial, "connect_failed"
-		c, err := warp.dialGate(ctx, network, addr, a.ovpnRoute)
-		if err != nil {
-			return nil, err
-		}
-		transport = c
-		if _, ok := c.(*gateConn); ok {
-			status.diag.event(ovpnDial, "warp_connected")
-		} else {
-			status.diag.event(ovpnDial, "direct_connected")
-		}
-		status.fallback = "reset_failed"
-		return c, nil
-	}
-	remote := p.Remotes[0]
-	c, err := ovpn.Dial(ctx, remote.Network, remote.Address, &p.Config)
+	c, transport, err := warp.dialOpenVPN(ctx, a, p)
 	if err != nil {
-		status.diag.failed(ctx, status.waiting, err, status.fallback)
-		if transport != nil {
-			transport.Close()
-		}
-		if errors.Is(err, errPeer) {
-			return nil, errPeer
-		}
-		return nil, errDonor
+		return nil, err
 	}
 	// Close the actual socket first. A graceful OpenVPN UDP exit notification
 	// would otherwise keep the relay alive after QUIC path.Switch.
 	stop := func() { transport.Close(); <-c.Done(); c.Close() }
-	status.diag.event(ovpnPush, "ok")
+	a.diag.event(ovpnPush, "ok")
 	opts := c.Options()
 	flow, err := vpnFlow(ctx, c, stop, opts.Addr.Addr(), opts.MTU, warp.h3)
 	if err != nil {
-		status.diag.failed(ctx, ovpnFlow, err, "stack_failed")
+		a.diag.failed(ctx, ovpnFlow, err, "stack_failed")
 		return nil, errDonor
 	}
-	status.diag.event(ovpnFlow, "ok")
+	a.diag.event(ovpnFlow, "ok")
 	return flow, nil
 }
 

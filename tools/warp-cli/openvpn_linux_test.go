@@ -72,6 +72,26 @@ func newCredentials(t *testing.T) labCredentials {
 	return labCredentials{dir, save, authority, cert, key, client, clientKey}
 }
 
+// Synthesize the public profile shape without using any real VPN Gate key.
+// The hub will have only a password account for this client, not a matching
+// certificate user. Certificate-only login must reach AUTH_FAILED first.
+func (k labCredentials) gateClient(t *testing.T) labCredentials {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := &x509.Certificate{
+		SerialNumber: big.NewInt(99), Subject: pkix.Name{CommonName: "VPNGateClientCert"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, &key.PublicKey, key)
+	k.client = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: must(t, der, err)})
+	k.clientKey = pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	return k
+}
+
 func (k labCredentials) profile(name string, port int) string {
 	profile := fmt.Sprintf("# FSR-VPNGate 1.0.0.1\nclient\ndev tun\nproto tcp\nremote 1.0.0.1 %d\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\ncipher AES-128-CBC\ndata-ciphers AES-128-CBC\nauth SHA1\nverb 3\nremote-cert-tls server\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n", port, k.authority, k.client, k.clientKey)
 	return k.save(name+".ovpn", []byte(strings.ReplaceAll(profile, "\n", "\r\n")))

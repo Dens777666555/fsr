@@ -130,6 +130,9 @@ const (
 	TLS12RSAConnected
 	TLS13Connected
 	KeyExchangeComplete
+	AuthPending
+	AuthChallenge
+	AuthNotice
 	PushReceived
 )
 
@@ -181,12 +184,13 @@ func (t *transport) write(b []byte) error {
 }
 
 type negotiation struct {
-	keyID  byte
-	start  time.Time
-	rel    *reliable
-	tls    *tls.Conn
-	client keySource
-	server keySource
+	keyID   byte
+	start   time.Time
+	rel     *reliable
+	tls     *tls.Conn
+	control *bufio.Reader
+	client  keySource
+	server  keySource
 }
 
 // Conn is an OpenVPN session; Read and Write carry one IP packet per call.
@@ -368,10 +372,9 @@ func (c *Conn) establish(n *negotiation) error {
 			}
 		}
 	}()
-	buf := make([]byte, maxMessage)
 	push := pushed{peerID: -1}
 	for {
-		msg, err := readMessage(n.tls, buf)
+		msg, err := n.readMessage()
 		if err != nil {
 			return err
 		}
@@ -380,6 +383,17 @@ func (c *Conn) establish(n *negotiation) error {
 		}
 		reply, ok := strings.CutPrefix(msg, "PUSH_REPLY")
 		if !ok {
+			// Preserve the kind of an intervening control message, never its
+			// text. Config.Info would also advertise interactive web login.
+			name, detail, _ := strings.Cut(msg, ",")
+			switch {
+			case name == "AUTH_PENDING":
+				c.progress(AuthPending)
+			case name == "INFO_PRE" && strings.HasPrefix(detail, "CR_TEXT:"):
+				c.progress(AuthChallenge)
+			default:
+				c.progress(AuthNotice)
+			}
 			if err := c.info(n, msg); err != nil {
 				return err
 			}
@@ -469,12 +483,18 @@ func (c *Conn) handshake(n *negotiation, reset byte) error {
 	return parseKeyExchange(buf[:nr], &n.server)
 }
 
-func readMessage(r io.Reader, buf []byte) (string, error) {
-	n, err := r.Read(buf)
+// TLS record boundaries need not coincide with OpenVPN control strings.
+// Keep read-ahead across PUSH and subsequent messages. Never interpret a
+// partial AUTH_FAILED as a complete refusal with no reason.
+func (n *negotiation) readMessage() (string, error) {
+	if n.control == nil {
+		n.control = bufio.NewReaderSize(n.tls, maxMessage)
+	}
+	msg, err := n.control.ReadSlice(0)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(string(buf[:n]), "\x00"), nil
+	return string(msg[:len(msg)-1]), nil
 }
 
 func (c *Conn) info(n *negotiation, msg string) error {
@@ -648,10 +668,9 @@ func (c *Conn) watchLoop() {
 }
 
 func (c *Conn) messages(n *negotiation) {
-	buf := make([]byte, maxMessage)
 	seen := map[string]bool{}
 	for {
-		msg, err := readMessage(n.tls, buf)
+		msg, err := n.readMessage()
 		c.mu.Lock()
 		stale := c.current != n
 		c.mu.Unlock()

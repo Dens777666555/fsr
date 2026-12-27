@@ -54,7 +54,11 @@ func TestVerboseClosedVocabulary(t *testing.T) {
 		want resultCode
 	}{
 		{errors.New(private), "tls_failed"},
-		{&ovpn.AuthError{Reason: private}, "auth_failed"},
+		{&ovpn.AuthError{Reason: private}, "auth_failed_message"},
+		{&ovpn.AuthError{}, "auth_failed_no_reason"},
+		{&ovpn.AuthError{Temporary: true}, "auth_failed_temp"},
+		{&ovpn.AuthError{Reason: "CRV1:R:state:token:" + private}, "auth_failed_crv1"},
+		{&ovpn.AuthError{Reason: "Data channel cipher negotiation failed " + private}, "auth_failed_cipher"},
 		{x509.UnknownAuthorityError{}, "unknown_ca"},
 		{x509.CertificateInvalidError{Reason: x509.Expired, Detail: private}, "certificate_time"},
 		{x509.InsecureAlgorithmError(x509.SHA1WithRSA), "certificate_algorithm"},
@@ -88,7 +92,7 @@ func TestVerboseClosedVocabulary(t *testing.T) {
 	}
 	p.advance(ovpn.KeyExchangeComplete)
 	d.failed(t.Context(), p.waiting, &ovpn.AuthError{Reason: private}, p.fallback)
-	checkEvents(t, b.String(), "ovpn_dial type=reset_ok", "ovpn_tls type=tls12_rsa_ok", "ovpn_push type=key_exchange_ok", "ovpn_push type=auth_failed")
+	checkEvents(t, b.String(), "ovpn_dial type=reset_ok", "ovpn_tls type=tls12_rsa_ok", "ovpn_push type=key_exchange_ok", "ovpn_push type=auth_failed_message")
 }
 
 func TestOpenVPNDiagnostics(t *testing.T) {
@@ -193,4 +197,82 @@ func TestVerboseTrace(t *testing.T) {
 		t.Fatal("pin failure")
 	}
 	checkEvents(t, log.String(), "quic_dial type=peer_mismatch")
+}
+
+func TestOpenVPNAuthModes(t *testing.T) {
+	for _, mode := range []string{"auto", "cert", "vpn"} {
+		o, err := parseFlags([]string{"-ovpn", "profile", "-ovpn-auth", mode}, io.Discard)
+		if err != nil || o.ovpnAuth != mode || o.transport != "h3" {
+			t.Fatal("auth mode rejected")
+		}
+	}
+	o, err := parseFlags([]string{"-ovpn", "profile"}, io.Discard)
+	if err != nil || o.ovpnAuth != "auto" {
+		t.Fatal("unexpected default login mode")
+	}
+	for _, args := range [][]string{
+		{"-ovpn-auth", "vpn"}, {"-ovpn", "file", "-ovpn-auth", "unknown"},
+		{"-ovpn", "file", "-ovpn-auth", ""}, {"-ovpn", "file", "-ovpn-auth", "user:secret"},
+	} {
+		var out bytes.Buffer
+		if _, err := parseFlags(args, &out); err == nil || out.Len() != 0 {
+			t.Fatal("unsafe login input")
+		}
+	}
+	// The FSR comment alone cannot turn a local profile into VPN Gate.
+	p, err := parseOVPN([]byte(gateProfile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	a := attempt{options: options{ovpnAuth: "vpn"}, diag: &diagnostics{out: &log, start: time.Now(), attempt: 1}}
+	var warp profile
+	_, _, err = warp.dialOpenVPN(t.Context(), &a, p)
+	if !errors.Is(err, errDonor) || p.Username != "" || p.Password != "" {
+		t.Fatal("unrecognized public profile")
+	}
+	checkEvents(t, log.String(), "ovpn_parse type=not_vpngate")
+}
+
+func TestPublicLoginBoundaries(t *testing.T) {
+	bare := fmt.Errorf("wrapped: %w", &ovpn.AuthError{})
+	p := ovpnProgress{}
+	if p.canTryPublic(t.Context(), bare) {
+		t.Fatal("early retry")
+	}
+	p.advance(ovpn.KeyExchangeComplete)
+	if !p.canTryPublic(t.Context(), bare) {
+		t.Fatal("missing public login path")
+	}
+	for _, err := range []error{
+		io.EOF, errPeer, context.DeadlineExceeded, &ovpn.AuthError{Temporary: true},
+		&ovpn.AuthError{Reason: "CRV1:challenge"}, &ovpn.AuthError{Reason: "access denied"},
+		&ovpn.AuthError{Reason: " "}, errors.New("AUTH_FAILED"),
+	} {
+		if p.canTryPublic(t.Context(), err) {
+			t.Fatal("retried a non-bare failure")
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if p.canTryPublic(ctx, bare) {
+		t.Fatal("retry after cancellation")
+	}
+	for event, code := range map[ovpn.HandshakeEvent]string{
+		ovpn.AuthPending: "auth_pending", ovpn.AuthChallenge: "auth_challenge",
+		ovpn.AuthNotice: "control_notice", ovpn.PushReceived: "reply_received",
+	} {
+		q := p
+		var log bytes.Buffer
+		q.diag = &diagnostics{out: &log, start: time.Now(), attempt: 1}
+		q.advance(event)
+		if q.canTryPublic(t.Context(), bare) {
+			t.Fatal("retry after an intervening control event")
+		}
+		checkEvents(t, log.String(), "ovpn_push type="+code)
+	}
+	p.publicLogin = true
+	if p.canTryPublic(t.Context(), bare) {
+		t.Fatal("second retry")
+	}
 }

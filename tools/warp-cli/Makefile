@@ -29,7 +29,7 @@ notices: arm64
 	  while IFS='|' read -r name dir; do \
 	    test -n "$$name" || continue; printf '\n%s\n' "$$name"; \
 	    case "$$name" in \
-	      github.com/gen2brain/ovpn@*) echo 'Source: https://github.com/gen2brain/ovpn/tree/v0.1.1 (FSR TLS settings and handshake events)' ;; \
+	      github.com/gen2brain/ovpn@*) echo 'Source: https://github.com/gen2brain/ovpn/tree/v0.1.1 (FSR TLS, key_method_2 and handshake events)' ;; \
 	      github.com/metacubex/mipstack@*) echo 'Source: https://github.com/MetaCubeX/mipstack/tree/9a80a07eaeb9' ;; \
 	      golang.zx2c4.com/wireguard@*) echo 'Copyright (C) 2017-2025 WireGuard LLC. All Rights Reserved.' ;; \
 	    esac; \
@@ -39,5 +39,5 @@ notices: arm64
 	} > dist/LICENSES-warp-cli.txt
 
 test:
-	$(GO) test -mod=readonly ./...
-	$(GO) vet -mod=readonly ./...
+	$(GO) test -mod=readonly ./... github.com/gen2brain/ovpn
+	$(GO) vet -mod=readonly ./... github.com/gen2brain/ovpn

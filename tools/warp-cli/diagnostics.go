@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"syscall"
 	"time"
 
@@ -70,8 +71,8 @@ func failureCode(ctx context.Context, err error, fallback resultCode) resultCode
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed):
 		return "closed"
 	}
-	if _, ok := errors.AsType[*ovpn.AuthError](err); ok {
-		return "auth_failed"
+	if auth, ok := errors.AsType[*ovpn.AuthError](err); ok {
+		return authFailureCode(auth)
 	}
 	if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
 		return "unknown_ca"
@@ -108,12 +109,31 @@ func failureCode(ctx context.Context, err error, fallback resultCode) resultCode
 	return fallback
 }
 
+// Never decode or log a challenge, username, cookie or server message.
+// SoftEther can return a bare failure for both login and DHCP failure.
+func authFailureCode(e *ovpn.AuthError) resultCode {
+	switch {
+	case e.Temporary:
+		return "auth_failed_temp"
+	case e.Reason == "":
+		return "auth_failed_no_reason"
+	case strings.HasPrefix(e.Reason, "CRV1:"):
+		return "auth_failed_crv1"
+	case strings.HasPrefix(e.Reason, "Data channel cipher negotiation failed"):
+		return "auth_failed_cipher"
+	default:
+		return "auth_failed_message"
+	}
+}
+
 // Advance only on completed OpenVPN protocol events. A timeout or EOF
 // then names the phase that was still waiting, even inside ovpn.Dial.
 type ovpnProgress struct {
-	diag     *diagnostics
-	waiting  stage
-	fallback resultCode
+	diag          *diagnostics
+	waiting       stage
+	fallback      resultCode
+	publicLogin   bool
+	awaitingReply bool
 }
 
 func (p *ovpnProgress) advance(e ovpn.HandshakeEvent) {
@@ -130,11 +150,28 @@ func (p *ovpnProgress) advance(e ovpn.HandshakeEvent) {
 		default:
 			p.diag.event(ovpnTLS, "tls12_ok")
 		}
+		if p.publicLogin {
+			p.diag.event(ovpnPush, "public_auth")
+		} else {
+			p.diag.event(ovpnPush, "cert_auth")
+		}
 		p.waiting, p.fallback = ovpnPush, "key_exchange_failed"
 	case ovpn.KeyExchangeComplete:
 		p.diag.event(ovpnPush, "key_exchange_ok")
 		p.waiting, p.fallback = ovpnPush, "push_failed"
+		p.awaitingReply = true
+	case ovpn.AuthPending, ovpn.AuthChallenge, ovpn.AuthNotice:
+		p.awaitingReply = false
+		switch e {
+		case ovpn.AuthPending:
+			p.diag.event(ovpnPush, "auth_pending")
+		case ovpn.AuthChallenge:
+			p.diag.event(ovpnPush, "auth_challenge")
+		default:
+			p.diag.event(ovpnPush, "control_notice")
+		}
 	case ovpn.PushReceived:
+		p.awaitingReply = false
 		p.diag.event(ovpnPush, "reply_received")
 		p.waiting, p.fallback = ovpnPush, "data_cipher_failed"
 	}
