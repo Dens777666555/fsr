@@ -14,7 +14,8 @@ permissions:
 
 jobs:
   warp-cli:
-    runs-on: ubuntu-latest
+    # SoftEther Stable 4.44's PKCS#11 wrappers require the GCC 13 toolchain.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -57,10 +58,10 @@ jobs:
         run: |
           # Build only the server and its management client. No system service,
           # host listener or public VPN Gate server is needed.
-          sudo apt-get install -y -qq --no-install-recommends libssl-dev libreadline-dev libncurses-dev zlib1g-dev
+          sudo apt-get install -y -qq --no-install-recommends gcc-13 libssl-dev libreadline-dev libncurses-dev zlib1g-dev
           cd "$GITHUB_WORKSPACE/softether-lab"
           mkdir -p tmp/as tmp/objs/Mayaqua tmp/objs/Cedar bin/vpnserver bin/vpncmd
-          make -s -j2 -f src/makefiles/linux_64bit.mak CC="gcc -std=gnu11" bin/vpnserver/vpnserver bin/vpncmd/vpncmd
+          make -s -j2 -f src/makefiles/linux_64bit.mak CC=gcc-13 bin/vpnserver/vpnserver bin/vpncmd/vpncmd
           sudo unshare --net --mount --pid --fork --mount-proc -- sh -ec '
             umask 077
             ulimit -c 0

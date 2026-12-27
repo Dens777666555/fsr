@@ -208,6 +208,17 @@ func TestLinuxOpenVPNRSA(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// A compatibility offer never changes who is trusted. Deliberately
+			// put an unrelated leaf in the root pool of this copy.
+			untrusted := k
+			untrusted.authority = k.client
+			rejected := o
+			rejected.ovpn = []string{untrusted.profile("wrong-root", 1194)}
+			if err = run(t.Context(), l.p, rejected, &out, &log); err == nil || out.Len() != 0 || l.h3.Load() != 0 {
+				t.Fatal("accepted untrusted server in compatibility mode")
+			}
+			checkEvents(t, log.String(), "ovpn_tls type=unknown_ca")
+			log.Reset()
 			err = run(t.Context(), l.p, o, &out, &log)
 			checkEvents(t, log.String())
 			if err != nil || !l.directSeen.Load() || l.earlyData.Load() || l.traces.Load() != 1 {
