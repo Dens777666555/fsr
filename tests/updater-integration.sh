@@ -480,6 +480,7 @@ cgi GET presets
 jq -e '.ok and .lists' "$box/json" >/dev/null
 cgi POST check_all_updates
 jq -e '.ok and (.items|length)==4' "$box/json" >/dev/null
+[ ! -e "$FSR_RUN/d2k.calls" ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
 
 # An expired timer must wait, accept confirmation, and never remove another
 # worker's lock. Use a private rollback executable instead of touching services.

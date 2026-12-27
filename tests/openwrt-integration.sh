@@ -163,6 +163,7 @@ service="$box/etc/init.d/d2k"
 cat > "$service" <<'SERVICE'
 #!/bin/sh
 if [ "$1" = update-check ]; then
+  [ -d "$FSR_RUN/update.lock" ] || exit 1
   echo checked >> "$FSR_RUN/checked"
   exit 0
 fi
@@ -190,8 +191,14 @@ jq -e '.code=="updater_busy"' "$box/json" >/dev/null
 cgi POST d2k_update_check
 jq -e '.ok and .update.busy=="installing"' "$box/json" >/dev/null
 [ ! -e "$FSR_RUN/checked" ]
-echo '{}' > "$box/d2k/state/update.json"
+echo '{"current":"release-01"}' > "$box/d2k/state/update.json"
+mkdir "$FSR_RUN/update.lock"
 cgi POST d2k_update_check
+jq -e '.ok and .update.current=="release-01"' "$box/json" >/dev/null
+[ ! -e "$FSR_RUN/checked" ]
+rmdir "$FSR_RUN/update.lock"
+cgi POST d2k_update_check
+[ ! -d "$FSR_RUN/update.lock" ]
 jq -e '.ok and .version=="release-01"' "$box/json" >/dev/null
 [ "$(cat "$FSR_RUN/checked")" = checked ]
 echo 'PASS: CLI, selfcheck, apk D2K version and non-competing service update check'

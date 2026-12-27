@@ -338,12 +338,8 @@ read_d2k_update() {
   ' /opt/d2k/state/update.json 2>/dev/null)" || D2K_UPDATE=null
 }
 
-d2k_installing() {
-  [ "$D2K_UPDATE" != null ] &&
-    printf '%s' "$D2K_UPDATE" | jq -e '.busy=="installing"' >/dev/null 2>&1
-}
-
-# Only explicit user checks can contact D2K. Never compete with an installation.
+# Explicit checks may refresh D2K's state on disk. Serve the cached status
+# while another component owns the reservation or D2K itself is installing.
 check_d2k_update() {
   read_d2k_update
   D2K_SUPPORTED=false
@@ -359,11 +355,14 @@ check_d2k_update() {
     return 0
   fi
   D2K_SUPPORTED=true
-  if ! d2k_installing; then
+  if fsr_begin_operation; then
     "$@" </dev/null >/dev/null 2>&1 || D2K_FAILED=true
     read_d2k_update
-    [ "$D2K_UPDATE" != null ] || D2K_FAILED=true
+    fsr_update_unlock
+    trap - 0 HUP INT TERM
   fi
+  [ "$D2K_UPDATE" != null ] || D2K_FAILED=true
+  return 0
 }
 
 # Keep rate baselines separate so a channel switch cannot mix byte counts.
