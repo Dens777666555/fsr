@@ -17,7 +17,7 @@
 
 - **轻量离线：** `lighttpd`（OpenWrt 使用 `uhttpd`）+ POSIX `sh` + `jq`（约 1.5–2 MB 内存）。
 - **内置 5 种语言离线界面（支持 RTL）：** 俄语、英语、简体中文、阿拉伯语、波斯语。
-- **FSR `v0.5.1`** 在没有匹配任务时也会显示 D2K 的确认次数、已用探测次数、目录中的目标数以及当前测量数和上限。56 项脚本测试均在 POSIX sh 和 BusyBox sh 下运行。安装前请先运行 `sh install.sh --dry-run`。
+- **FSR `v0.5.2`** 在概览页提供 SmartDNS 和 AI 服务设置。点击**测试服务商**即可比较六家 DoH 服务商的响应时间，当前选择不会改变。在**专家模式 → D2K 引擎**中可查看完整目录、按协议筛选和搜索目标。56 项脚本测试均在 POSIX sh 和 BusyBox sh 下运行。安装前请先运行 `sh install.sh --dry-run`。
 - 球体内显示总接收速度和目标数。六条曲线反映完整快照中的六种状态，同一目标可以属于多个类别。点击球体或**全部流量**，可以对最活跃的 15 条记录按速度、流量或名称排序，也可以输入域名进行检测。点击 **❄** 可在玻璃球和雪景球之间切换。默认从 12 月 15 日到次年 1 月 15 日开启冬季模式。启用系统的减少动态效果选项后，动画会停止。
 - 普通 HTTP 403 只表示访问被拒绝。HTTP 451 或响应正文前 2 KB 的明确提示才表示可能有地区限制。若 WARP 只检测了 HTTP/2，面板会提醒安装支持 UDP 的 netcat 或 socat。
 
@@ -45,15 +45,15 @@
 ### 方式 A：通过 GitHub 安装（SSH 端口 `222`）
 ```sh
 opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.5.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
+rm -rf /tmp/fsr-src && git clone --branch v0.5.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
 sh /tmp/fsr-src/install.sh --dry-run   # 安全预检，不做修改
 sh /tmp/fsr-src/install.sh             # 正式安装
 ```
 
 ### 方式 B：下载发布包并校验 SHA-256
-前往 [v0.5.1 发布页](https://github.com/Dens777666555/fsr/releases/tag/v0.5.1) 下载 **`fsr-v0.5.1.tar.gz`** 与 **`SHA256SUMS`**，上传至 `/tmp/` 后执行：
+前往 [v0.5.2 发布页](https://github.com/Dens777666555/fsr/releases/tag/v0.5.2) 下载 **`fsr-v0.5.2.tar.gz`** 与 **`SHA256SUMS`**，上传至 `/tmp/` 后执行：
 ```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.5.1.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
+cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.5.2.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
 ```
 
 在受信任的局域网内访问面板（请勿将 `8095` 端口暴露至公网）：
@@ -63,7 +63,7 @@ http://192.168.1.1:8095
 
 ### 通过 SSH 从旧版手动升级
 
-在使用 Entware 的 Keenetic / Netcraze 上将 v0.5.1 解压到 `/tmp/fsr-src`。如需让 FSR 接管现有的 `S97usque`，请用以下命令替代普通安装。第一条仅预览更改。
+在使用 Entware 的 Keenetic / Netcraze 上将 v0.5.2 解压到 `/tmp/fsr-src`。如需让 FSR 接管现有的 `S97usque`，请用以下命令替代普通安装。第一条仅预览更改。
 
 ```sh
 sh /tmp/fsr-src/install.sh --takeover-usque --dry-run

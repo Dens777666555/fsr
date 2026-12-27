@@ -1006,7 +1006,7 @@ test("four live metrics keep 20 real polls and handle absent sensors, stale and 
 
 test("the paired scene keeps seven search steps and reserves the target table for the dialog", () => {
   assert.match(html, /\.live-panels\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.05fr\) minmax\(0,\s*1\.15fr\)/);
-  const pair = html.slice(html.indexOf('class="live-panels"'), html.indexOf('id="protocolSwitch"'));
+  const pair = html.slice(html.indexOf('class="live-panels"'), html.indexOf('class="overview-services"'));
   for (const id of ["d2kSearchesBox","flowRate","flowGlobe","flowPill","engineConfirms","engineSamples"]) {
     assert.ok(pair.includes('id="' + id + '"'), id);
   }
@@ -1068,6 +1068,8 @@ test("dashboard channel and reserve reflect WARP, Fail-Open and routed Opera in 
     render(true);
     assert.equal(fields.channelValue.textContent, "opera0 · AS");
     assert.equal(fields.reserveStatus.dataset.health, "ok");
+    assert.equal(fields.dnsReserve.dataset.health, fields.reserveStatus.dataset.health);
+    assert.equal(fields.dnsReserve.textContent, fields.reserveStatus.textContent);
     assert.equal(fields.channelTitle.textContent, t("operaTitle"));
   }
 });
@@ -1141,7 +1143,7 @@ test("the six rays use all targets, including overlaps, and stop for zero or sta
   assert.deepEqual(show(flows, "stale"), keys.map(()=>"—"));
   assert.ok(lanes.every(el => !el.classList.lit && el.style["--level"]===0));
   assert.deepEqual(show(flows), ["31","8","7","4","2","1"]);
-  const scene = html.slice(html.indexOf('class="stream-map"'),html.indexOf('class="surface object-panel"'));
+  const scene = html.slice(html.indexOf('class="stream-map"'),html.indexOf('class="overview-services"'));
   for (const key of keys) {
     assert.equal(scene.split('data-state="'+key+'"').length,2,key);
     assert.equal(scene.split('data-count="'+key+'"').length,2,key);
@@ -1217,4 +1219,228 @@ test("flow states, plural target captions and engine readings in all five langua
       ["1 цель","2 цели","11 целей","15 целей","21 цель","34 цели"]);
     if (lang === "en") assert.deepEqual([1,2].map(env.targetCaption),["1 target","2 targets"]);
   }
+});
+
+test("overview keeps DNS outside the D2K gate and links to a single complete Expert catalog", () => {
+  const overview = html.match(/<main id="tab-overview"[\s\S]*?<\/main>/)[0];
+  const expert = html.match(/<main id="tab-d2k"[\s\S]*?<\/main>/)[0];
+  const live = overview.slice(overview.indexOf('class="surface search-panel"'), overview.indexOf('id="d2kSearchesBox"'));
+  for (const part of ["d2kVerBadge", "d2kModeBadge", "d2k_check", "d2k_restart", "d2k_clear", "d2k_power", "install_d2k"]) {
+    assert.ok(live.includes('"' + part + '"'), part);
+  }
+  assert.match(overview, /<\/section>\s*<div class="overview-services">\s*<section [^>]*id="dnsOverview"/);
+  assert.match(html, /\.overview-services\s*\{[^}]*minmax\(0,\s*1\.85fr\) minmax\(260px,\s*1fr\)/);
+  const dns = overview.slice(overview.indexOf('id="dnsOverview"'), overview.indexOf('id="catalogPreview"'));
+  for (const action of ["test_ai_providers", "dns_settings", "quick_provider"]) assert.ok(dns.includes('data-act="' + action + '"'));
+  for (const field of ["ai_enabled", "doh_enabled", "gaming_enabled"]) {
+    assert.ok(dns.includes('data-act="quick_dns" data-v1="' + field + '"'));
+  }
+  assert.doesNotMatch(dns, /on(click|change)=/);
+  assert.match(dns, /id="dnsChart"[^>]*hidden/);
+  assert.equal((overview.match(/data-act="open_catalog"/g) || []).length, 2);
+  for (const id of ["family-stone", "tspu-cell"]) assert.ok(overview.includes('href="#' + id + '"'));
+  for (const id of ["protocolSwitch", "d2kSearch", "d2kRecBadge", "famMedallionsGrid", "scifiCratesGrid"]) {
+    const needle = 'id="' + id + '"';
+    assert.ok(!overview.includes(needle) && expert.includes(needle), id);
+    assert.ok(expert.indexOf(needle) < expert.indexOf("<table"), id);
+    assert.equal(html.split(needle).length, 2, id);
+  }
+  assert.match(html, /act === "open_catalog"\) openOverviewTab\("d2k"\)/);
+  assert.match(html, /openSmartdnsSettings = function \(\) \{ openOverviewTab\("smartdns"\)/);
+});
+
+test("the rail retains its three module switches and two prominent system buttons without disclosures", () => {
+  const rail = html.match(/<aside class="sidebar">[\s\S]*?<\/aside>/)[0];
+  assert.doesNotMatch(rail, /<details|quick_dns|quick_provider/);
+  assert.equal((rail.match(/data-act="module"/g) || []).length, 3);
+  for (const id of ["sideTg-usque", "sideTg-d2ktg", "expertNav", "flCpu", "flRam", "flTemp", "sideModel", "sideUptime"]) {
+    assert.ok(rail.includes('id="' + id + '"'), id);
+  }
+  const buttons = rail.match(/<button[^>]*class="rail-link"[^>]*>[\s\S]*?<\/button>/g);
+  assert.equal(buttons.length, 2);
+  assert.match(buttons[0], /data-act="fsr_report".*href="#ic-report".*data-i18n="diagnostics"/);
+  assert.match(buttons[1], /data-act="check_updates".*href="#ic-update".*data-i18n="panelUpdates"/);
+  assert.match(html, /\.rail-link\s*\{[^}]*border:\s*1px solid[^}]*background:\s*var\(--sub-bg\)/);
+});
+
+test("small D2K preview ranks activity, counts mixed bindings once per protocol and drops stale readings", () => {
+  const fields = {};
+  const env = { $: id => fields[id] ||= {}, t:load("en").t, disconnected:false };
+  vm.runInNewContext(panelPart("const esc =", "function fmtBytes") +
+    panelPart("function shortFamName", "function renderD2kOverview") +
+    panelPart("function freshD2k", "function collectSamples") +
+    panelPart("function unavailableReason", "function streamSignals"), env);
+  const data = {
+    present:true, live:true, live_age_sec:0, families_count:5, boxes_count:4,
+    families:["quiet", "apple", "cdn", "www.cdn", "<x>"].map((suffix,i) => ({
+      suffix, proto:i < 3 ? "QUIC" : "TLS", targets_count:20-i, active:i >= 2
+    })),
+    boxes:[
+      {id:"T1", targets:25, proto:"TLS"},
+      {id:"T2", targets:6, active:true, proto:"QUIC"},
+      {id:"T3", targets:9, bindings:[{target:"a",proto:"QUIC"},{target:"b",proto:"QUIC"},{target:"c",proto:"TLS"}]},
+      {id:"T4", targets:2, proto:"TCP"}
+    ], flows:{top:[{target:"a",moving:1}]}
+  };
+  const saved = JSON.stringify(data);
+  env.renderCatalogPreview(data);
+  assert.equal(fields.previewFamilies.textContent,5);
+  assert.equal(fields.previewBoxes.textContent,4);
+  assert.equal(fields.familyProtocols.textContent,"QUIC 3 · TLS 2");
+  assert.equal(fields.boxProtocols.textContent,"QUIC 2 · TLS 2");
+  assert.deepEqual(Array.from(env.catalogPreview(data).chips, r => r.name), ["cdn","<x>","T3","T2"]);
+  assert.equal(JSON.stringify(data),saved);
+  assert.match(fields.catalogChips.innerHTML, /&lt;x&gt;/);
+  assert.doesNotMatch(fields.catalogChips.innerHTML, /<x>|quiet/);
+  env.renderCatalogPreview({...data,live_age_sec:60});
+  assert.equal(fields.previewBoxes.textContent,"—");
+  assert.equal(fields.familyProtocols.textContent,"—");
+  assert.equal(fields.catalogChips.textContent,env.t("staleTelemetry"));
+  env.renderCatalogPreview({present:false});
+  assert.equal(fields.catalogChips.textContent,env.t("noD2k"));
+});
+
+function overviewDns(lang) {
+  const fields = {}, requests = [];
+  const config = { smartdns_mode:"external", external_dns_ip:"192.0.2.2", smartdns_ai_provider:"comss",
+    smartdns_ai_enabled:1, smartdns_doh_enabled:0, smartdns_gaming_enabled:1 };
+  const env = {
+    window:{}, ...load(lang), disconnected:false, quickDnsBusy:false, updateBusy:false,
+    lastStatus:{config}, lastSelfcheck:null, lastProviders:null, testingProviders:false, sdnsFormInit:true,
+    $: id => fields[id] ||= {
+      classList:{toggle(){},remove(){}}, dataset:{}, setAttribute(k,v){this[k]=v;}, querySelector(){return this;}
+    },
+    toast(){}, stateLabel:String, requestError:r => r.error, poll:async()=>{},
+    apiPost(action, payload){ requests.push([action,payload]); return env.reply; }
+  };
+  env.document = {documentElement:env.root};
+  const list = html.match(/<select [^>]*id="qtProvider"[\s\S]*?<\/select>/)[0];
+  env.$("qtProvider").options = Array.from(list.matchAll(/value="([^"]+)" data-host="([^"]+)">([^<]+)</g),
+    ([,value,host,textContent]) => ({value,dataset:{host},textContent}));
+  vm.runInNewContext(panelPart("const esc =", "function fmtBytes") +
+    panelPart("async function saveQuickDns", "window.selectSdnsMode") +
+    panelPart("function renderDnsCheck", "window.pickBestAiProvider"), env);
+  return {env, fields, requests, config};
+}
+
+test("DNS mode, previous check and selected upstream are independent in all five languages", () => {
+  for (const lang of languages) {
+    const {env, fields, requests, config} = overviewDns(lang);
+    const draw = () => env.renderDnsOverview(env.lastStatus);
+    const t = env.t;
+    for (const key of ["smartDnsAi","catalogTitle","openInExpert","testProviders","dnsTestHint","defaultAiRoute",
+      "savedDoh","dnsWarning","dnsFailed","dnsPassed","selectedAi","fastestAi","localDnsOff","dnsUnchecked"]) {
+      assert.notEqual(t(key), key, lang + " " + key);
+    }
+    draw();
+    const ltr = value => ["ar","fa"].includes(lang) ? "\u2066" + value + "\u2069" : value;
+    assert.equal(fields.dnsActiveMode.textContent,t("externalDns") + " · " + ltr("192.0.2.2"));
+    assert.equal(fields.dnsUpstream.textContent,"dns.comss.one");
+    assert.equal(fields.dnsUpstreamLabel.textContent,t("savedDoh"));
+    assert.equal(fields.dnsCheck.textContent,t("dnsUnchecked"));
+    assert.equal(fields["qt-ai"]["aria-checked"],"true");
+    assert.equal(fields["qt-doh"]["aria-checked"],"false");
+    assert.equal(fields["qt-gaming"]["aria-checked"],"true");
+    Object.assign(config,{smartdns_mode:"local",mod_smartdns:1,smartdns_port:5354,smartdns_ai_provider:"dns-ai"});
+    for (const [status,health] of [["ok","ok"],["fail","down"],["warn","degraded"],["skip",""]]) {
+      env.lastStatus.last_selfcheck = {ts:"12:34:56",checks:[{id:"warp",status:"fail"},{id:"dns",status}]};
+      draw();
+      assert.equal(fields.dnsCheck.dataset.health,health);
+      assert.equal(fields.dnsCheck.textContent.includes(ltr("12:34:56")),!!health);
+    }
+    assert.equal(fields.dnsActiveMode.textContent,t("localSmartDns") + " " + ltr(":5354"));
+    assert.equal(fields.dnsUpstream.textContent,"dns.dns-ai.ru");
+    assert.equal(fields.dnsUpstreamLabel.textContent,t("aiDoh"));
+    config.mod_smartdns=0;
+    draw();
+    assert.equal(fields.dnsActiveMode.textContent,t("localDnsOff"));
+    config.smartdns_mode="system";
+    draw();
+    assert.equal(fields.dnsActiveMode.textContent,t("systemDns"));
+    env.disconnected=true;
+    draw();
+    assert.equal(fields.dnsCheck.dataset.health,"");
+    assert.equal(fields.dnsUpstream.textContent,"—");
+    assert.equal(fields.qtProvider.disabled,true);
+    assert.equal(requests.length,0);
+  }
+});
+
+test("the same explicit test fills both DNS views, ignores invalid timings and never changes the provider", async () => {
+  const {env, fields, requests, config} = overviewDns("en");
+  const ids = fields.qtProvider.options.map(o => o.value);
+  assert.deepEqual(ids,["comss","dns-ai","geohide-eu","astracat","magicdns","dagami"]);
+  env.renderDnsOverview(env.lastStatus);
+  let finish;
+  env.reply = new Promise(resolve => {finish = resolve;});
+  const run = env.window.testAiProviders();
+  await env.window.testAiProviders();
+  assert.equal(requests.length,1);
+  assert.ok(fields.testOverviewProviders.disabled && fields.btnTestAiProv.disabled && fields.dnsChart.hidden);
+  finish({ok:true, best:"geo", providers:[
+    {id:"comss",name:"<img>",ok:true,ms:50,code:"200"},
+    {id:"dns-ai",ok:false,ms:0,code:"503"},
+    {id:"geohide-eu",ok:true,ms:20,code:"200"},
+    {id:"astracat",ok:true,ms:-10},
+    {id:"magicdns",ok:true,ms:null},
+    {id:"dagami",ok:true,ms:Infinity},
+    {id:"<script>",ok:true,ms:0}
+  ]});
+  await run;
+  const chart = fields.dnsChart.innerHTML;
+  assert.equal((chart.match(/class="dns-sample/g) || []).length,6);
+  assert.equal((chart.match(/scaleX\(/g) || []).length,2);
+  assert.match(chart,/fastest[^>]*GeoHide EU/);
+  assert.match(chart,/selected[^>]*Comss.one/);
+  assert.match(chart,/HTTP 503/);
+  assert.doesNotMatch(chart,/<img>|<script>|Infinity|NaN/);
+  assert.match(fields.aiProvTestBox.innerHTML,/GeoHide EU/);
+  assert.ok(!fields.btnTestAiProv.disabled && !fields.testOverviewProviders.disabled && !fields.dnsChart.hidden);
+  config.smartdns_ai_provider = "dns-ai";
+  env.renderDnsOverview(env.lastStatus);
+  assert.match(fields.dnsChart.innerHTML,/selected[^>]*DNS-AI/);
+  assert.deepEqual(requests.map(([a])=>a), ["test_ai_providers"]);
+  env.reply = {ok:true,providers:ids.map(id=>({id,ok:false,code:"000",ms:0}))};
+  await env.window.testAiProviders();
+  assert.doesNotMatch(fields.dnsChart.innerHTML,/fastest|scaleX\(|0 ms/);
+  env.reply = {ok:false,providers:[]};
+  await env.window.testAiProviders();
+  assert.ok(fields.dnsChart.hidden && !fields.dnsSummary.hidden);
+  assert.equal(fields.dnsTestHint.textContent,env.t("providerError"));
+});
+
+test("overview toggles post one DNS setting at a time and keep the saved choice on failure", async () => {
+  const {env, fields, requests} = overviewDns("ru");
+  env.reply={ok:true};
+  for (const key of ["ai_enabled","doh_enabled","gaming_enabled","unknown"]) await env.window.toggleQuickSdns(key);
+  fields.qtProvider.value="dagami";
+  env.reply={ok:false,error:"busy"};
+  await env.window.changeQuickProvider("dagami");
+  assert.equal(fields.qtProvider.value,"comss");
+  await env.window.changeQuickProvider("invalid");
+  env.lastStatus.rollback_armed=true;
+  await env.window.toggleQuickSdns("ai_enabled");
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)),[
+    ["smartdns",{ai_enabled:0}], ["smartdns",{doh_enabled:1}], ["smartdns",{gaming_enabled:0}],
+    ["smartdns",{ai_provider:"dagami"}]
+  ]);
+});
+
+test("hidden expert grids do no work on overview polls and use the current snapshot on entry", () => {
+  const data = {present:true, families:[], boxes:[]};
+  const traffic = [], catalog = [];
+  const env = {activeTab:"overview", renderTraffic:d => traffic.push(d)};
+  vm.runInNewContext(panelPart("function renderD2kOverview", "function flowSpeed"), env);
+  env.renderD2kOverview(data);
+  assert.deepEqual(traffic, [data]);
+  const target = {classList:{toggle(){}}, getAttribute(){}, scrollIntoView(){}};
+  Object.assign(env, {
+    lastStatus:{d2k:data}, window:{innerWidth:1280}, TITLES:{d2k:["engine","engineHint"]},
+    t:load("ru").t, $:()=>target, document:{querySelectorAll:()=>[]},
+    syncSearchTimer(){}, renderD2kOverview:d => catalog.push(d)
+  });
+  vm.runInNewContext(panelPart("window.openTab =", "function openOverviewTab"),env);
+  env.window.openTab("d2k", true);
+  assert.equal(env.activeTab,"d2k");
+  assert.deepEqual(catalog,[data]);
 });
