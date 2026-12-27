@@ -21,8 +21,8 @@ set -- install.sh uninstall.sh bin/fsr LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.
   README.md README.en.md README.zh.md README.ar.md README.fa.md \
   etc/fsr.conf.example etc/lighttpd.conf.template etc/init.d/S96fsr etc/init.d/S97usque \
   etc/init.d/fsr.openwrt etc/ndm/114-fsr-fw.sh etc/presets/telegram.list \
-  etc/presets/youtube.list etc/presets/iptv.list etc/presets/custom.list etc/presets/exclude_clients.list \
-  scripts/lib.sh scripts/platform.sh scripts/opera-proxy.sh scripts/rollback-arm.sh \
+  etc/presets/youtube.list etc/presets/iptv.list etc/presets/custom.list etc/presets/exclude_clients.list etc/presets/geo_exit.list \
+  scripts/lib.sh scripts/platform.sh scripts/opera-routes.sh scripts/opera-proxy.sh scripts/rollback-arm.sh \
   scripts/rollback.sh scripts/routes-sync.sh scripts/selfcheck.sh scripts/smartdns-sync.sh \
   scripts/warp-country.sh scripts/warp-probe.sh scripts/updater.sh scripts/usque-openwrt.sh scripts/usque-watchdog.sh \
   www/index.html www/i18n.js www/cgi-bin/api.cgi www/assets.js www/manifest.json www/favicon.svg

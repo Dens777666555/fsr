@@ -439,9 +439,11 @@ cp -f "$SRC_DIR/bin/fsr" "$FSR_BIN/fsr"
 cp -f "$SRC_DIR/uninstall.sh" "$FSR_SHARE/uninstall.sh"
 chmod 755 "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE/uninstall.sh"
 
-for f in telegram.list youtube.list iptv.list exclude_clients.list custom.list; do
+for f in telegram.list youtube.list iptv.list exclude_clients.list custom.list geo_exit.list; do
   if [ ! -f "$FSR_PRESETS/$f" ] && [ -f "$SRC_DIR/etc/presets/$f" ]; then
-    cp "$SRC_DIR/etc/presets/$f" "$FSR_PRESETS/$f"
+    [ ! -L "$FSR_PRESETS/$f" ] || die "Небезопасный путь к списку $f."
+    cp "$SRC_DIR/etc/presets/$f" "$FSR_PRESETS/$f" || die "Не удалось сохранить $f."
+    [ "$f" != geo_exit.list ] || chmod 600 "$FSR_PRESETS/$f"
   fi
 done
 

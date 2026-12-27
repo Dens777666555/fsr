@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.6.1
+FSR_VERSION=0.6.2
 FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 
 fsr_ensure_run_dir() {
@@ -95,7 +95,7 @@ fsr_valid_conf_key() {
     SMARTDNS_GAMING_ENABLED|SMARTDNS_PORT|FSR_LOG_VERBOSE|WARP_AUTO_FAILOVER|\
     WARP_WATCHDOG|USQUE_TRANSPORT|USQUE_ENDPOINT|USQUE_PORT|USQUE_SNI|\
     WARP_EXIT_MODE|WARP_EXIT_COUNTRY|WARP_EXIT_FALLBACK|\
-    WARP_DONOR_SOCKS|OPERA_AUTO_FALLBACK|GOMEMLIMIT_MB|OPERA_ENABLED|OPERA_REGION)
+    WARP_DONOR_SOCKS|OPERA_AUTO_FALLBACK|GOMEMLIMIT_MB|OPERA_ENABLED|OPERA_REGION|OPERA_SCOPE|OPERA_VIA_WARP)
       return 0 ;;
     *)
       return 1 ;;
@@ -190,6 +190,8 @@ fsr_load_conf() {
   OPERA_ENABLED=0
   OPERA_REGION=EU
   OPERA_AUTO_FALLBACK=0
+  OPERA_SCOPE=geo
+  OPERA_VIA_WARP=1
   USQUE_ENDPOINT=""
   USQUE_PORT=""
   USQUE_SNI=""
@@ -225,7 +227,7 @@ fsr_load_conf() {
     esac
     case "$_k" in
       WARP_EXIT_MODE|WARP_EXIT_COUNTRY|WARP_EXIT_FALLBACK|\
-      USQUE_ENDPOINT|USQUE_PORT|USQUE_SNI|OPERA_AUTO_FALLBACK|WARP_DONOR_SOCKS)
+      USQUE_ENDPOINT|USQUE_PORT|USQUE_SNI|OPERA_AUTO_FALLBACK|OPERA_SCOPE|OPERA_VIA_WARP|WARP_DONOR_SOCKS)
         case "$_v" in *[!A-Za-z0-9.:_-]*) continue ;; esac ;;
     esac
     _v="$(fsr_sanitize_conf_val "$_v")"
@@ -252,6 +254,8 @@ fsr_load_conf() {
       SMARTDNS_PORT)           SMARTDNS_PORT="$_v" ;;
       FSR_LOG_VERBOSE)         FSR_LOG_VERBOSE="$_v" ;;
       WARP_AUTO_FAILOVER)      WARP_AUTO_FAILOVER="$_v" ;;
+      OPERA_SCOPE)             case "$_v" in geo|all) OPERA_SCOPE="$_v" ;; esac ;;
+      OPERA_VIA_WARP)          case "$_v" in 0|1) OPERA_VIA_WARP="$_v" ;; esac ;;
       OPERA_ENABLED)           case "$_v" in 0|1) OPERA_ENABLED="$_v" ;; esac ;;
       OPERA_REGION)            case "$_v" in EU|AM|AS) OPERA_REGION="$_v" ;; esac ;;
       WARP_WATCHDOG)           WARP_WATCHDOG="$_v" ;;
@@ -276,6 +280,8 @@ fsr_set_conf() (
   fsr_valid_conf_key "$key" || exit 1
   if [ "$key" = USQUE_SNI ] && [ -n "$2" ]; then fsr_valid_sni "$2" || exit 1; fi
   case "$key" in
+    OPERA_SCOPE) case "$2" in geo|all) ;; *) exit 1 ;; esac ;;
+    OPERA_VIA_WARP) case "$2" in 0|1) ;; *) exit 1 ;; esac ;;
     WARP_EXIT_MODE) case "$2" in auto|vpngate|wg|socks5) ;; *) exit 1 ;; esac ;;
     WARP_EXIT_COUNTRY) case "$2" in [A-Z][A-Z]|'') ;; *) exit 1 ;; esac ;;
     WARP_EXIT_FALLBACK) case "$2" in usque|opera) ;; *) exit 1 ;; esac ;;
@@ -467,6 +473,30 @@ fsr_clean_list() {
   }' "$file"
 }
 
+# A plain list of host names, never shell input or an IP prefix supplied
+# by a browser. Reject malformed files as a whole, including embedded spaces.
+fsr_geo_domains() (
+  _list="${1:-$FSR_PRESETS/geo_exit.list}"
+  [ ! -L "$_list" ] || exit 1
+  [ -e "$_list" ] || exit 0
+  [ -f "$_list" ] && [ -r "$_list" ] || exit 1
+  fsr_geo_filter < "$_list"
+)
+
+fsr_geo_filter() {
+  LC_ALL=C awk '
+    {sub(/#.*/, ""); sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, ""); host=tolower($0)}
+    !length(host) || seen[host]++ {next}
+    {
+      n=split(host, labels, ".")
+      if (++count>32 || n<2 || length(host)>253 || labels[n]!~/^([a-z][a-z]+|xn--[a-z0-9-]+)$/) exit 1
+      for (i=1; i<=n; i++) {
+        if (length(labels[i])>63 || labels[i]!~/^[a-z0-9-]+$/ || labels[i]~/^-|-$/) exit 1
+      }
+      print host
+    }'
+}
+
 # A snapshot is published only after every present file has been copied.
 # Recompute the inventory locally instead of following paths in a manifest.
 fsr_snapshot_manifest() (
@@ -498,6 +528,10 @@ fsr_snapshot_valid() (
   for _part in presets usque takeover; do
     [ ! -e "$1/$_part" ] || [ -d "$1/$_part" ] || exit 1
   done
+  # geo_exit.list is part of the sealed presets set, including an empty list.
+  if [ -e "$1/presets/geo_exit.list" ]; then
+    fsr_geo_domains "$1/presets/geo_exit.list" >/dev/null || exit 1
+  fi
   # Validate even legacy files before replacing any live settings.
   _actual="$(fsr_snapshot_manifest "$1")" || exit 1
   if [ -e "$1/manifest" ] || grep -qx 'FORMAT=2' "$1/meta.txt" 2>/dev/null; then
@@ -707,7 +741,7 @@ fsr_stop_pid() (
 # Runtime flags and probe candidates are private, atomic and never sourced.
 fsr_warp_state() (
   umask 077
-  case "$1" in warp-exit-failed|usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
+  case "$1" in warp-exit-failed|usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-endpoint|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
   [ ! -d "$FSR_RUN/$1" ] || exit 1
   tmp="$(mktemp "$FSR_RUN/$1.XXXXXX")" || exit 1
   trap 'rm -f "$tmp"' 0

@@ -21,6 +21,8 @@ USQUE_SNI=""              # fixed lowercase domain, empty lets the watchdog try 
 WARP_EXIT_MODE="auto"     # auto | vpngate | wg | socks5. Donor files are private, outside this config.
 WARP_EXIT_COUNTRY=""      # two uppercase letters for VPN Gate
 WARP_EXIT_FALLBACK="usque" # usque | opera (requires OPERA_AUTO_FALLBACK=1)
+OPERA_VIA_WARP="1"        # reach Opera endpoints via healthy WARP
+OPERA_SCOPE="geo"         # geo = geo_exit.list, all = all bypass groups. Fail-Open uses all.
 WARP_DONOR_SOCKS=""       # legacy one-shot test only, never put credentials here
 GOMEMLIMIT_MB="16"
 # Opera через opera0 (TCP) или локальный HTTP. Оба режима выключены по умолчанию.

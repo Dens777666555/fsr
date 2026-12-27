@@ -1,6 +1,6 @@
 <div dir="rtl">
 
-# FSR v0.6.1 — Free Smart Router
+# FSR v0.6.2 — Free Smart Router
 
 <p align="center" dir="ltr">
   <a href="README.md">Русский</a> ·
@@ -20,20 +20,22 @@
 
 لقطات من Chrome ببيانات تجريبية. [الخبير · محرّك D2K](docs/screenshots/expert-d2k.png) · [حالة الشبكة 12/15](docs/screenshots/health-issues.png) · [الهاتف](docs/screenshots/autopilot-mobile.png) · [العربية](docs/screenshots/desktop-ar.png) · [فارسی](docs/screenshots/mobile-fa.png)
 
+[نظرة عامة](docs/screenshots/foreign-overview.png) · [الخروج الخارجي](docs/screenshots/foreign-exit.png) · [فحص Brawl Stars](docs/screenshots/geo-service.png) · [فحص رابط واحد](docs/screenshots/geo-single.png) · [الهاتف من اليمين إلى اليسار](docs/screenshots/foreign-rtl.png)
+
 ## ماذا يضيف FSR إلى D2K وSmartDNS؟
 
 - **D2K ↔ WARP.** إذا تعذّر على D2K إيجاد خطة لموقع، حوّله بنقرة واحدة إلى Cloudflare WARP MASQUE المجاني. ويمكنك إعادته إلى D2K بنقرة أخرى.
 - **استقرار الاتصال.** يفحص منتقي عُقد WARP ‏54 زوجًا من العناوين والمنافذ. يدعم تمويه SNI وH3 وH2. يعيد Fail-Open المسار المباشر عند انقطاع النفق.
 - **بلد الخروج عبر WARP.** اختر بلدًا من قائمة VPN Gate المجانية، أو استخدم ملف WireGuard أو وكيل SOCKS5 يدعم UDP. تحقّق من البلد الذي تراه Cloudflare قبل تبديل النفق.
-- **احتياطي Opera Proxy.** فعّل التحويل التلقائي لينتقل اتصال TCP المحدد بشفافية إلى واجهة TUN ‏`opera0` عند تعطل WARP. لا تمر عبرها حركة UDP أو QUIC.
-- **فحص موقع.** أدخل نطاقًا أو اختر من بين [13 لعبة وخدمة](docs/screenshots/probe-menu.png). يعرض جدول واحد نتائج DNS والاتصال المباشر مع D2K وWARP.
+- **الخروج الخارجي.** اختر أوروبا (NL) أو الولايات المتحدة (US) أو آسيا (SG) وفعّل Opera عبر WARP. افتراضيًا تستخدم المواقع المدرجة فقط Opera وتحتفظ مجموعات YouTube وIPTV وTelegram باتصالات UDP وQUIC عبر WARP.
+- **فحص موقع.** أدخل نطاقًا أو اختر من بين [13 لعبة وخدمة](docs/screenshots/probe-menu.png). يعرض جدول واحد نتائج DNS والاتصال المباشر مع D2K وWARP. عند تشغيل `opera0` يُضاف عمود لنتائج Opera.
 - **SmartDNS بجوار AdGuard Home.** شغّل محلّلًا مستقلًا، وتحكّم بخدمات الذكاء الاصطناعي وDoH والألعاب، وقارن أزمنة استجابة ستة مزودين على رسم بياني.
 - **أجهزة المنزل.** استثنِ التلفاز أو الحاسوب من النفق عبر القائمة الحية. تعود الإعدادات بعد 60 ثانية إذا تعذّر على المتصفح تأكيد الاتصال عقب تغيير محمي.
 - **التدفقات الحية.** لا تظهر الأمواج إلا للحالات النشطة. في وضع الشتاء تشير كرة ثلج صغيرة إلى كل خطوة جديدة في اختيارات D2K.
 
 ## التثبيت السريع
 
-احفظ نسخة احتياطية من الإعدادات. بعد نشر v0.6.1 نزّل `fsr-v0.6.1.tar.gz` و`SHA256SUMS` من [الإصدار نفسه](https://github.com/Dens777666555/fsr/releases). نفّذ أوامر منصتك من مجلد التنزيل مع تعديل عنوان الموجّه ومنفذ SSH.
+احفظ نسخة احتياطية من الإعدادات. بعد نشر v0.6.2 نزّل `fsr-v0.6.2.tar.gz` و`SHA256SUMS` من [الإصدار نفسه](https://github.com/Dens777666555/fsr/releases). نفّذ أوامر منصتك من مجلد التنزيل مع تعديل عنوان الموجّه ومنفذ SSH.
 
 ### Keenetic / Netcraze · Entware
 
@@ -42,7 +44,7 @@
 <div dir="ltr">
 
 ```sh
-scp -O -P 222 fsr-v0.6.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.6.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -55,7 +57,7 @@ ssh -p 222 root@192.168.1.1
 <div dir="ltr">
 
 ```sh
-scp -O fsr-v0.6.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.6.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -69,8 +71,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.6.1 && tar -xzf fsr-v0.6.1.tar.gz -C fsr-0.6.1 &&
-cd fsr-0.6.1 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.6.2 && tar -xzf fsr-v0.6.2.tar.gz -C fsr-0.6.2 &&
+cd fsr-0.6.2 && sh install.sh --dry-run
 ```
 
 </div>
@@ -123,6 +125,8 @@ cd fsr-0.6.1 && sh install.sh --dry-run
 يقارن فحص الموقع DNS والاتصال المباشر عبر D2K وWARP ونطاقات CDN المرتبطة. يمكن تغيير المسار أو إعداد تقرير Markdown لمطوّر D2K. قد ينتج HTTP 403 عن قيود الوصول أو الحماية من الروبوتات. يشير HTTP 451 أو تنبيه صريح في أول 2 كيلوبايت إلى احتمال وجود قيد جغرافي.
 
 اختر [Fortnite](docs/screenshots/probe-fortnite.png) أو اكتب `brawl` للعثور على [Brawl Stars](docs/screenshots/probe-brawl-stars.png). يفحص الموجّه ثلاثة أو أربعة نطاقات ويب بالتتابع. يحفظ زر «إضافة إلى القائمة المخصصة (WARP)» عناوين IP للنطاقات المعلّمة بعلامة → WARP فقط. تظهر العلامة عند وجود مشكلة مباشرة أو تنبيه D2K ونجاح الاتصال عبر WARP. يُستبعد فشل DNS والنتائج الناقصة ونطاقات CDN المكتشفة. تُحدَّد خوادم UDP للمباريات أثناء اللعب وتخضع لقواعد مجموعة WARP/D2K.
+
+يشمل فحص Brawl Stars الرابط `https://store.supercell.com/brawlstars`. عند ظهور HTTP 403 أو 451 أو رسالة تقييد حسب البلد يمكنك الضغط على **فتح عبر خروج خارجي (أوروبا NL)**. الرمز 403 وحده لا يثبت وجود حظر جغرافي. يثبّت FSR ‏Opera عند الحاجة ويختار أوروبا للقائمة كلها ويُفعّل `geo` عبر اتصال WARP عامل ويضيف النطاقات المحددة فقط. لا تُضاف بقية نطاقات اللعبة ولا نطاقات CDN المكتشفة. أعد الفحص للمقارنة.
 
 [DNS وSmartDNS](docs/screenshots/expert-dns.png)
 
@@ -196,21 +200,27 @@ cd fsr-0.6.1 && sh install.sh --dry-run
 </details>
 
 <details>
-<summary><strong>Opera Proxy والتحويل الشفاف وسجل التشغيل</strong></summary>
+<summary><strong>الخروج الخارجي باستخدام Opera عبر WARP</strong></summary>
 
-اختر تثبيت Opera Proxy ضمن **الخبير ← النقل والحدود**. يتخطاه التثبيت العادي. يفحص FSR الحجم وترويسة ELF وقيمة SHA-256 المنشورة لمعالجات `arm64` و`armv7` و`mipsle` و`mips` وينبّه عند غياب القيمة. يستخدم Entware المسار `/opt/sbin/opera-proxy` وOpenWrt المسار `/usr/bin/opera-proxy`. يبقى الملف الموجود ويدعم التثبيت اليدوي في `/opt/bin/opera-proxy`.
+ضمن **الخبير ← النقل والحدود ← الخروج الخارجي** اختر **تثبيت بنقرة واحدة**. يتخطاه التثبيت العادي. يفحص FSR الحجم وترويسة ELF وقيمة SHA-256 المنشورة لمعالجات `arm64` و`armv7` و`mipsle` و`mips` وينبّه عند غياب القيمة. يستخدم Entware المسار `/opt/sbin/opera-proxy` وOpenWrt المسار `/usr/bin/opera-proxy`. يبقى الملف الموجود ويدعم التثبيت اليدوي في `/opt/bin/opera-proxy`.
 
-اختر أوروبا (EU) أو الأمريكتين (AM) أو آسيا (AS). فعّل الخدمة يدويًا أو استخدم `OPERA_AUTO_FALLBACK=1` لتشغيل الاحتياطي تلقائيًا عند Fail-Open. كلا الخيارين معطّل افتراضيًا. يتوقف عند عودة WARP ما شُغّل تلقائيًا فقط، ويستمر النفق اليدوي حتى تعطيله.
+اختر المنطقة وفعّل المفتاح. تشير NL وUS وSG إلى مواقع شائعة ويحدد Opera العنوان الفعلي. إذا دُعم الخيار `-server-selection first` يختار FSR أول عقدة من دون اختبار السرعة. تبدأ الإصدارات القديمة بدونه. يوجّه الخيار الافتراضي `OPERA_VIA_WARP=1` اتصالات الخدمة إلى شبكات Opera وعنوان IPv4 للعقدة المختارة عبر `usque0`. اختر `0` للاتصال المباشر.
+
+- **المواقع المحظورة جغرافيًا فقط** (`OPERA_SCOPE=geo`) يوجّه نطاقات `presets/geo_exit.list` عبر `opera0`. تبدأ القائمة فارغة. أضف النطاقات أو احذفها في **الخبير ← المجموعات ← محرر القوائم النصي**، نطاق واحد في السطر من دون مسار وبحد أقصى 32 نطاقًا. تُدرج القائمة في النسخ الاحتياطية والاستعادة. يخزّن FSR حتى ثمانية عناوين IPv4 عامة لكل اسم مدة خمس دقائق. قد تشترك مواقع أخرى في مسار واحد إذا تشاركت عنوان CDN، وقد لا يتطابق المسار عند اختلاف إجابة DNS.
+- **كل مجموعات التجاوز** (`OPERA_SCOPE=all`) يوجّه المجموعات والقائمة عبر `opera0` مع حفظ استثناءات LAN. ينقل Opera اتصالات TCP فقط. لا يعمل QUIC أو IPTV عبر UDP في هذا المسار.
+- **عند تعطل WARP** يتصل Opera المفعّل مباشرةً ويخدم كل المجموعات مؤقتًا. يعود النطاق المختار عند التعافي. يسمح `OPERA_AUTO_FALLBACK=1` للمراقب بتشغيل نسخة احتياطية حتى إذا كان المفتاح اليدوي مغلقًا. تتوقف هذه النسخة عند التعافي. المفتاحان مغلقان افتراضيًا.
 
 يحاول المثبّت جلب `hev-socks5-tunnel` عبر `opkg` أو `apk`. يحتاج الوضع الشفاف إلى دعم `-socks-mode` وواجهة TUN عاملة. يعطّل FSR التشغيل التلقائي لمثال `S99hev-socks5-tunnel` الجديد فقط على Entware ويترك الخدمات القائمة لمالكها.
 
-تحترم واجهة `opera0` استثناءات الشبكة وتمرّر الشبكات المحددة لـ YouTube وIPTV وTelegram والقوائم المخصصة عبر TCP CONNECT. لا تدعم UDP بما فيه QUIC وIPTV عبر UDP. مع `--adopt` يغيّر المراقب مسارات FSR فقط. عند غياب TUN أو HEV أو SOCKS5 استخدم وكيل HTTP المحلي `http://127.0.0.1:18080` في تطبيق على الموجّه نفسه. تبقى أجهزة الشبكة على مساراتها.
+في وضع `--adopt` لا يعيد FSR تشغيل `usque` الخارجي. عند غياب TUN أو HEV أو SOCKS5 استخدم وكيل HTTP المحلي `http://127.0.0.1:18080` في تطبيق على الموجّه نفسه. تبقى أجهزة الشبكة على مساراتها.
 
 **عند فشل التشغيل** راجع المرحلة والسبب في بطاقة Opera. جرّب منطقة أخرى عند انقضاء 12 ثانية أو ظهور خطأ API ‏801. افحص `127.0.0.1:18080` عند انشغال المنفذ وHEV وTUN عند تعطل الواجهة. يحاول FSR استعادة المنطقة السابقة ويعرض سبب فشل المنطقة التي جُرّبت.
 
 يقترح الفحص الذاتي التثبيت أو التفعيل عند فشل WARP أو YouTube أو التحذير من صفر قواعد. التثبيت والتفعيل خطوتان منفصلتان. يمكن بدء اختيار العقدة لـ usque المُدار ثم تطبيق النتيجة بشكل مستقل.
 
 يعرض `action=status` الحقل `active_tunnel` بقيمة `usque0` أو `opera0` أو `none`، وضمن `opera` الحقول `tun_installed` و`tun_up` و`tun_iface` و`mode`. المنطقة تخص الوكيل المختار. راجع `opera.last_reason` و`opera.last_region` و`opera.log_tail`. يحتفظ الملف الخاص `$FSR_RUN/opera-last.log` بآخر 30 حدثًا منقّحًا وتعرض اللوحة أحدث ثمانية.
+
+في وضع `geo` يبقى `active_tunnel` مساويًا لـ `usque0`. يعرض `scope` و`effective_scope` في `opera` النطاق المختار والفعلي، ويبيّن `via_warp` و`routes_ready` حالة المسارات، بينما يعرض `geo_count` و`geo_routed` عدد النطاقات المدرجة وعدد النطاقات التي لها مسارات.
 
 [Opera Proxy](https://github.com/Alexey71/opera-proxy/releases/latest) · [SOCKS5](https://github.com/Alexey71/opera-proxy/blob/v1.33.0/handler/socks.go)
 
@@ -219,14 +229,14 @@ cd fsr-0.6.1 && sh install.sh --dry-run
 <details>
 <summary><strong>التثبيت من Git والترقية عبر SSH وإدارة usque</strong></summary>
 
-بعد إتاحة وسم v0.6.1 يمكن لمستخدمي Entware جلب المصدر عبر Git بدل الأرشيف. وفّر مساحة في `/tmp` واستخدم مجلدًا جديدًا. عند توفر المصدر نفّذ `sh install.sh --dry-run` من جذره.
+بعد إتاحة وسم v0.6.2 يمكن لمستخدمي Entware جلب المصدر عبر Git بدل الأرشيف. وفّر مساحة في `/tmp` واستخدم مجلدًا جديدًا. عند توفر المصدر نفّذ `sh install.sh --dry-run` من جذره.
 
 <div dir="ltr">
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.6.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.1 &&
-cd /tmp/fsr-0.6.1 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.6.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.2 &&
+cd /tmp/fsr-0.6.2 && sh install.sh --dry-run
 ```
 
 </div>
@@ -255,7 +265,7 @@ sh install.sh --takeover-usque
 
 يتحقق FSR من SHA-256 له ولـ usque باستخدام `curl` مع HTTPS و`jq` و`sha256sum` و`tar` مع gzip أو `unzip`. يتوقف التحديث عند غياب القيمة أو عدم تطابقها. يأتي الملفان من إصدار GitHub نفسه دون فحص مستقل لتوقيع الناشر. يستخدم D2K وSmartDNS آلياتهما الخاصة.
 
-- يتحقق **FSR** من `fsr-<tag>.tar.gz` عبر `SHA256SUMS`. يجب أن يكون `install.sh` في الجذر أو داخل مجلد واحد مثل `fsr-0.6.1/`. تُرفض الروابط والمسارات المطلقة و`..` والملفات خارج الجذر. يبدأ التثبيت في الخلفية مع `--adopt`. يعني HTTP 202 بدء العملية وتُعاد الصفحة بعد ثماني ثوانٍ.
+- يتحقق **FSR** من `fsr-<tag>.tar.gz` عبر `SHA256SUMS`. يجب أن يكون `install.sh` في الجذر أو داخل مجلد واحد مثل `fsr-0.6.2/`. تُرفض الروابط والمسارات المطلقة و`..` والملفات خارج الجذر. يبدأ التثبيت في الخلفية مع `--adopt`. يعني HTTP 202 بدء العملية وتُعاد الصفحة بعد ثماني ثوانٍ.
 - يستخدم **D2K** محدّثه الأصلي على المنصتين وتأتي الحالة وملاحظات الإصدار من `update.json`.
 - يتطلب **usque** علامة `$FSR_ETC/usque.owned` التي تنشأ عند التثبيت أو التسليم الصريح على Entware. يفحص FSR ملف ZIP الخاص بالمعمارية مقابل `checksums.txt` ويستعيد البرنامج السابق عند فشل التشغيل. حدّث الأنفاق الخارجية من مديرها.
 - يلزم وجود **SmartDNS** مسبقًا. يقارن FSR الإصدار قبل وبعد `opkg update` و`opkg upgrade smartdns` أو `apk update` و`apk upgrade smartdns`. في الوضع المحلي ينفّذ أيضًا `smartdns-sync.sh apply` ويفحص مقبس UDP لعمليته. حدّث يدويًا عند وجود نسخة أخرى أو تفعيل خدمة OpenWrt النظامية.
@@ -283,14 +293,14 @@ sh install.sh --takeover-usque
 | Standard | 256 ميغابايت | D2K + WARP · `GOMEMLIMIT=16M` · Telegram عبر WARP افتراضيًا |
 | Full | 512+ ميغابايت | كل الوحدات، Telegram عبر WARP أو d2ktg · `GOMEMLIMIT=24M` |
 
-تعود نتائج Netcraze Titan SE إلى اختبارات ميدانية سابقة. تستخدم فحوص v0.6.1 بيانات تجريبية وشبكة Linux معزولة.
+تعود نتائج Netcraze Titan SE إلى اختبارات ميدانية سابقة. تستخدم فحوص v0.6.2 بيانات تجريبية وشبكة Linux معزولة.
 
 | المكوّن | الحالة |
 | --- | --- |
 | اللوحة وPWA والمظهر وD2K | اختُبر سابقًا على Netcraze Titan SE |
 | توجيه WARP وFail-Open واختيار المنافذ | اختُبر سابقًا على Netcraze Titan SE |
 | DNS خارجي وSmartDNS مستقل (نحو 7.5 ميغابايت VmRSS) | اختُبر سابقًا على Netcraze Titan SE |
-| اختبارات المحلّل وCSRF والاستعادة والقواعد والنسخ | 60/60 · `sh` + `busybox sh` |
+| اختبارات المحلّل وCSRF والاستعادة والقواعد والنسخ | 63/63 · `sh` + `busybox sh` |
 | الضغط على 128 و256 ميغابايت | بانتظار التحقق الميداني |
 | توجيه كامل الشبكة تلقائيًا إلى DNS المحلي | تحويل المنفذ 53 يدوي |
 
@@ -318,7 +328,7 @@ sh install.sh --takeover-usque
 
 يوقف FSR خدماته ويزيل المسارات المسجلة وخطافاته و`S97usque` المُدار. عند فشل الإيقاف أو التنظيف تبقى السكربتات للمحاولة مجددًا. يُحفظ `opera-proxy` المثبّت يدويًا والنفق الخارجي وD2K وAdGuard Home وSmartDNS الخارجي.
 
-**البناء من المستودع.** يقرأ السكربت الإصدار من `scripts/lib.sh` ويجمع قائمة ملفات محددة ويفحص الاستخراج بمدقّق التحديث. الناتجان `dist/fsr-v0.6.1.tar.gz` و`dist/SHA256SUMS`.
+**البناء من المستودع.** يقرأ السكربت الإصدار من `scripts/lib.sh` ويجمع قائمة ملفات محددة ويفحص الاستخراج بمدقّق التحديث. الناتجان `dist/fsr-v0.6.2.tar.gz` و`dist/SHA256SUMS`.
 
 <div dir="ltr">
 

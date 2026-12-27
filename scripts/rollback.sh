@@ -33,7 +33,9 @@ if [ -d "$src/presets" ]; then
   mkdir -p "$FSR_PRESETS" || exit 1
   for _f in "$src/presets"/*.list; do
     [ -e "$_f" ] || continue
-    fsr_restore_file "$_f" "$FSR_PRESETS/${_f##*/}" 644 || exit 1
+    _mode=644
+    [ "${_f##*/}" != geo_exit.list ] || _mode=600
+    fsr_restore_file "$_f" "$FSR_PRESETS/${_f##*/}" "$_mode" || exit 1
   done
   # Only prune routes after all lists in the saved set have been restored.
   for _f in "$FSR_PRESETS"/*.list; do
@@ -75,6 +77,9 @@ fi
 if [ -f "$src/fsr-smartdns.conf" ]; then
   fsr_restore_file "$src/fsr-smartdns.conf" "$FSR_ETC/smartdns.conf" 600 || ERR=1
 fi
+
+# DNS answers are temporary. Never reuse mappings from the superseded list.
+rm -f "$FSR_RUN/geo-resolved" || exit 1
 
 # Reload restored config and re-apply network & panel state honestly
 fsr_load_conf

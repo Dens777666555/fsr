@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=13"></script>
+  <script src="/i18n.js?v=14"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -987,7 +987,20 @@
     #probeResultBox :is(.probe-table,.probe-advice) .fail { color: var(--danger); }
     .probe-advice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
     .probe-advice p { flex: 1 1 240px; margin: 0; font-size: 13.5px; font-weight: 550; }
-    .probe-advice + .probe-note { margin-top: 8px; }
+    .probe-advice + .probe-note, .geo-action + .probe-note { margin-block-start: 8px; }
+    .probe-table.with-opera th:first-child { width:30%; }
+    .probe-table.with-opera td:last-child { width:19%; }
+    .geo-action {
+      margin-block-start:12px; padding:13px; background:var(--sub-bg); color:var(--text);
+      display:flex; align-items:center; gap:12px; flex-wrap:wrap; border-radius:14px;
+      font-size:13px; line-height:1.42; overflow-wrap:anywhere;
+    }
+    .geo-action > div { flex:1 1 280px; min-width:0; }
+    .geo-action p { margin:4px 0 0; }
+    .geo-action .btn { white-space:normal; overflow-wrap:anywhere; max-width:100%; justify-content:center; }
+    .geo-action.ok { color:var(--ok); }
+    .geo-action .fail { color:var(--danger); }
+    .geo-action .btn:disabled { opacity:.65; }
     @media (max-width: 680px) {
       #probeModal .sc-card { gap: 10px; }
       #probeDomainInp { font-size: 16px; }
@@ -1001,7 +1014,10 @@
       .probe-table td[data-col]::before { content: attr(data-col); display: block; color: var(--muted); font-size: 11.5px; }
       .probe-table .current { padding-inline: 6px; }
       .probe-advice { margin-top: 10px; gap: 7px; }
-      .probe-advice .btn { width: 100%; }
+      .probe-advice .btn, .geo-action .btn { width: 100%; }
+      .probe-table.with-opera tbody tr { grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:6px; }
+      .probe-table.with-opera th:first-child, .probe-table.with-opera td:last-child { width:auto; }
+      .geo-action { padding:10px; gap:8px; }
     }
     .sc-list {
       max-height: 52vh; max-height: 52dvh; overflow-y: auto; padding: 0 4px;
@@ -1072,7 +1088,7 @@
     .sc-actions { display:flex; flex-wrap:wrap; gap:8px; margin-block-start:8px; }
     .sc-actions .btn { min-width:0; flex:1 1 auto; justify-content:center; }
     #tab-expert .btn { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
-    .opera-card, .opera-controls {
+    .opera-card {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0;
     }
     .opera-card {
@@ -1081,8 +1097,58 @@
     }
     .opera-copy { flex: 1 1 290px; min-width: 0; line-height: 1.5; }
     .opera-copy h3 { font-size: 15px; margin-block-end: 2px; }
-    .opera-controls { max-width: 100%; }
-    .opera-controls .sel-mini { max-width: 100%; min-height: 34px; }
+    #operaCard { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; container-type:inline-size; }
+    #operaCard h3 { font-size:16px; line-height:1.35; margin:0 0 4px; }
+    #operaCard .exit-lead, .exit-power, .exit-summary { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+    .exit-power { font-weight:570; }
+    .exit-power .toggle-btn { --height:26px; --track:46px; }
+    #operaStatus { display:inline-flex; align-items:center; gap:6px; font-weight:550; line-height:1.4; }
+    #operaStatus::before { content:""; width:7px; height:7px; flex:none; border-radius:50%; background:currentColor; }
+    .foreign-choices { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .exit-options { display:grid; grid-template-rows:auto 1fr; gap:6px; min-width:0; }
+    .exit-options > span { font-weight:560; color:var(--muted); font-size:12.5px; }
+    .exit-options [role=group] {
+      display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
+      background:var(--sub-bg); padding:4px; gap:4px; border-radius:13px;
+    }
+    .exit-options button {
+      text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px;
+      min-height:62px; border:1px solid transparent; border-radius:10px; padding:8px 4px;
+      font:inherit; font-weight:580; color:var(--muted); background:transparent; line-height:1.25;
+      cursor:pointer; overflow-wrap:anywhere;
+    }
+    .exit-options button:not(:disabled):hover { background:var(--hover); color:var(--text); }
+    .exit-options button[aria-pressed=true] {
+      color:var(--text); background:var(--surface); border-color:var(--trace);
+      box-shadow:0 1px 3px var(--edge);
+    }
+    .theme-dark .exit-options button[aria-pressed=true] { background:#283a36; }
+    .exit-options small { color:var(--ok); font-size:11px; font-weight:520; }
+    .exit-options button:disabled { cursor:default; }
+    .exit-flag { display:block; width:27px; height:18px; border-radius:3px; box-shadow:0 0 0 1px var(--edge); }
+    .exit-summary { line-height:1.45; }
+    .exit-summary > div { flex:1 1 310px; }
+    .exit-summary .btn { display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex-shrink:0; }
+    .exit-probe { color:var(--ok); }
+    #operaMode { font-weight:560; }
+    #operaHint, #operaInstall { font-size:12.5px; }
+    .exit-advanced { border-block-start:1px solid var(--divider); padding-block-start:10px; }
+    .exit-advanced summary { color:var(--muted); cursor:pointer; width:fit-content; max-width:100%; }
+    .exit-advanced p { margin:6px 0 0; line-height:1.45; }
+    .exit-advanced .opera-auto { margin-block-start:10px; justify-content:space-between; }
+    .dns-opera-link { display:inline; color:inherit; background:none; border:0; font:inherit; cursor:pointer; padding:0; text-align:start; }
+    .dns-opera-link:hover { text-decoration:underline; text-underline-offset:3px; }
+    @container (max-width: 690px) {
+      .foreign-choices { grid-template-columns:1fr; gap:10px; }
+      .exit-summary .btn { justify-content:space-between; width:100%; }
+      #operaCard .exit-lead { justify-content:space-between; }
+      .exit-lead .opera-copy { flex-basis:180px; }
+    }
+    @container (max-width: 300px) {
+      .exit-options button { font-size:12px; padding-inline:2px; }
+      .exit-options small { font-size:10px; }
+      .exit-options [role=group] { gap:1px; padding:2px; }
+    }
     #tab-smartdns :is(#inpExtDns, #selAiProvider) { min-width: 0; flex: 1; }
     #btnTestAiProv { flex-shrink: 0; }
     .warp-result { font-weight:600; overflow-wrap:anywhere; }
@@ -1153,7 +1219,6 @@
     .opera-auto { display:flex; gap:8px; align-items:center; max-width:100%; }
     .opera-auto .toggle-btn:disabled { opacity:.5; cursor:not-allowed; }
     @media (max-width:600px) {
-      #tab-expert .opera-controls { width:100%; }
       #warpSniCustom { flex:1 1 100%; font-size:16px; }
       #warpSniPreset { flex:1 1 auto; min-width:0; font-size:16px; }
     }
@@ -1482,7 +1547,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.6.1</span>
+        <span id="fsrVersion" dir="ltr">v0.6.2</span>
       </div>
       <div class="rail-head">
         <div class="mode-switch">
@@ -1812,7 +1877,7 @@
             </header>
             <div class="dns-status">
               <span id="dnsActiveMode">—</span>
-              <span>Opera · <bdi id="dnsReserve">—</bdi></span>
+              <button class="dns-opera-link" type="button" data-act="opera_settings" aria-controls="operaCard">Opera · <bdi id="dnsReserve">—</bdi> <span aria-hidden="true">↗</span></button>
             </div>
             <div class="dns-body">
               <div class="dns-quick">
@@ -2017,6 +2082,12 @@
                 <strong>exclude_clients.list</strong>
                 <textarea id="edExclude" dir="ltr" class="preset-ed" style="margin-top:6px;" placeholder="# IP клиентов LAN" data-i18n-placeholder="clientsPlaceholder"></textarea>
                 <button class="btn btn-green" style="margin-top:8px;" onclick="savePreset('exclude_clients')" data-i18n="saveExcluded">Сохранить exclude_clients.list</button>
+              </div>
+              <div style="grid-column:1/-1">
+                <label for="edGeo"><strong><bdi>geo_exit.list</bdi></strong> · <span data-i18n="foreignTitle">Зарубежный выход (обход геоблока)</span></label>
+                <p class="muted" id="edGeoHint" data-i18n="geoEditor">По одному домену в строке, без пути и https://. До 32 доменов. Удалите строку, чтобы убрать сайт из списка.</p>
+                <textarea id="edGeo" dir="ltr" class="preset-ed" aria-describedby="edGeoHint" spellcheck="false" disabled></textarea>
+                <button type="button" class="btn btn-green" style="margin-top:8px;" id="saveGeo" data-act="save_geo" data-i18n="saveGeo" disabled>Сохранить geo_exit.list</button>
               </div>
             </div>
           </details>
@@ -2279,28 +2350,57 @@
           </section>
 
           <section id="operaCard" tabindex="-1" class="sub-pill opera-card" aria-labelledby="operaHeading">
-            <div class="opera-copy">
-              <div class="chip-bar">
-                <h3 id="operaHeading" data-i18n="operaTitle">Opera Proxy</h3>
-                <span class="pill-mini" id="operaStatus" role="status" data-i18n="loading">Загрузка...</span>
+            <div class="exit-lead">
+              <div class="opera-copy">
+                <h3 id="operaHeading" data-i18n="foreignTitle">Зарубежный выход (обход геоблока)</h3>
+                <span id="operaStatus" role="status" data-i18n="loading">Загрузка...</span>
               </div>
-              <div id="operaMode" hidden></div>
-              <div class="muted" id="operaHint" data-i18n="operaHint">Резерв для выбранных сайтов. Для прозрачного режима нужны SOCKS5 и hev-socks5-tunnel.</div>
-              <div id="operaInstall" class="warn-txt" hidden></div>
+              <div class="exit-power">
+                <span id="operaToggleLabel" hidden></span>
+                <button type="button" id="operaToggle" class="toggle-btn off" data-act="opera_toggle"
+                  role="switch" aria-checked="false" aria-labelledby="operaHeading" hidden disabled><span class="toggle-knob"></span></button>
+                <button type="button" class="btn btn-primary" id="operaInstallButton" data-act="opera_install" hidden disabled data-i18n="operaInstallButton">Установить в 1 клик</button>
+              </div>
             </div>
-            <div class="opera-controls">
-              <label for="operaRegion" data-i18n="operaRegion">Регион</label>
-              <select id="operaRegion" class="sel-mini" disabled>
-                <option value="EU" data-i18n="operaEU">Европа (EU)</option>
-                <option value="AM" data-i18n="operaAM">Америка (AM)</option>
-                <option value="AS" data-i18n="operaAS">Азия (AS)</option>
-              </select>
-              <button type="button" class="btn btn-blue" id="operaToggle" data-act="opera_toggle" disabled data-i18n="operaEnable">Включить</button>
-              <button type="button" class="btn btn-blue" id="operaInstallButton" data-act="opera_install" hidden disabled data-i18n="operaInstallButton">Установить Opera Proxy</button>
-              <div class="opera-auto">
-                <span id="operaAutoLabel" data-i18n="operaAuto">Авторезерв при отказе WARP</span>
-                <button type="button" class="toggle-btn off" id="operaAuto" data-act="opera_auto_fallback" role="switch" aria-checked="false" aria-labelledby="operaAutoLabel" disabled><span class="toggle-knob"></span></button>
+            <div class="foreign-choices">
+              <div class="exit-options">
+                <span id="operaRegionLabel" data-i18n="operaRegion">Регион</span>
+                <div id="operaRegion" role="group" aria-labelledby="operaRegionLabel">
+                  <button type="button" id="operaRegionEU" data-act="opera_region" data-v1="EU" aria-pressed="true" disabled>
+                    <svg class="exit-flag" viewBox="0 0 30 20" aria-hidden="true"><path fill="#ae1c28" d="M0 0h30v20H0z"/><path fill="#fff" d="M0 6.67h30v6.67H0z"/><path fill="#21468b" d="M0 13.33h30V20H0z"/></svg>
+                    <span data-i18n="operaEU">Европа (NL)</span>
+                  </button>
+                  <button type="button" id="operaRegionAM" data-act="opera_region" data-v1="AM" aria-pressed="false" disabled>
+                    <svg class="exit-flag" viewBox="0 0 30 20" aria-hidden="true"><path fill="#fff" d="M0 0h30v20H0z"/><path stroke="#b22234" stroke-width="1.54" d="M0 .77h30M0 3.85h30M0 6.92h30M0 10h30M0 13.08h30M0 16.15h30M0 19.23h30"/><path fill="#3c3b6e" d="M0 0h13v10.77H0z"/><path stroke="white" stroke-width="1.2" stroke-dasharray="1.2 1.2" d="M1 2h11M2 4h10M1 6h11M2 8h10"/></svg>
+                    <span data-i18n="operaAM">США (US)</span>
+                  </button>
+                  <button type="button" id="operaRegionAS" data-act="opera_region" data-v1="AS" aria-pressed="false" disabled>
+                    <svg class="exit-flag" viewBox="0 0 30 20" aria-hidden="true"><path fill="#fff" d="M0 0h30v20H0z"/><path fill="#df1235" d="M0 0h30v10H0z"/><path fill="#fff" d="M7 1.4a3.8 3.8 0 1 0 0 7.2 4.2 4.2 0 0 1 0-7.2"/><path stroke="#fff" stroke-width="1.2" stroke-linecap="round" d="M8.5 2.6h.1M6.5 4.3h.1M10.5 4.3h.1M7.2 6.5h.1M9.8 6.5h.1"/></svg>
+                    <span data-i18n="operaAS">Азия (SG)</span>
+                  </button>
+                </div>
               </div>
+              <div class="exit-options">
+                <span id="operaScopeLabel" data-i18n="geoScope">Что направлять через Opera</span>
+                <div id="operaScope" role="group" aria-labelledby="operaScopeLabel">
+                  <button type="button" id="operaScopeGeo" data-act="opera_scope" data-v1="geo" aria-pressed="true" disabled>
+                    <span data-i18n="geoOnly">Только сайты с геоблоком</span>
+                    <small data-i18n="geoRecommended">Рекомендуется</small>
+                  </button>
+                  <button type="button" id="operaScopeAll" data-act="opera_scope" data-v1="all" data-i18n="geoAll" aria-pressed="false" disabled>Все группы обхода</button>
+                </div>
+              </div>
+            </div>
+            <div class="exit-summary">
+              <div>
+                <div id="operaMode" hidden></div>
+                <div id="operaHint" class="muted"></div>
+                <div id="operaInstall" class="warn-txt" hidden></div>
+              </div>
+              <button type="button" class="btn btn-sm" data-act="probe_site">
+                <span id="operaCount"></span>
+                <span class="exit-probe" data-i18n="geoCheck">Проверить сайт</span>
+              </button>
             </div>
             <div id="operaProgress" class="opera-progress" hidden>
               <div id="operaStep" role="status" aria-atomic="true"></div>
@@ -2309,6 +2409,14 @@
                 <pre id="operaLogTail" dir="ltr"></pre>
               </details>
             </div>
+            <details class="exit-advanced">
+              <summary data-i18n="geoMore">Резерв при отказе WARP</summary>
+              <div class="opera-auto">
+                <span id="operaAutoLabel" data-i18n="operaAuto">Авторезерв при отказе WARP</span>
+                <button type="button" class="toggle-btn off" id="operaAuto" data-act="opera_auto_fallback" role="switch" aria-checked="false" aria-labelledby="operaAutoLabel" disabled><span class="toggle-knob"></span></button>
+              </div>
+              <p class="muted" data-i18n="geoBackupHint">Если WARP недоступен, Opera подключается напрямую и обслуживает все группы. После восстановления вернётся выбранный режим.</p>
+            </details>
           </section>
         </div>
 
@@ -2598,7 +2706,7 @@
       <div class="sc-head">
         <div>
           <h2 id="probeTitle" class="sc-title" data-i18n="siteDiag">Проверить сайт или сервис</h2>
-          <div class="sc-sub" data-i18n="siteHint">Сравните доступ с роутера напрямую и через WARP.</div>
+          <div class="sc-sub" data-i18n="siteHint">Сравните доступ напрямую, через WARP и через Opera, если она запущена.</div>
         </div>
         <button type="button" class="btn btn-icon" data-act="probe_close" aria-label="Закрыть" data-i18n-aria-label="close">✕</button>
       </div>
@@ -3239,7 +3347,7 @@
       let healthError = false, healthRevision = 0;
       const healthChanges = new Set([
         "toggle", "set_tg_backend", "smartdns", "set_warp_sni", "warp_apply", "set_transport",
-        "warp_reconnect", "warp_exit_apply", "opera_toggle", "opera_enable", "opera_region", "opera_auto_fallback",
+        "warp_reconnect", "warp_exit_apply", "opera_toggle", "opera_enable", "opera_region", "opera_auto_fallback", "opera_scope", "opera_geo_add",
         "d2k_start", "d2k_restart", "d2k_stop", "service_restart"
       ]);
 
@@ -3459,7 +3567,8 @@
         const auto = !!Number(op.auto_fallback);
         const failed = !op.running && (Number(op.enabled) || (auto && u.fail_open));
         const ready = op.installed && auto && !failed && !op.running && op.tun_installed === true;
-        const state = !op.installed ? t("operaMissing") : viaOpera ? "opera0" :
+        const split = op.tun_up && op.running && op.routes_ready && op.effective_scope === "geo";
+        const state = !op.installed ? t("operaMissing") : viaOpera || split ? "opera0" :
           op.running ? (op.tun_up ? t("noOperaRoute") : t("localProxyShort")) :
           failed ? t("reserveStopped") : auto ? t("standbyShort") : t("reserveOff");
         const reserve = $("reserveStatus"), badge = $("dnsReserve");
@@ -3467,8 +3576,20 @@
         reserve.textContent = viaOpera ? t("kpiOperaLive") :
           !op.installed || !(op.running || auto || failed) ? t("off") :
           ready ? [t("kpiReady"), region].filter(Boolean).join(" · ") : badge.textContent;
-        reserve.title = badge.title = ready ? t("operaStandby") : badge.textContent;
-        reserve.dataset.health = badge.dataset.health = !op.installed ? "" : viaOpera || ready ? "ok" :
+        if ((split || viaOpera) && op.effective_scope) {
+          const area = t({EU:"operaEU",AM:"operaAM",AS:"operaAS"}[region] || "operaTitle");
+          const summary = t(op.via_warp ? "geoActive" : "geoDirect", area);
+          const count = Number(op.geo_count) || 0, liveCount = Number(op.geo_routed);
+          const partial = liveCount < count;
+          const total = partial ? t("geoPartial",liveCount,count) : split ? t("geoCount",count) : t("geoAll");
+          badge.textContent = [area, op.via_warp ? "WARP" : t("directWan"), total].join(" · ");
+          const country = {EU:"NL", AM:"US", AS:"SG"}[region] || region;
+          const short = partial ? liveCount + "/" + count : split ? t("geoMini",count) : "";
+          reserve.textContent = [country, op.via_warp ? "WARP" : t("directWan"), short].filter(Boolean).join(" · ");
+          reserve.title = badge.title = summary + " · " + total;
+        } else reserve.title = badge.title = ready ? t("operaStandby") : badge.textContent;
+        reserve.dataset.health = badge.dataset.health = !op.installed ? "" :
+          (viaOpera || split) && Number(op.geo_routed) < Number(op.geo_count) ? "degraded" : viaOpera || split || ready ? "ok" :
           failed ? "down" : op.running || auto ? "degraded" : "";
       }
 
@@ -4106,6 +4227,7 @@
 
       function operaPendingStep(action, op, body, u) {
         if (action === "opera_install") return "operaDownloading";
+        if (action === "opera_scope") return "operaSaving";
         if (action === "opera_toggle" && !body.enable) return "operaStopping";
         if (action === "opera_auto_fallback" && !(body.enable && u.fail_open && !Number(op.enabled))) return "operaSaving";
         if (action === "opera_region" && !Number(op.enabled) && !u.fail_open) return "operaSaving";
@@ -4200,6 +4322,7 @@
         return transportAction(action);
       }
 
+      let operaScopeChoice = "";
       function renderOpera() {
         const op = lastStatus && lastStatus.opera;
         if (!op) return;
@@ -4208,34 +4331,57 @@
         const missing = !op.installed;
         const pending = !!transportBusy || !!lastStatus.rollback_armed;
         const transparent = op.tun_up === true && op.mode === "transparent";
-        const routed = transparent && lastStatus.active_tunnel === "opera0";
+        const routed = transparent && (op.routes_ready === true ||
+          (op.routes_ready == null && lastStatus.active_tunnel === "opera0"));
         const local = !missing && !transparent && (op.running || op.tun_installed === false);
+        const scope = operaScopeChoice || op.scope || "geo";
+        const actual = op.effective_scope || "all";
+        const region = operaChoice || op.region || "EU";
+        const active = t({EU:"operaEU",AM:"operaAM",AS:"operaAS"}[op.active_region || op.region] || "operaTitle");
         $("operaMode").hidden = !transparent && !local;
-        $("operaMode").textContent = transparent ? t(routed ? "operaTransparent" : "operaUnrouted") :
+        $("operaMode").textContent = transparent ? t(!routed ? "operaUnrouted" :
+          actual === "geo" ? "geoSplit" : op.scope === "geo" ? "geoFailOpen" : "operaTransparent") :
           local ? t("operaLocal") : "";
-        $("operaHint").textContent = t(transparent ? "operaTcpOnly" : local ? "operaLocalHint" : "operaHint");
+        $("operaHint").textContent = t(local ? "operaLocalHint" :
+          (routed ? actual === "geo" : scope === "geo") ? "foreignHint" : "operaTcpOnly");
         const state = transportBusy === "opera_install" ? "d2kInstalling" :
           op.running ? (op.fallback_active && (!op.mode || routed) ? "operaReserveLive" : "running") :
           missing ? "operaMissing" : enabled || (auto && lastStatus.usque && lastStatus.usque.fail_open) ? "operaFailed" :
           auto ? "operaStandby" : "off";
         const badge = $("operaStatus");
-        badge.textContent = t(state) + (op.running && op.active_region ? " · " + op.active_region : "");
-        badge.className = "pill-mini " + (transparent && !routed ? "warn-txt" : op.running ? "ok-txt" :
-          missing || state === "operaFailed" ? "warn-txt" : "muted");
+        badge.textContent = routed && op.effective_scope ?
+          t(op.via_warp ? "geoActive" : "geoDirect", active) :
+          t(state) + (op.running && op.active_region ? " · " + op.active_region : "");
+        const count = Number(op.geo_count) || 0;
+        if (routed && actual === "geo" && !count) $("operaMode").textContent = t("geoEmpty");
+        const partial = routed && Number(op.geo_routed) < count;
+        $("operaCount").textContent = partial ? t("geoPartial", Number(op.geo_routed), count) : t("geoCount", count);
+        $("operaCount").classList.toggle("warn-txt",partial);
+        badge.className = (transparent && !routed) || partial ? "warn-txt" : op.running ? "ok-txt" :
+          missing || state === "operaFailed" ? "warn-txt" : "muted";
         $("operaInstall").hidden = !missing && operaVerified !== false;
         $("operaInstall").textContent = missing ? t("operaInstall", isOpenWrt ? "/usr/bin/opera-proxy" : "/opt/sbin/opera-proxy",
           lastStatus && lastStatus.system && lastStatus.system.package_manager === "apk" ? "apk" : "opkg") : t("operaNoHash");
         $("operaInstallButton").hidden = !missing;
         $("operaInstallButton").disabled = pending || !missing;
         $("operaInstallButton").textContent = t(transportBusy === "opera_install" ? "d2kInstalling" : "operaInstallButton");
-        const region = $("operaRegion");
-        if (!transportBusy) region.value = enabled || auto ? op.region : (operaChoice || op.region);
-        region.disabled = missing || pending;
+        for (const code of ["EU","AM","AS"]) {
+          const option = $("operaRegion" + code);
+          option.disabled = pending || missing;
+          option.setAttribute("aria-pressed",String(code === region));
+        }
+        for (const code of ["geo","all"]) {
+          const option = $(code === "geo" ? "operaScopeGeo" : "operaScopeAll");
+          option.disabled = pending || missing;
+          option.setAttribute("aria-pressed",String(code === scope));
+        }
         const button = $("operaToggle");
-        button.hidden = missing && !enabled;
+        button.hidden = $("operaToggleLabel").hidden = missing && !enabled;
         button.disabled = pending || (missing && !enabled);
-        button.textContent = t(enabled ? "operaDisable" : auto ? "operaManual" : "operaEnable");
-        button.className = enabled ? "btn btn-red" : "btn btn-blue";
+        button.setAttribute("aria-checked", String(enabled));
+        button.classList.toggle("on",enabled);
+        button.classList.toggle("off",!enabled);
+        $("operaToggleLabel").textContent = t(enabled ? "on" : auto ? "operaManual" : "off");
         const fallback = $("operaAuto");
         fallback.disabled = pending || (!auto && missing);
         fallback.classList.toggle("on", auto);
@@ -4244,11 +4390,12 @@
         renderOperaProgress(op);
       }
 
-      async function transportAction(action) {
+      async function transportAction(action, choice) {
         if (transportBusy || !lastStatus || lastStatus.rollback_armed) return;
         const u = lastStatus.usque || {};
         const op = lastStatus.opera || {};
-        const region = $("operaRegion").value;
+        const region = action === "opera_region" ? choice : operaChoice || op.region || "EU";
+        const scope = operaScopeChoice || op.scope || "geo";
         const auto = !!Number(op.auto_fallback);
         const enabled = !!Number(op.enabled);
         let body = {};
@@ -4273,11 +4420,17 @@
             break;
 
           case "opera_install": if (op.installed) return; break;
-          case "opera_toggle": body = { enable: enabled ? 0 : 1, region }; break;
-          case "opera_auto_fallback": body = { enable: auto ? 0 : 1, region }; break;
+          case "opera_toggle": body = { enable: enabled ? 0 : 1, region, scope }; break;
+          case "opera_auto_fallback": body = { enable: auto ? 0 : 1, region, scope }; break;
           case "opera_region":
-            if (!enabled && !auto) { operaChoice = region; return; }
-            body = { region };
+            if (!["EU","AM","AS"].includes(choice) || !op.installed || choice === (operaChoice || op.region)) return;
+            if (!enabled && !auto) { operaChoice = choice; renderOpera(); return; }
+            body = { region:choice };
+            break;
+          case "opera_scope":
+            if (!["geo","all"].includes(choice) || !op.installed || choice === scope) return;
+            if (!enabled && !auto) { operaScopeChoice = choice; renderOpera(); return; }
+            body = { scope:choice };
             break;
           default: return;
         }
@@ -4321,7 +4474,7 @@
             if (typeof closeWarpProbeModal === "function") closeWarpProbeModal();
 
           } else {
-            operaChoice = "";
+            operaChoice = operaScopeChoice = "";
             lastStatus.opera = result.opera;
             if (action === "opera_install") operaVerified = result.verified;
           }
@@ -4338,7 +4491,6 @@
           poll();
         }
       }
-      $("operaRegion").addEventListener("change", () => transportAction("opera_region"));
 
       function render(data, refresh = false) {
         lastStatus = data;
@@ -5397,7 +5549,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.6.1");
+        $("fsrVersion").textContent = "v" + (data.version || "0.6.2");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -5843,7 +5995,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.6.1") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.6.2") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -5936,7 +6088,17 @@
         else if (direct.status === "warn") verdict = "svcDenied";
         else if (d2k.status === "warn") verdict = "svcD2k";
         else if (/^[45]/.test(direct.http_code)) verdict = "svcHttp";
-        return {domain, dns, direct, warp, d2k, verdict, eligible, listed:r.in_warp === true};
+        const opera = check("opera");
+        if (opera && !["ok","warn","fail","skip"].includes(opera.status)) return {domain, verdict:"checkError"};
+        const denied = c => ["403","451"].includes(c.http_code);
+        const signal = r.geoblock === true || denied(direct) ||
+          ((direct.status !== "ok" || r.in_warp === true) && (r.warp_geoblock === true || denied(warp)));
+        const geo = dns.status === "ok" && signal && r.in_geo !== true &&
+          domain.length <= 253 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain) &&
+          domain.split(".").every(part=>part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"));
+        const operaDenied = !!opera && (r.opera_geoblock === true || denied(opera));
+        return {domain, dns, direct, warp, d2k, opera, verdict, eligible:eligible && !r.in_geo, geo,
+          operaDenied, inGeo:r.in_geo === true, listed:r.in_warp === true};
       }
 
       function serviceCell(label, check, d2k) {
@@ -5972,33 +6134,41 @@
             note = t("svcBetter", count, rows.length);
             if (has("checkError") || has("dnsProblem")) note += " " + t(advice);
             const label = run.saving ? t("adding") : t("svcAdd", count);
-            button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${run.saving ? " disabled" : ""}>${esc(label)}</button>`;
+            button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${siteSaving || run.saving ? " disabled" : ""}>${esc(label)}</button>`;
           } else {
             note = t(advice);
             tone = advice === "svcHealthy" ? "ok" : "warn";
           }
         }
-        return `<div class="probe-advice"><p class="${tone}" role="status">${esc(note)}</p>${button}</div>` +
+        if (!count && !saved && rows.some(row=>row.inGeo) && rows.every(row=>row.inGeo || row.verdict === "svcReply")) {
+          note = t(rows.some(row=>row.inGeo && row.operaDenied) ? "geoAlsoDenied" : "geoAlready");
+          tone = rows.some(row=>row.inGeo && row.operaDenied) ? "warn" : "";
+        }
+        const offer = !run.geo?.saved && (count || !geoDomains(run).length || saved);
+        return (offer ? `<div class="probe-advice"><p class="${tone}" role="status">${esc(note)}</p>${button}</div>` : "") +
+          geoAdvice(run) +
           (run.service.game ? `<p class="probe-note">${esc(t("svcUdp"))}</p>` : "");
       }
 
       function serviceTable(run) {
         const {service,rows} = run;
-        const cols = [t("svcDomain"),"DNS",t("svcDirect"),"WARP",t("svcVerdict")];
+        const withOpera = rows.some(row => row.opera);
+        const cols = [t("svcDomain"),"DNS",t("svcDirect"),"WARP",...(withOpera ? ["Opera"] : []),t("svcVerdict")];
         const body = service.domains.map((domain, i) => {
           const row = rows[i], current = i === rows.length;
           const kind = !row ? (current ? "current" : "pending") : "";
           const label = row ? t(row.verdict) : current ? t("checking") : "—";
           const tone = !row ? "" : row.verdict === "checkError" ? "fail" :
             ["svcReply","inWarp"].includes(row.verdict) ? "ok" : "warn";
-          const route = row?.eligible ? ` <bdi class="via-warp">→ WARP</bdi>` :
+          const route = row?.inGeo ? ` · ${esc(t("geoAlready"))}` : row?.eligible ? ` <bdi class="via-warp">→ WARP</bdi>` :
             row?.listed && row.verdict !== "inWarp" ? ` · ${esc(t("svcListed"))}` : "";
           return `<tr class="${kind}">
             <th scope="row"><bdi dir="ltr">${esc(domain)}</bdi></th>
             ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k)}${serviceCell(cols[3],row?.warp)}
+            ${withOpera ? serviceCell("Opera",row?.opera) : ""}
             <td class="${tone}">${esc(label)}${route}</td></tr>`;
         }).join("");
-        return `<table class="probe-table" aria-label="${esc(service.name)}">
+        return `<table class="probe-table${withOpera ? " with-opera" : ""}" aria-label="${esc(service.name)}">
           <thead><tr>${cols.map(col=>`<th scope="col">${esc(col)}</th>`).join("")}</tr></thead>
           <tbody>${body}</tbody></table>` + (run.pending ? "" : serviceAdvice(run));
       }
@@ -6017,6 +6187,83 @@
       }
 
       let siteRun = null, siteFlight = null, siteSaving = false, probeTrigger;
+
+      // Derive the allowlist from this exact run, never a data attribute,
+      // an untrusted CDN suggestion, or a response for another domain.
+      function geoDomains(run) {
+        if (!run || run.pending) return [];
+        if (run.service) {
+          return run.service.domains.filter((name, i) => run.rows[i]?.geo && run.rows[i].domain === name);
+        }
+        const host = run.value.replace(/^https?:\/\//i,"").split(/[/:?#]/)[0].toLowerCase();
+        return serviceResult(host,run.single).geo ? [host] : [];
+      }
+
+      function geoAdvice(run) {
+        const domains = geoDomains(run);
+        if (!domains.length) return "";
+        const geo = run.geo;
+        if (geo?.saved) return `<div class="geo-action ok" role="status">
+          <div>${esc(t("geoSaved", domains.length))}${operaVerified === false ? `<p class="warn-txt">${esc(t("operaNoHash"))}</p>` : ""}</div>
+        </div>`;
+        const missing = lastStatus?.opera?.installed === false;
+        const unavailable = lastStatus?.usque?.fail_open || lastStatus?.usque?.up === false;
+        const busy = siteSaving || !!lastStatus?.rollback_armed || !!transportBusy;
+        const denied = run.service ? run.rows.some(row => row.geo && row.operaDenied) :
+          run.single?.opera_geoblock || run.single?.checks?.some(c => c.id==="opera" && ["403","451"].includes(c.http_code));
+        const label = geo?.step ? t(geo.step) : t("geoOpen");
+        const op = lastStatus?.opera;
+        const active = op?.via_warp && op.routes_ready && op.effective_scope === "geo" && op.active_region === "EU";
+        const note = unavailable ? t("apiGeoWarp") :
+          [denied ? t("geoAlsoDenied") : "", missing ? t("geoInstallHint") : "", t(active ? "geoListHint" : "geoActionHint")].filter(Boolean).join(" ");
+        return `<div class="geo-action">
+          <div><strong>${esc(t("geoMaybe"))}</strong> · <bdi dir="ltr">${esc(domains.join(", "))}</bdi>
+          <p class="probe-note">${esc(note)}</p>
+          ${geo?.error ? `<p class="fail" role="alert">${esc(requestError(geo.error))}</p>` : ""}</div>
+          <button type="button" class="btn btn-primary" data-act="probe_geo"${busy || unavailable ? " disabled" : ""}>${esc(label)}</button>
+        </div>`;
+      }
+
+      async function applyGeoExit() {
+        const run = siteRun, domains = geoDomains(run);
+        if (!domains.length || siteSaving || run.geo?.saved || transportBusy || lastStatus?.rollback_armed ||
+            lastStatus?.usque?.fail_open || lastStatus?.usque?.up === false) return;
+        siteSaving = true;
+        transportBusy = "probe_geo";
+        try {
+          if (lastStatus?.opera?.installed === false) {
+            run.geo = {step:"operaDownloading"};
+            showSiteProbe();
+            const install = await apiPost("opera_install",{});
+            if (!install?.ok || !install.opera?.installed) { run.geo = {error:install || {}}; return; }
+            lastStatus.opera = install.opera;
+            operaVerified = install.verified;
+            // Closing the modal cancels the remaining steps, not the installation.
+            if (siteRun !== run) return;
+          }
+          run.geo = {step:"geoWorking"};
+          showSiteProbe();
+          const result = await apiPost("opera_geo_add",{domains});
+          if (result?.opera && lastStatus) lastStatus.opera = result.opera;
+          if (result?.ok && result.armed && lastStatus) lastStatus.rollback_armed = true;
+          const op = result?.opera;
+          if (result?.ok && op?.tun_up === true && op.via_warp === true && op.routes_ready === true &&
+              op.effective_scope === "geo" && op.active_region === "EU" && op.geo_routed >= domains.length) {
+            run.geo = {saved:true};
+            presetsLoaded = false;
+            operaChoice = operaScopeChoice = "";
+            operaTask = null;
+          } else run.geo = {error:result?.ok ? {error:t("apiGeoResolve")} : result || {}};
+        } catch (_) {
+          run.geo = {error:{error:t("connectionError")}};
+        } finally {
+          siteSaving = false;
+          transportBusy = "";
+          if ($("probeModal").classList.contains("open")) showSiteProbe();
+          if (siteRun !== run && run.geo?.saved) toast(t("geoSaved",domains.length));
+          poll();
+        }
+      }
 
       function showSiteProbe() {
         const run = siteRun, input = $("probeDomainInp"), box = $("probeResultBox");
@@ -6062,12 +6309,13 @@
         probeTrigger?.focus();
       };
 
-      async function probeOne(domain) {
+      async function probeOne(domain, service) {
         const controller = new AbortController();
-        // Two 6s HTTP requests plus DNS and CGI overhead on a small router.
-        const timer = setTimeout(() => controller.abort(), 30000);
+        // Up to three bounded HTTP requests plus DNS and CGI overhead.
+        const timer = setTimeout(() => controller.abort(), 36000);
         try {
-          return await apiPost("probe_site", {domain}, controller.signal);
+          const target = service && domain === "store.supercell.com" ? {domain,path:"/brawlstars"} : {domain};
+          return await apiPost("probe_site", target, controller.signal);
         } catch (_) {
           return {ok:false, error:t("probeError")};
         } finally {
@@ -6091,7 +6339,7 @@
         if (siteFlight) await siteFlight;
         for (const domain of service ? service.domains : [value]) {
           if (siteRun !== run) return;
-          const result = await (siteFlight = probeOne(domain));
+          const result = await (siteFlight = probeOne(domain, service));
           siteFlight = null;
           if (siteRun !== run) return;
           if (service) run.rows.push(serviceResult(domain, result));
@@ -6135,6 +6383,7 @@
           dns: t("probeDns"),
           direct: t("probeDirect"),
           warp: t("probeWarp"),
+          opera: t("geoOperaExplain"),
           d2k: t("probeD2k")
         };
         const rows = (r.checks || []).map((c) => `
@@ -6142,12 +6391,22 @@
             <span class="sc-ico ${esc(c.status)}">${SC_ICONS[c.status] || "–"}</span>
             <div class="sc-body">
               <div class="sc-line1">
-                <span class="sc-name" style="font-size:13.5px;">${esc(message(c.title))}</span>
+                <span class="sc-name" style="font-size:13.5px;">${esc(c.id === "opera" ? t("geoOperaCheck") : message(c.title))}</span>
                 <span class="sc-detail" style="font-size:12.5px;font-weight:600;color:inherit;">${esc(message(c.detail))}</span>
               </div>
               ${PROBE_EXPLAIN[c.id] ? `<div class="sc-what" style="font-size:12px;opacity:0.95;margin-top:3px;">${PROBE_EXPLAIN[c.id]}</div>` : ''}
             </div>
           </div>`).join("");
+        const geo = geoAdvice(siteRun);
+        if (r.in_geo && !siteRun?.geo?.saved) {
+          const denied = r.opera_geoblock || r.checks?.some(c => c.id === "opera" && ["403","451"].includes(c.http_code));
+          box.innerHTML = rows + `<div class="geo-action" role="status">${esc(t("geoAlready"))}${denied ? " · " + esc(t("geoAlsoDenied")) : ""}</div>`;
+          return;
+        }
+        if (geo && (siteSaving || siteRun.geo?.saved || (r.action !== "warp" && !r.in_warp))) {
+          box.innerHTML = rows + geo;
+          return;
+        }
         let actBtn = "";
         const dirDet = ((r.checks || []).find((x) => x.id === "direct") || {}).detail || "";
         const d2kDet = ((r.checks || []).find((x) => x.id === "d2k") || {}).detail || "";
@@ -6180,7 +6439,7 @@
               ${cdnNote}
             </div>
             ${actBtn ? `<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">${actBtn}</div>` : ''}
-          </div>`;
+          </div>` + geo;
       }
       window.applyProbeWarp = async function (domain, reason, boxes, cdnStr) {
         const allList = [domain].concat((cdnStr || "").split(/\s+/).filter(Boolean));
@@ -6392,6 +6651,9 @@
             lastPresets = d;
             $("edCustom").value = d.lists.custom || "";
             $("edExclude").value = d.lists.exclude_clients || "";
+            const canEditGeo = typeof d.lists.geo_exit === "string";
+            $("edGeo").value = canEditGeo ? d.lists.geo_exit : "";
+            $("edGeo").disabled = $("saveGeo").disabled = !canEditGeo;
             renderPresetLists(d);
 
             presetsLoaded = true;
@@ -6400,12 +6662,16 @@
       };
 
       window.savePreset = async function (name) {
-        const content = name === "custom" ? $("edCustom").value : $("edExclude").value;
+        const geo = name === "geo_exit";
+        if (geo && ($("saveGeo").disabled || transportBusy || lastStatus?.rollback_armed)) return;
+        if (geo) $("saveGeo").disabled = true;
+        const content = geo ? $("edGeo").value : name === "custom" ? $("edCustom").value : $("edExclude").value;
         try {
           const r = await apiPost("presets", { name, content });
           toast(r.ok ? t("savedList", name) : requestError(r));
           if (r.ok) poll();
         } catch (_) { toast(t("saveError")); }
+        finally { if (geo) $("saveGeo").disabled = false; }
       };
 
       $("probeForm").addEventListener("submit", event => {
@@ -6484,6 +6750,8 @@
         else if (act === "probe_close") window.closeProbeModal();
         else if (act === "probe_reset") resetSiteProbe();
         else if (act === "probe_add_service") addServiceDomains();
+        else if (act === "save_geo" && !btn.disabled) window.savePreset("geo_exit");
+        else if (act === "probe_geo" && !btn.disabled) applyGeoExit();
         else if (act === "probe_service" && !siteRun && !siteSaving) {
           $("probeDomainInp").value = v1;
           window.runSiteProbe();
@@ -6495,7 +6763,12 @@
         else if (act === "open_groups") window.openGroupsTab();
         else if (act === "dns_settings") window.openSmartdnsSettings();
         else if (act === "open_catalog") openOverviewTab("d2k");
-        else if (act === "warp_settings") {
+        else if (act === "opera_settings") {
+          lastExpertTab = "expert";
+          window.setMode("expert");
+          $("operaCard").focus({preventScroll:true});
+          $("operaCard").scrollIntoView({block:"center"});
+        } else if (act === "warp_settings") {
           lastExpertTab = "expert";
           window.setMode("expert");
           const opera = lastStatus && lastStatus.active_tunnel === "opera0";
@@ -6530,8 +6803,8 @@
             nodeTest = Object.assign({}, nodeTest || {}, { best: { endpoint: v1, port: Number(v2), transport: v3 || "h3", latency_ms: Number(v4) || 1 } });
             transportAction("warp_apply");
           }
-        } else if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_sni_apply"].includes(act)) {
-          if (!btn.disabled) transportAction(act);
+        } else if (["opera_toggle", "opera_install", "opera_region", "opera_scope", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_sni_apply"].includes(act)) {
+          if (!btn.disabled) transportAction(act, v1);
         }
         else if (act === "restart_svc") window.restartService(v1);
         else if (act === "open_family") window.openFamModal(Number(v1));

@@ -1,4 +1,4 @@
-# FSR v0.6.1 — Free Smart Router
+# FSR v0.6.2 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -18,27 +18,29 @@
 
 Chrome 截图使用测试数据。 [专家模式 · D2K 引擎](docs/screenshots/expert-d2k.png) · [网络健康度 12/15](docs/screenshots/health-issues.png) · [手机界面](docs/screenshots/autopilot-mobile.png) · [العربية](docs/screenshots/desktop-ar.png) · [فارسی](docs/screenshots/mobile-fa.png)
 
+[概览](docs/screenshots/foreign-overview.png) · [境外出口](docs/screenshots/foreign-exit.png) · [荒野乱斗检测](docs/screenshots/geo-service.png) · [单个网址](docs/screenshots/geo-single.png) · [手机 RTL](docs/screenshots/foreign-rtl.png)
+
 ## FSR 为 D2K 和 SmartDNS 增加了什么
 
 - **D2K ↔ WARP。** D2K 找不到可用方案时，一键将网站切换至免费的 Cloudflare WARP MASQUE，之后也能一键切回。
 - **隧道恢复。** WARP 节点选择器检测 54 种地址和端口组合，支持 SNI 伪装、H3 和 H2。隧道断开时，Fail-Open 恢复直连。
 - **WARP 出口国家。** 从免费 VPN Gate 列表选择国家，或使用自己的 WireGuard 配置或支持 UDP 的 SOCKS5 代理。切换前可先查看 Cloudflare 识别的实际出口。
-- **Opera Proxy 备用通道。** 开启自动备用后，WARP 失效时，指定的 TCP 连接会透明切换到 `opera0` TUN。此通道不支持 UDP 和 QUIC。
-- **检查网站。** 输入域名或从 [13 个游戏和服务](docs/screenshots/probe-menu.png)中选择一项，在一张表中对比 DNS、D2K 直连和 WARP。
+- **境外出口。** 选择欧洲 (NL)、美国 (US) 或亚洲 (SG)，开启经 WARP 连接的 Opera。默认仅对列表内的网站使用 Opera。YouTube、IPTV 和 Telegram 组仍可通过 WARP 使用 UDP 和 QUIC。
+- **检查网站。** 输入域名或从 [13 个游戏和服务](docs/screenshots/probe-menu.png)中选择一项，在一张表中对比 DNS、D2K 直连和 WARP。`opera0` 运行时，表格中还会显示 Opera 检测结果。
 - **SmartDNS 与 AdGuard Home 共存。** 独立运行解析器，按需启用 AI、DoH 和游戏规则，在图表中比较六家服务商的响应时间。
 - **家庭设备。** 在实时列表中让电视或电脑绕过隧道。受保护的配置更改后，如果浏览器无法确认连通性，系统将在 60 秒后回滚。
 - **实时流量。** 只有计数非零的状态才会从球体延伸出波浪线。冬季模式下，小雪球会标出 D2K 的新步骤。
 
 ## 快速安装
 
-先备份路由器配置。v0.6.1 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.6.1.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
+先备份路由器配置。v0.6.2 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.6.2.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
 
 ### Keenetic / Netcraze · Entware
 
 需要安装 Entware 并允许 root 通过 SSH 登录。示例端口为 `222`。
 
 ```sh
-scp -O -P 222 fsr-v0.6.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.6.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -47,7 +49,7 @@ ssh -p 222 root@192.168.1.1
 22.03、23.05、24.10 使用 `opkg`，25.12 使用 `apk`。需要 `procd`、`fw4` 和 `nft`。若已由外部服务管理 `usque0`，请在两次运行安装脚本时都加上 `--adopt`。
 
 ```sh
-scp -O fsr-v0.6.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.6.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -57,8 +59,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.6.1 && tar -xzf fsr-v0.6.1.tar.gz -C fsr-0.6.1 &&
-cd fsr-0.6.1 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.6.2 && tar -xzf fsr-v0.6.2.tar.gz -C fsr-0.6.2 &&
+cd fsr-0.6.2 && sh install.sh --dry-run
 ```
 
 检查通过后，在当前目录执行 `sh install.sh`。将 `http://192.168.1.1:8095` 的地址换成路由器 LAN 地址后访问。**面板没有密码，仅限可信局域网访问。**
@@ -109,6 +111,8 @@ D2K 为常用网站寻找直连方案。当前探测显示阶段、时间、尝�
 网站检测比较 DNS、D2K 直连、WARP 及关联 CDN 域名。可根据结果切换路由，或给 D2K 作者生成 Markdown 报告。HTTP 403 也可能是权限或反机器人限制。HTTP 451 或响应前 2 KB 内的明确提示才会触发可能的地区限制提醒。
 
 选择 [Fortnite](docs/screenshots/probe-fortnite.png)，或输入 `brawl` 查找 [Brawl Stars](docs/screenshots/probe-brawl-stars.png)。路由器会依次检查 3–4 个网站域名。点击“添加到自定义列表 (WARP)”后，只保存标有 → WARP 的域名的 IP。这些域名直连异常或有 D2K 警告，且通过 WARP 得到了成功响应。DNS 解析失败、无检查结果的域名和自动发现的 CDN 均不会加入。对局的 UDP 服务器在游戏中动态分配，流量按 WARP/D2K 分组规则路由。
+
+荒野乱斗检测包括 `https://store.supercell.com/brawlstars`。如果出现 HTTP 403、451 或地区限制提示，可点击**使用境外出口打开（欧洲 NL）**。仅凭 403 无法确认地区限制。FSR 会按需安装 Opera，将整个列表的区域设为欧洲，在可用的 WARP 上启用 `geo`，仅添加标记的域名。其他游戏域名及检测到的 CDN 不会一并添加。再次检测即可比较响应。
 
 [DNS 与 SmartDNS](docs/screenshots/expert-dns.png)
 
@@ -182,21 +186,27 @@ WARP 开关控制 YouTube、IPTV 和自定义子网。Telegram 可单独选择�
 </details>
 
 <details>
-<summary><strong>Opera Proxy、透明备用通道与启动日志</strong></summary>
+<summary><strong>通过 WARP 连接 Opera 的境外出口</strong></summary>
 
-在**专家 → 传输与限制**中安装 Opera Proxy。普通安装不会下载它。对于 `arm64`、`armv7`、`mipsle` 和 `mips`，FSR 校验大小、ELF 头和已发布的 SHA-256，缺少校验和时会提醒。Entware 使用 `/opt/sbin/opera-proxy`，OpenWrt 使用 `/usr/bin/opera-proxy`。支持手动安装的 `/opt/bin/opera-proxy`，已有文件会保留。
+在**专家 → 传输与限制 → 境外出口**中点击**一键安装**。普通安装不会下载它。对于 `arm64`、`armv7`、`mipsle` 和 `mips`，FSR 校验大小、ELF 头和已发布的 SHA-256，缺少校验和时会提醒。Entware 使用 `/opt/sbin/opera-proxy`，OpenWrt 使用 `/usr/bin/opera-proxy`。支持手动安装的 `/opt/bin/opera-proxy`，已有文件会保留。
 
-选择欧洲（EU）、美洲（AM）或亚洲（AS）。可手动启用，或设置 `OPERA_AUTO_FALLBACK=1` 让守护进程在 Fail-Open 时启动备用通道。两种模式默认关闭。WARP 恢复时只会停止自动启动的实例，手动隧道会一直保留至关闭。
+选择区域并打开开关。NL、US、SG 是常见出口，实际地址由 Opera 分配。如果支持 `-server-selection first`，FSR 会直接使用首个节点并跳过测速，旧版则不传此参数。默认 `OPERA_VIA_WARP=1`，发往 Opera 服务网段和所选节点 IPv4 的流量经 `usque0` 转发。设为 `0` 可直连。
+
+- **仅限受地区限制的网站**（`OPERA_SCOPE=geo`）通过 `opera0` 转发 `presets/geo_exit.list` 中的域名。初始列表为空。在**专家 → 分组 → 列表文本编辑器**中可增删域名，每行一个，不含路径，最多 32 个。备份和回滚包含此列表。每个域名最多缓存八个公网 IPv4 地址，缓存时间为五分钟。共用 CDN 地址的其他网站可能走相同路由，不同的 DNS 解析结果则可能无法匹配。
+- **所有分流组**（`OPERA_SCOPE=all`）将各组及列表中的流量都转至 `opera0`，保留局域网排除规则。Opera 仅支持 TCP，无法传输 QUIC 和基于 UDP 的 IPTV。
+- **WARP 故障时**，已开启的 Opera 会改为直连并暂时接管所有组。WARP 恢复后，原有范围会自动恢复。设置 `OPERA_AUTO_FALLBACK=1` 后，即使手动开关关闭，守护进程也可启动备用实例，恢复后会停止该实例。两个开关默认均关闭。
 
 安装时会尝试通过 `opkg` 或 `apk` 安装 `hev-socks5-tunnel`。透明模式需要 `-socks-mode` 和可用的 TUN。Entware 上只禁用新安装的示例服务 `S99hev-socks5-tunnel` 的自启动，保留已有服务。
 
-透明接口 `opera0` 保留 LAN 排除规则，通过 TCP CONNECT 转发选定的 YouTube、IPTV、Telegram 和自定义子网。不支持 UDP，包括 QUIC 和基于 UDP 的 IPTV。在 `--adopt` 下守护进程只管理 FSR 路由。缺少 TUN、HEV 或 SOCKS5 时，可在路由器本机的应用中指定 HTTP 代理 `http://127.0.0.1:18080`。局域网客户端不会自动切换。
+在 `--adopt` 模式下，FSR 不重启外部 `usque`。缺少 TUN、HEV 或 SOCKS5 时，可在路由器本机的应用中指定 HTTP 代理 `http://127.0.0.1:18080`。局域网客户端不会自动切换。
 
 **启动失败时**，在 Opera 卡片查看当前步骤和原因。节点 12 秒超时或 API 返回 801 时请换区。端口被占用时检查 `127.0.0.1:18080`。接口失败时检查 HEV 和 TUN。切换失败后 FSR 会尝试恢复原区域。错误信息指向刚才尝试的区域。
 
 WARP 或 YouTube 失败或规则数为零时，自检会建议安装或启用备用服务。安装和启用分开操作。受管 usque 还可直接启动选点，结果需单独确认应用。
 
 `action=status` 返回 `active_tunnel`（`usque0`、`opera0` 或 `none`）和 `opera` 中的 `tun_installed`、`tun_up`、`tun_iface`、`mode`。区域表示所选代理区域。查看 `opera.last_reason`、`opera.last_region`、`opera.log_tail`。私有文件 `$FSR_RUN/opera-last.log` 最多保存 30 条脱敏事件。面板显示最后 8 条。
+
+在 `geo` 模式下，`active_tunnel` 仍为 `usque0`。`opera` 中的 `scope` 和 `effective_scope` 分别表示设置范围和实际范围，`via_warp` 和 `routes_ready` 反映当前路由状态，`geo_count` 和 `geo_routed` 分别表示列表域名总数和已建立路由的域名数。
 
 [Opera Proxy](https://github.com/Alexey71/opera-proxy/releases/latest) · [SOCKS5](https://github.com/Alexey71/opera-proxy/blob/v1.33.0/handler/socks.go)
 
@@ -205,12 +215,12 @@ WARP 或 YouTube 失败或规则数为零时，自检会建议安装或启用备
 <details>
 <summary><strong>从 Git 安装、通过 SSH 升级与 usque 管理权</strong></summary>
 
-v0.6.1 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
+v0.6.2 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.6.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.1 &&
-cd /tmp/fsr-0.6.1 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.6.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.2 &&
+cd /tmp/fsr-0.6.2 && sh install.sh --dry-run
 ```
 
 `--dry-run` 在写文件前使用 `ip route` 和 `ip rule` 检查端口以及 190–199 路由表冲突。默认通过 HTTPS 下载 usque 并校验 SHA-256。用 `USQUE_VERSION=v1.x.y sh install.sh` 指定标签。`--allow-unverified` 会关闭此保护。使用 `--adopt` 保留外部服务的原有管理权。
@@ -233,7 +243,7 @@ FSR 更新面板、CLI 和脚本。替换 `/opt/etc/init.d/S97usque` 前会检�
 
 FSR 为自身和 usque 校验 SHA-256，需要支持 HTTPS 的 `curl`、`jq`、`sha256sum` 和支持 gzip 的 `tar` 或 `unzip`。缺少或不匹配的校验和会中止更新。文件和校验和来自同一 GitHub 发行版，未另行验证发布者签名。D2K 与 SmartDNS 使用各自的更新机制。
 
-- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.6.1/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
+- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.6.2/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
 - **D2K** 在两个平台上都使用自己的更新脚本。状态和发行说明来自 `update.json`。
 - **usque** 需要安装或在 Entware 手动接管时生成的 `$FSR_ETC/usque.owned`。FSR 根据 `checksums.txt` 校验对应架构的 ZIP，重启失败时恢复原程序。外部隧道由原管理者更新。
 - **SmartDNS** 必须已安装。FSR 比较执行 `opkg update` 和 `opkg upgrade smartdns` 或 `apk update` 和 `apk upgrade smartdns` 前后的版本。在本地模式还会执行 `smartdns-sync.sh apply` 并验证自身进程的 UDP 套接字。若存在其他实例或 OpenWrt 启用了系统 SmartDNS，请手动更新。
@@ -261,14 +271,14 @@ FSR 使用 POSIX sh、jq 和 lighttpd 或 uhttpd。面板自身约占 1.5–2 MB
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram 默认使用 WARP |
 | Full | 512+ MB | 全部模块，Telegram 可走 WARP 或 d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE 的结果来自此前实机测试。v0.6.1 使用测试数据和隔离的 Linux 网络进行验证。
+Netcraze Titan SE 的结果来自此前实机测试。v0.6.2 使用测试数据和隔离的 Linux 网络进行验证。
 
 | 组件 | 状态 |
 | --- | --- |
 | 面板、PWA、主题和 D2K | 此前已在 Netcraze Titan SE 实机测试 |
 | WARP 路由、Fail-Open、端口选择 | 此前已在 Netcraze Titan SE 实机测试 |
 | 外部 DNS、独立 SmartDNS（约 7.5 MB VmRSS） | 此前已在 Netcraze Titan SE 实机测试 |
-| 解析器、CSRF、回滚、规则和备份自动测试 | 60/60 · `sh` + `busybox sh` |
+| 解析器、CSRF、回滚、规则和备份自动测试 | 63/63 · `sh` + `busybox sh` |
 | 128/256 MB 负载 | 待实机验证 |
 | 局域网自动使用本地 DNS | 需手动设置 53 端口转发 |
 
@@ -296,7 +306,7 @@ Netcraze Titan SE 的结果来自此前实机测试。v0.6.1 使用测试数据�
 
 FSR 停止自己的服务并清理记录的路由、钩子和受管的 `S97usque`。停止或清理失败时会保留脚本以便重试。手动安装的 `opera-proxy`、外部隧道、D2K、AdGuard Home 和第三方 SmartDNS 会保留。
 
-**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.6.1.tar.gz` 和 `dist/SHA256SUMS`。
+**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.6.2.tar.gz` 和 `dist/SHA256SUMS`。
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)

@@ -238,7 +238,35 @@ fsr_warp_trace() {
   [ -f "$FSR_RUN/working" ] || return 1
   printf 'warp=on\nloc=NL\ncolo=AMS\n'
 }
-curl() { return 1; }
+nslookup() {
+  printf 'Name: %s\n' "$1"
+  case "$1" in
+    store.supercell.com) printf 'Address: 93.184.216.34\nAddress: 127.0.0.1\n' ;;
+    *) printf 'Address: 172.16.0.3\n' ;;
+  esac
+}
+timeout() {
+  if [ "$2" = nslookup ]; then shift 2; nslookup "$@"; else command timeout "$@"; fi
+}
+curl() {
+  target=""
+  device=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -o) shift; target="$1" ;;
+      --interface) shift; device="$1" ;;
+      https://store.supercell.com*) break ;;
+    esac
+    shift
+  done
+  [ "$#" -gt 0 ] && [ -n "$target" ] || return 1
+  if [ "$device" = opera0 ]; then
+    printf '200 0.1 12'
+  else
+    echo 'block access from your country' > "$target"
+    printf '403 0.2 32'
+  fi
+}
 fsr_restart_usque() { touch "$FSR_RUN/foreign-restart"; return 1; }
 nft() {
   if [ "$1" = -f ] && [ -e "$FSR_RUN/reject-once" ]; then
@@ -413,9 +441,191 @@ OBSERVE
   "$routes" down
   echo 'PASS: real route switching on automatic Opera fallback and external WARP recovery'
 
+  # Split egress. Exercise the kernel's LAN lookup, local SO_BINDTODEVICE
+  # lookup, service source selection and exact ledger cleanup on both stacks.
+  split_test() {
+    token=fixture-token
+    ip rule add from 192.0.2.50 to 203.0.113.1 lookup 198 priority 1495
+    ip route add 77.111.244.0/22 dev wan-test metric 947
+    touch "$FSR_RUN/opera/endpoint" "$FSR_RUN/working"
+    rm -f "$FSR_RUN/opera/legacy"
+    for body in '{"domains":[]}' '{"domains":["127.0.0.1"]}' '{"domains":["example.com\nother.test"]}' \
+      '{"domains":["a..b"]}' '{"domains":["-z.test"]}' '{"domains":["a.test","b.test","c.test","d.test","e.test"]}'; do
+      cgi POST opera_geo_add "$body"
+      expect_failure 400
+    done
+    cgi POST opera_scope '{"scope":"broken"}'
+    expect_failure 400
+    for body in '{"content":"x.example/evil"}' '{"content":"10.0.0.1"}' '{"content":false}' '{"content":"evil\u0000.test"}'; do
+      cgi POST presets "$(printf '%s' "$body" | jq -c '.name="geo_exit"')"
+      expect_failure 400
+    done
+    token=wrong cgi POST presets '{"name":"geo_exit","content":""}'
+    expect_failure 403
+    token=wrong cgi POST opera_geo_add '{"domains":["store.supercell.com"]}'
+    expect_failure 403
+    mkdir "$FSR_RUN/update.lock"
+    cgi POST opera_geo_add '{"domains":["store.supercell.com"]}'
+    expect_failure 409
+    rmdir "$FSR_RUN/update.lock"
+    [ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/opera-proxy.pid" ]
+    mock_tun
+    cgi POST opera_geo_add '{"domains":["store.supercell.com","store.supercell.com"]}'
+    jq -e '.ok and .armed and .opera.enabled==1 and .opera.active_region=="EU"
+      and .opera.scope=="geo" and .opera.effective_scope=="geo" and .opera.via_warp
+      and .opera.routes_ready and .opera.geo_count==1 and .opera.geo_routed==1' "$box/json" >/dev/null
+    confirm_change
+    wait "$mock_id"
+    tun_pid="$(cat "$FSR_RUN/opera-tun.pid")"
+    op_pid="$(cat "$FSR_RUN/opera-proxy.pid")"
+    tr '\000' '\n' < "/proc/$op_pid/cmdline" | tail -n 2 | tr '\n' ' ' | grep -qx -- '-server-selection first '
+    grep -qx store.supercell.com "$FSR_PRESETS/geo_exit.list"
+    [ "$(grep -cx store.supercell.com "$FSR_PRESETS/geo_exit.list")" = 1 ]
+    [ "$(stat -c '%a' "$FSR_RUN/opera-warp.applied")" = 600 ]
+    cgi GET status
+    jq -e '.active_tunnel=="usque0" and .opera.via_warp and .usque.rules_count==4 and .opera.geo_count==1
+      and .config.opera_scope=="geo" and .config.opera_via_warp==1' "$box/json" >/dev/null
+    if grep -Fq 45.60.12.34 "$box/json" "$FSR_RUN/opera-last.log"; then exit 1; fi
+    check_route usque0
+    for dest in 45.60.12.34 77.111.245.7 185.26.182.5; do
+      ip -4 route get "$dest" | grep -q 'dev usque0 .*src 172.16.0.2'
+    done
+    ip route get 45.60.12.34 from 192.0.2.8 iif br-lan | grep -q 'dev wan-test'
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    ip route get 93.184.216.34 from 192.0.2.4 iif br-lan | grep -q 'dev wan-test'
+    ip route get 93.184.216.34 | grep -q 'dev wan-test'
+    ip route get 93.184.216.34 oif opera0 | grep -q 'dev opera0'
+    for dest in 198.51.101.7 198.51.102.9 198.51.103.3; do
+      ip route get "$dest" from 192.0.2.8 iif br-lan | grep -q 'dev usque0'
+    done
+    ip rule show | grep -q '^1495:.*93.184.216.34 lookup 19[0-7]$'
+    for action in fw sync reconcile; do "$routes" "$action"; done
+    if [ "$TEST_PLATFORM" = openwrt ]; then
+      [ "$(nft list table inet fsr_test_peer)" = "$peer" ]
+      [ "$(nft list table inet fsr_masque | grep -c masquerade)" = 2 ]
+    else
+      for tun in usque0 opera0; do
+        iptables -C FORWARD -i br-lan -o "$tun" -m comment --comment fsr-masque -j ACCEPT
+        iptables -t nat -C POSTROUTING -o "$tun" -m comment --comment fsr-masque -j MASQUERADE
+      done
+    fi
+
+    # DNS failures, repeated clicks, a 403 with a geographic body and a
+    # successful Opera request must not change unrelated groups.
+    cgi POST probe_site '{"domain":"store.supercell.com"}'
+    jq -e '.ok and .in_geo and .geoblock and .opera_geoblock==false
+      and any(.checks[]; .id=="opera" and .status=="ok" and .http_code=="200")' "$box/json" >/dev/null
+    cgi POST opera_geo_add '{"domains":["store.supercell.com","bad.example"]}'
+    expect_failure 422
+    if grep -q bad.example "$FSR_PRESETS/geo_exit.list"; then exit 1; fi
+    cgi POST opera_geo_add '{"domains":["store.supercell.com"]}'
+    confirm_change
+    [ "$(grep -cx store.supercell.com "$FSR_PRESETS/geo_exit.list")" = 1 ]
+    [ "$(ip rule show | grep -c '^1495:.*93.184.216.34')" = 1 ]
+    [ "$(ip rule show | grep -c '^1485:.*to .*iif lo lookup')" = 3 ]
+    cgi POST opera_scope '{"scope":"all"}'
+    jq -e '.opera.effective_scope=="all" and .opera.via_warp' "$box/json" >/dev/null
+    confirm_change
+    check_route opera0
+    ip route get 198.51.101.1 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    ip route get 45.60.12.34 | grep -q 'dev usque0'
+    cgi POST opera_scope '{"scope":"geo"}'
+    confirm_change
+    check_route usque0
+
+    # A deliberate removal through the existing editor must take effect immediately.
+    cgi GET presets
+    jq -e '.ok and (.lists.geo_exit|contains("store.supercell.com"))' "$box/json" >/dev/null
+    cgi POST presets '{"name":"geo_exit","content":""}'
+    confirm_change
+    [ "$(stat -c '%a' "$FSR_PRESETS/geo_exit.list")" = 600 ]
+    if ip rule show | grep -q '^1495:.*93.184.216.34'; then exit 1; fi
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev wan-test'
+    cgi POST presets '{"name":"geo_exit","content":"store.supercell.com\nbad.example"}'
+    confirm_change
+    cgi GET status
+    jq -e '.opera.geo_count==2 and .opera.geo_routed==1' "$box/json" >/dev/null
+    ln "$FSR_RUN/active-tunnel" "$box/before-retry"
+    "$watchdog"
+    [ "$(stat -c '%i' "$FSR_RUN/active-tunnel")" = "$(stat -c '%i' "$box/before-retry")" ]
+    rm "$box/before-retry"
+    # A genuinely missing policy for a resolved host still needs repair.
+    geo_tab="$(awk '$1==1495 && $3=="93.184.216.34" {print $4}' "$FSR_RUN/routes.applied")"
+    ip rule del from 192.0.2.0/24 to 93.184.216.34 lookup "$geo_tab" priority 1495
+    "$watchdog"
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    cgi POST presets '{"name":"geo_exit","content":"# example\nstore.supercell.com"}'
+    confirm_change
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    fsr_set_conf OPERA_VIA_WARP 0
+    "$routes" sync
+    [ ! -e "$FSR_RUN/opera-warp.applied" ]
+    ip route get 45.60.12.34 | grep -q 'dev wan-test'
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    fsr_set_conf OPERA_VIA_WARP 1
+    "$routes" sync
+    ip route get 45.60.12.34 | grep -q 'dev usque0 .*src 172.16.0.2'
+
+    # A dead WARP with its link still up must not capture Opera itself.
+    rm "$FSR_RUN/working"
+    "$watchdog"
+    "$watchdog"
+    check_route opera0
+    [ ! -e "$FSR_RUN/opera-auto" ] && [ ! -e "$FSR_RUN/opera-warp.applied" ]
+    cgi GET status
+    jq -e '.usque.fail_open and .opera.scope=="geo" and .opera.effective_scope=="all"
+      and (.opera.via_warp|not)' "$box/json" >/dev/null
+    cgi POST opera_geo_add '{"domains":["new.test"]}'
+    expect_failure 409
+    ip route get 45.60.12.34 | grep -q 'dev wan-test'
+    touch "$FSR_RUN/working"
+    "$watchdog"
+    check_route usque0
+    [ "$tun_pid" = "$(cat "$FSR_RUN/opera-tun.pid")" ] && [ "$op_pid" = "$(cat "$FSR_RUN/opera-proxy.pid")" ]
+    [ ! -e "$FSR_RUN/foreign-restart" ]
+    ip addr del 172.16.0.2/32 dev usque0
+    ip addr add 172.16.0.8/32 dev usque0
+    "$routes" connect
+    ip route get 45.60.12.34 | grep -q 'dev usque0 .*src 172.16.0.8'
+    ip addr del 172.16.0.8/32 dev usque0
+    ip addr add 172.16.0.2/32 dev usque0
+    "$routes" reconcile
+    ip route get 45.60.12.34 | grep -q 'dev usque0 .*src 172.16.0.2'
+    svc="$(awk 'NR==1 {print $4}' "$FSR_RUN/opera-warp.applied")"
+    ip route add 45.60.12.34/32 dev wan-test table "$svc" metric 903
+    # A peer reusing the table cannot divert unrelated router traffic.
+    ip route add default dev br-lan table "$svc" metric 972
+    ip route get 93.184.216.34 | grep -q 'dev wan-test'
+    cgi POST opera_enable '{"enable":0}'
+    confirm_change
+    check_stopped
+    [ ! -e "$FSR_RUN/opera-warp.applied" ] && [ ! -e "$FSR_RUN/opera-endpoint" ]
+    if ip rule show | grep -Eq '^(1485|1489):|^1495:.*93.184.216.34'; then exit 1; fi
+    ip rule show | grep -q '^1495:.*203.0.113.1 lookup 198$'
+    ip route show table "$svc" | grep -q '^45.60.12.34 dev wan-test .*metric 903'
+    if ip route show table "$svc" | grep -q usque0; then exit 1; fi
+    ip route show | grep -q '77.111.244.0/22 dev wan-test .*metric 947'
+    ip rule del from 192.0.2.50 to 203.0.113.1 lookup 198 priority 1495
+    ip route del default dev br-lan table "$svc" metric 972
+    ip route del 45.60.12.34/32 dev wan-test table "$svc" metric 903
+    ip route del 77.111.244.0/22 dev wan-test metric 947
+    echo "PASS: $TEST_PLATFORM geo isolation, live service sources, route recovery and peer-safe cleanup"
+  }
+  echo 1 > /proc/sys/net/ipv4/ip_forward
+  ip link add wan-test type dummy
+  ip link set wan-test up
+  ip addr add 203.0.113.99/24 dev wan-test
+  ip route add default dev wan-test metric 600
+  ip addr add 172.16.0.2/32 dev usque0
+  mkdir -p "$FSR_RUN/opera"
+  split_test
+  "$routes" down
   TEST_PLATFORM=keenetic_entware
   iptables -I FORWARD -i br-lan -o usque0 -m comment --comment peer-rule -j ACCEPT
   "$routes" up usque0
+  split_test
+  touch "$FSR_RUN/opera/legacy"
+  fsr_set_conf OPERA_SCOPE all
   mock_tun
   "$manager" start AM
   check_tun
@@ -429,6 +639,8 @@ OBSERVE
   if iptables-save | grep 'fsr-masque' | grep -q opera0; then exit 1; fi
   "$routes" down
   iptables -D FORWARD -i br-lan -o usque0 -m comment --comment peer-rule -j ACCEPT
+  ip link del wan-test
+  ip addr del 172.16.0.2/32 dev usque0
   echo 'PASS: Keenetic iptables FORWARD, NAT, TCPMSS and peer rule preservation'
 )
 "$routes" up usque0

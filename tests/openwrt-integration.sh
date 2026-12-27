@@ -58,16 +58,23 @@ nslookup() { printf 'Name: example.org\nAddress: 192.0.2.17\n'; }
 curl() (
   case "$*" in
     *'--proto =http,https --proto-redir =http,https '*'https://example.org') ;;
+    *'--proto =http,https --proto-redir =http,https '*'https://store.supercell.com/brawlstars')
+      case "$*" in *'--interface opera0 -4 --noproxy '*)
+        touch "$FSR_RUN/opera-path" ;;
+      esac ;;
     *) exit 1 ;;
   esac
   file= direct=direct
   while [ "$#" -gt 0 ]; do
     case "$1" in
       -o) shift; file=$1 ;;
-      --interface) direct=warp ;;
+      --interface)
+        shift
+        case "$1" in wpfixture) direct=warp ;; opera0) direct=opera ;; *) exit 1 ;; esac ;;
     esac
     shift
   done
+  if [ "$direct" = opera ]; then touch "$FSR_RUN/used-opera"; fi
   case "$file" in
     "$FSR_RUN"/probe.*) cat "$FSR_RUN/$direct.body" > "$file" ;;
     /dev/null) ;;
@@ -115,6 +122,36 @@ probe 200 'normal' 200 'not available in your country'
 jq -e '.in_warp and .geoblock==false and .warp_geoblock and .checks[2].status=="warn"' "$box/json" >/dev/null
 probe 200 'normal' 451
 jq -e '.geoblock==false and .warp_geoblock and .checks[2].http_code=="451"' "$box/json" >/dev/null
+[ ! -e "$FSR_RUN/used-opera" ]
+jq -e 'all(.checks[]; .id!="opera")' "$box/json" >/dev/null
+# Only the TUN predicate is stubbed here. linux-netns.sh covers the socket,
+# argv, PID and real interface checks.
+cat >> "$FSR_SCRIPTS/opera-proxy.sh" <<'TUN'
+fsr_opera_tun_up() { [ -f "$FSR_RUN/owned-tun" ]; }
+TUN
+touch "$FSR_RUN/owned-tun"
+echo 200 > "$FSR_RUN/opera"
+echo '<html>Private Opera page</html>' > "$FSR_RUN/opera.body"
+probe 403 'access denied' 451
+jq -e '.possible_geoblock and (.geoblock|not) and .warp_geoblock and (.opera_geoblock|not)
+  and .checks[4].id=="opera" and .checks[4].status=="ok" and .checks[4].http_code=="200"' "$box/json" >/dev/null
+[ -e "$FSR_RUN/used-opera" ]
+for input in '{"domain":"store.supercell.com","path":"/brawlstars"}' \
+  '{"domain":"https://store.supercell.com/brawlstars?private-marker=1#frag"}'; do
+  cgi POST probe_site "$input"
+  jq -e '.ok and .domain=="store.supercell.com" and .possible_geoblock and .checks[4].status=="ok"' "$box/json" >/dev/null
+  if grep -Fq private-marker "$box/json"; then exit 1; fi
+  rm "$FSR_RUN/opera-path"
+done
+echo 'private-marker block access from your country' > "$FSR_RUN/opera.body"
+probe 451 'unavailable' 200
+jq -e '.possible_geoblock and .opera_geoblock and .checks[4].status=="warn"' "$box/json" >/dev/null
+if grep -Fq private-marker "$box/json"; then exit 1; fi
+echo 000 > "$FSR_RUN/opera"
+: > "$FSR_RUN/opera.body"
+probe 200 'normal' 200
+jq -e '(.possible_geoblock|not) and .checks[4].status=="fail"' "$box/json" >/dev/null
+rm "$FSR_RUN/owned-tun" "$FSR_RUN/used-opera"
 rm "$FSR_RUN/warp" "$FSR_ETC/presets/custom.list"
 echo 'PASS: neutral 403, explicit country markers, 2 KiB cutoff, 451 and WARP outcomes'
 

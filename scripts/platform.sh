@@ -190,7 +190,8 @@ fsr_table_free() {
       FILENAME==ARGV[1] {
         if ($4!=table || NF!=4) next
         if ($1=="default" && $3==metric) dev=$2
-        if ($1==1500 || $1==1510) {
+        if ($1==1489 && $2=="opera0" && $3=="all") bound=1
+        if ($1==1495 || $1==1500 || $1==1510) {
           sub(/\/32$/, "", $2); sub(/\/32$/, "", $3)
           owned[$1 ":",$2,$3]=1
         }
@@ -205,6 +206,7 @@ fsr_table_free() {
       {
         for (i=1; i<NF; i++) if (($i=="lookup" || $i=="table") && $(i+1)==table) {
           sub(/\/32$/, "", $3); sub(/\/32$/, "", $5)
+          if (bound && NF==7 && $1=="1489:" && $2=="from" && $3=="all" && $4=="oif" && $5=="opera0" && i==6) {bound=0; next}
           if (NF!=7 || i!=6 || $2!="from" || $4!="to" || !owned[$1,$3,$5]) exit 1
           delete owned[$1,$3,$5]
         }
@@ -214,6 +216,7 @@ fsr_table_free() {
 fsr_choose_route_table() {
   _rt_rules="$(ip rule show 2>/dev/null)" || return 1
   for _rt in 199 198 197 196 195 194 193 192 191 190; do
+    [ "$_rt" != "${1:-}" ] || continue
     if fsr_table_free "$_rt" "$_rt_rules"; then
       printf '%s\n' "$_rt"
       return 0

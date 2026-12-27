@@ -30,6 +30,9 @@ fsr_opera_owned() {
   [ "$_op_exe" = "$_op_path" ] || [ "$_op_exe" = "$_op_path (deleted)" ] || return 1
   # Check our exact arguments as well as the executable and PID generation.
   _op_args="$(tr '\000' '\n' 2>/dev/null < "/proc/$_op_pid/cmdline")" || return 1
+  # Only the complete optional suffix is allowed. Keep exact legacy argv.
+  _op_first="$(printf '\n%s\n%s' -server-selection first)"
+  _op_args="${_op_args%"$_op_first"}"
   for _op_exec in "$FSR_SBIN/opera-proxy" "$FSR_BIN/opera-proxy"; do
     if [ "$_op_args" = "$(printf '%s\n' "$_op_exec" -bind-address 127.0.0.1:18080 -country "$_op_region")" ]; then
       _op_socks=0
@@ -91,8 +94,8 @@ fsr_hev_stop() {
     kill -TERM "$_hev_pid" 2>/dev/null || { ! fsr_hev_owned || return 6; }
     _hev_wait=0
     while fsr_hev_owned; do
-      [ "$_hev_wait" -lt 5 ] || return 6
-      sleep 1
+      [ "$_hev_wait" -lt $((5 * _op_hz)) ] || return 6
+      fsr_opera_tick
       _hev_wait=$((_hev_wait + 1))
     done
   fi
@@ -126,10 +129,12 @@ YAML
     kill -TERM "$_hev_child" 2>/dev/null || true
     return 5
   fi
-  for _hev_try in 1 2 3 4 5; do
-    sleep 1
+  _hev_try=0
+  while [ "$_hev_try" -lt $((5 * _op_hz)) ]; do
+    fsr_opera_tick
     fsr_opera_tun_up && return 0
     fsr_hev_owned || break
+    _hev_try=$((_hev_try+1))
   done
   return 5
 }
@@ -141,13 +146,22 @@ fsr_opera_tun_free() (
   printf '%s\n' "$addresses" | awk '$1=="inet" && $2 ~ /^172\.16\.0\.3(\/|$)/ {busy=1} END{exit busy+0}'
 )
 
-fsr_opera_supports_socks() (
+# Alpine / Entware builds differ on fractional sleep. Keep the original
+# wall-clock deadlines even when only whole seconds are available.
+fsr_opera_tick() {
+  if [ "$_op_hz" = 10 ]; then sleep 0.1; else sleep 1; fi
+}
+
+fsr_opera_capabilities() (
   cd "$FSR_RUN/opera" || exit 1
   # Some firmware provides the applet without a standalone timeout symlink.
   if command -v timeout >/dev/null 2>&1; then set -- timeout 3
   else set -- busybox timeout 3; fi
   "$@" env -i PATH="$PATH" HOME="$FSR_RUN/opera" "$_op_bin" -h </dev/null 2>&1 |
-    awk '$1=="-socks-mode" {ok=1} END{exit !ok}'
+    awk '$1=="-socks-mode" {socks=1}
+         $1~/^-/ {selection=($1=="-server-selection")}
+         selection && /(^|[^a-z])first([^a-z]|$)/ {fast=1}
+         END {print socks+0, fast+0}'
 )
 
 # Only fixed diagnostics cross the pipe. A single upstream line may contain
@@ -206,6 +220,10 @@ EOF
   while IFS= read -r _line || [ -n "$_line" ]; do
     fsr_opera_event "$_line" || continue
     case "$_event" in
+      'Selected endpoint')
+        if _ip="$(fsr_opera_endpoint "$_line")"; then
+          fsr_warp_state opera-endpoint "$_ip" || fsr_log "Opera: endpoint state unavailable"
+        fi ;;
       'Opera API 801') _hint=region_unavailable ;;
       '18080: address already in use') _hint=port_busy ;;
       'Starting server selection') [ "$_hint" != start_failed ] || _hint=selection ;;
@@ -267,6 +285,21 @@ fsr_opera_status() {
     "$_op_installed" "$OPERA_ENABLED" "$_op_running" "$OPERA_REGION" "$_op_active" "$OPERA_AUTO_FALLBACK" "$_op_auto"
   printf '"tun_installed":%s,"tun_up":%s,"tun_iface":"opera0","mode":"%s",' \
     "$_op_tun_installed" "$_op_tun_up" "$_op_mode"
+  _op_scope="$OPERA_SCOPE" _op_via=false _op_ready=false _op_routed=0
+  _op_hosts="$(fsr_geo_domains)" || _op_hosts=""
+  _op_count="$(printf '%s\n' "$_op_hosts" | awk 'NF {n++} END {print n+0}')"
+  if [ "$_op_running" = true ]; then
+    if _op_src="$(fsr_opera_warp_src)" && fsr_opera_service_ready "$_op_src"; then _op_via=true; fi
+    if [ "$_op_tun_up" = true ]; then
+      if fsr_opera_split; then _op_scope=geo; else _op_scope=all; fi
+      if _op_live="$(fsr_geo_live)"; then
+        _op_ready=true
+        _op_routed="$(printf '%s\n' "$_op_live" | awk 'NF {n++} END {print n+0}')"
+      fi
+    fi
+  fi
+  printf '"scope":"%s","effective_scope":"%s","via_warp":%s,"routes_ready":%s,"geo_count":%s,"geo_routed":%s,' \
+    "$OPERA_SCOPE" "$_op_scope" "$_op_via" "$_op_ready" "$_op_count" "$_op_routed"
   fsr_opera_diagnostics
   printf '}'
 }
@@ -274,17 +307,25 @@ fsr_opera_status() {
 fsr_opera_stop() {
   if [ "$(fsr_route_iface)" = opera0 ]; then
     "$FSR_SCRIPTS/routes-sync.sh" down opera0 || return 6
+  elif fsr_opera_split; then
+    if fsr_opera_warp_src >/dev/null; then
+      "$FSR_SCRIPTS/routes-sync.sh" up "$USQUE_IFACE" || return 6
+    else
+      "$FSR_SCRIPTS/routes-sync.sh" down || return 6
+    fi
   fi
   fsr_hev_stop || return 6
   if fsr_opera_owned; then
     kill -TERM "$_op_pid" 2>/dev/null || { ! fsr_opera_owned || return 6; }
     _op_wait=0
     while fsr_opera_owned; do
-      [ "$_op_wait" -lt 5 ] || return 6
-      sleep 1
+      [ "$_op_wait" -lt $((5 * _op_hz)) ] || return 6
+      fsr_opera_tick
       _op_wait=$((_op_wait + 1))
     done
   fi
+  fsr_opera_service_clear || return 6
+  rm -f "$FSR_RUN/opera-endpoint" || return 6
   # An old PID may now belong to an unrelated process. Never signal it.
   rm -f "$FSR_RUN/opera-proxy.pid" "$FSR_RUN/opera-proxy.owner" "$FSR_RUN/opera-auto" || return 6
 }
@@ -293,10 +334,10 @@ fsr_opera_stop() {
 # The watchdog makes its own explicit selection for the fallback command.
 fsr_opera_select() {
   if fsr_opera_tun_up; then
-    if [ "$(fsr_route_iface)" = opera0 ] && fsr_route_active opera0; then return 0; fi
     _restore_warp=0
     if [ "$_was_iface" = "$USQUE_IFACE" ] && fsr_route_active "$USQUE_IFACE"; then _restore_warp=1; fi
-    if ! "$FSR_SCRIPTS/routes-sync.sh" up opera0; then
+    if ! FSR_OPERA_SCOPE="$_scope" FSR_OPERA_WARP="$OPERA_VIA_WARP" FSR_GEO_PENDING="$_pending" \
+        "$FSR_SCRIPTS/routes-sync.sh" up opera0; then
       if [ "$_restore_warp" = 1 ] && [ ! -f "$FSR_RUN/usque-failopen" ]; then
         "$FSR_SCRIPTS/routes-sync.sh" up "$USQUE_IFACE" || fsr_log "Opera: could not restore WARP routes"
       fi
@@ -311,7 +352,10 @@ fsr_opera_start() {
   fsr_opera_binary || return 3
   _op_real="$(readlink -f "$_op_bin")" || return 3
   if fsr_opera_owned && [ "$_op_region" = "$1" ] && fsr_opera_listening "$_op_pid"; then
-    if [ "$_op_socks" = 0 ] || fsr_hev_ready; then return 0; fi
+    if { [ "$_op_socks" = 0 ] && [ "$_pending" = 0 ]; } || fsr_hev_ready; then
+      fsr_opera_service_sync || return 6
+      return 0
+    fi
   fi
   fsr_opera_stop || return 6
   _start_rc=0
@@ -365,30 +409,42 @@ fsr_opera_session() {
 }
 
 fsr_opera_try() {
-  if fsr_hev_binary && fsr_opera_supports_socks; then
+  read -r _op_can_socks _op_can_first <<EOF
+$(fsr_opera_capabilities)
+EOF
+  if [ "$_op_can_socks" = 1 ] && fsr_hev_binary; then
     if ! fsr_opera_tun_free; then
       _start_reason=tun_failed
     elif fsr_opera_launch "$1" -socks-mode; then
       printf '%s\n' 'Starting hev-socks5-tunnel' >&9
       if fsr_opera_tun_free && fsr_hev_start; then return 0; fi
       _start_reason=tun_failed
+    else
+      _launch_rc=$?
+      # A second, plain HTTP listener cannot satisfy a transparent geo request.
+      if [ "$_pending" = 1 ] || [ "$_launch_rc" = 6 ]; then return "$_launch_rc"; fi
     fi
     if [ "$_start_reason" = tun_failed ]; then printf '%s\n' 'hev-socks5-tunnel: tun failed' >&9; fi
     fsr_opera_stop || return 6
+    [ "$_pending" != 1 ] || return 11
     printf '%s\n' 'Trying local HTTP' >&9
     fsr_log "Opera: tunnel startup failed, falling back to local HTTP"
   fi
+  [ "$_pending" != 1 ] || return 11
   fsr_opera_launch "$1"
 }
 
 fsr_opera_launch() {
+  fsr_opera_service_sync || return 6
   printf '%s\n' 'Starting opera-proxy' >&9
   # Keep any proxy working files private and outside the web root.
   (
     trap '' HUP
     cd "$FSR_RUN/opera" || exit 1
     _country="$1"; shift
-    exec env -i PATH="$PATH" HOME="$FSR_RUN/opera" "$_op_bin" "$@" -bind-address 127.0.0.1:18080 -country "$_country"
+    set -- "$@" -bind-address 127.0.0.1:18080 -country "$_country"
+    if [ "$_op_can_first" = 1 ]; then set -- "$@" -server-selection first; fi
+    exec env -i PATH="$PATH" HOME="$FSR_RUN/opera" "$_op_bin" "$@"
   ) </dev/null >&9 2>&1 9>&- &
   _op_child=$!
   _op_ticks="$(fsr_opera_stamp "$_op_child")" || _op_ticks=""
@@ -401,13 +457,17 @@ fsr_opera_launch() {
     return 5
   fi
   _op_try=0
-  while [ "$_op_try" -lt 12 ]; do
-    sleep 1
+  _op_limit=$((12 * _op_hz))
+  while [ "$_op_try" -lt "$_op_limit" ]; do
+    fsr_opera_tick
     fsr_opera_owned || break
-    if fsr_opera_listening "$_op_pid"; then return 0; fi
+    if fsr_opera_listening "$_op_pid"; then
+      fsr_opera_service_sync || return 6
+      return 0
+    fi
     _op_try=$((_op_try + 1))
   done
-  if [ "$_op_try" -eq 12 ]; then _timed_out=1; fi
+  if [ "$_op_try" -eq "$_op_limit" ]; then _timed_out=1; fi
   fsr_opera_stop || return 6
   return 5
 }
@@ -415,11 +475,12 @@ fsr_opera_launch() {
 fsr_opera_save() {
   [ -f "$FSR_CONF" ] && [ ! -L "$FSR_CONF" ] || return 7
   _op_tmp="$(mktemp "$FSR_CONF.opera.XXXXXX")" || return 7
-  awk -v enabled="$1" -v region="$2" -v auto="$3" '
-    !/^[[:space:]]*(OPERA_ENABLED|OPERA_REGION|OPERA_AUTO_FALLBACK)[[:space:]]*=/ {print}
+  awk -v enabled="$1" -v region="$2" -v auto="$3" -v scope="$4" -v via="$OPERA_VIA_WARP" '
+    !/^[[:space:]]*(OPERA_ENABLED|OPERA_REGION|OPERA_AUTO_FALLBACK|OPERA_SCOPE|OPERA_VIA_WARP)[[:space:]]*=/ {print}
     END {
       print "OPERA_ENABLED=\"" enabled "\""; print "OPERA_REGION=\"" region "\""
       print "OPERA_AUTO_FALLBACK=\"" auto "\""
+      print "OPERA_SCOPE=\"" scope "\""; print "OPERA_VIA_WARP=\"" via "\""
     }
   ' "$FSR_CONF" > "$_op_tmp" && chmod 600 "$_op_tmp" && mv -f "$_op_tmp" "$FSR_CONF" || {
     rm -f "$_op_tmp"
@@ -440,10 +501,14 @@ fsr_opera_main() {
   fi
   fsr_ensure_run_dir || return 8
   mkdir "$FSR_RUN/opera.lock" 2>/dev/null || return 8
-  trap 'rmdir "$FSR_RUN/opera.lock" 2>/dev/null || true' 0
+  trap 'rm -f "$FSR_RUN/opera.lock/geo_exit.list" "$FSR_RUN/opera.lock/previous"; rmdir "$FSR_RUN/opera.lock" 2>/dev/null || true' 0
   trap 'exit 1' HUP INT TERM
   fsr_load_conf
   _auto="$OPERA_AUTO_FALLBACK"
+  _scope="$OPERA_SCOPE" _pending=0 _requested=""
+  _op_hz=1
+  if sleep 0.01 2>/dev/null; then _op_hz=10; fi
+  _old_via="$OPERA_VIA_WARP"
   _was_iface="$(fsr_route_iface)"
   case "$1" in
     start) _want=1; _region="${2:-$OPERA_REGION}" ;;
@@ -462,9 +527,18 @@ fsr_opera_main() {
       if fsr_opera_owned && ! fsr_opera_auto_owned; then return 0; fi
       _want=0; _region="$OPERA_REGION" ;;
     apply) _want="$OPERA_ENABLED"; _region="$OPERA_REGION" ;;
-    configure) _want="${2:-}"; _region="${3:-}"; _auto="${4:-$_auto}" ;;
+    configure) _want="${2:-}"; _region="${3:-}"; _auto="${4:-$_auto}"; _scope="${5-$_scope}" ;;
+    geo-add)
+      [ -n "${2:-}" ] && [ "$#" = 2 ] || return 2
+      fsr_opera_warp_src >/dev/null || return 10
+      fsr_hev_binary || return 11
+      _want=1; _region=EU; _scope=geo; OPERA_VIA_WARP=1
+      _pending=1; _requested="$2"
+      fsr_geo_stage "$_requested" || return $?
+      ;;
     *) return 2 ;;
   esac
+  case "$_scope" in geo|all) ;; *) return 2 ;; esac
   case "$_want:$_auto" in [01]:[01]) ;; *) return 2 ;; esac
   case "$_region" in EU|AM|AS) ;; *) return 2 ;; esac
   _was=""; _was_auto=0
@@ -485,13 +559,38 @@ fsr_opera_main() {
     fsr_opera_stop || _rc=$?
   fi
   if [ "$_rc" = 0 ] && [ "$1" != fallback ]; then fsr_opera_select || _rc=$?; fi
-  if [ "$_rc" = 0 ] && [ "$1" = configure ]; then
-    fsr_opera_save "$_want" "$_region" "$_auto" || _rc=$?
+  _published=0
+  if [ "$_rc" = 0 ] && [ "$_pending" = 1 ]; then
+    if ! fsr_opera_tun_up; then _rc=11
+    elif ! fsr_opera_split || ! _via="$(fsr_opera_warp_src)" || ! fsr_opera_service_ready "$_via"; then _rc=10
+    elif ! _routed="$(fsr_geo_live)"; then _rc=6
+    else
+      while IFS= read -r _host; do
+        printf '%s\n' "$_routed" | grep -Fxq "$_host" || _rc=9
+      done <<EOF
+$_requested
+EOF
+    fi
+    if [ "$_rc" = 0 ]; then
+      if fsr_restore_file "$FSR_RUN/opera.lock/geo_exit.list" "$FSR_PRESETS/geo_exit.list" 600; then _published=1
+      else _rc=7; fi
+    fi
+  fi
+  if [ "$_rc" = 0 ] && { [ "$1" = configure ] || [ "$_pending" = 1 ]; }; then
+    fsr_opera_save "$_want" "$_region" "$_auto" "$_scope" || _rc=$?
     if [ "$_rc" = 0 ] && [ "$_want" = 0 ] && { [ "$_auto" = 0 ] || [ ! -f "$FSR_RUN/usque-failopen" ]; }; then
       rm -f "$FSR_RUN/opera-last-reason" "$FSR_RUN/opera-last.log" || true
     fi
   fi
   if [ "$_rc" != 0 ]; then
+    if [ "$_published" = 1 ]; then
+      if [ -f "$FSR_RUN/opera.lock/previous" ]; then
+        fsr_restore_file "$FSR_RUN/opera.lock/previous" "$FSR_PRESETS/geo_exit.list" 600 || return 6
+      else
+        rm -f "$FSR_PRESETS/geo_exit.list" || return 6
+      fi
+    fi
+    _scope="$OPERA_SCOPE" _pending=0 OPERA_VIA_WARP="$_old_via"
     if [ -n "$_was" ] && { ! fsr_opera_owned || [ "$_op_region" != "$_was" ]; }; then
       fsr_opera_start "$_was" restore || return 6
     elif [ -z "$_was" ]; then
@@ -510,6 +609,9 @@ fsr_opera_main() {
 if [ "${0##*/}" = opera-proxy.sh ]; then
   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
   . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
+fi
+. "${_fsr_lib%/*}/opera-routes.sh"
+if [ "${0##*/}" = opera-proxy.sh ]; then
   case "${1:-status}" in
     status|install) fsr_opera_main "$@" ;;
     *)
