@@ -1,6 +1,6 @@
 <div dir="rtl">
 
-# FSR v0.6.2 — Free Smart Router
+# FSR v0.6.3 — Free Smart Router
 
 <p align="center" dir="ltr">
   <a href="README.md">Русский</a> ·
@@ -35,7 +35,7 @@
 
 ## التثبيت السريع
 
-احفظ نسخة احتياطية من الإعدادات. بعد نشر v0.6.2 نزّل `fsr-v0.6.2.tar.gz` و`SHA256SUMS` من [الإصدار نفسه](https://github.com/Dens777666555/fsr/releases). نفّذ أوامر منصتك من مجلد التنزيل مع تعديل عنوان الموجّه ومنفذ SSH.
+احفظ نسخة احتياطية من الإعدادات. بعد نشر v0.6.3 نزّل `fsr-v0.6.3.tar.gz` و`SHA256SUMS` من [الإصدار نفسه](https://github.com/Dens777666555/fsr/releases). نفّذ أوامر منصتك من مجلد التنزيل مع تعديل عنوان الموجّه ومنفذ SSH.
 
 ### Keenetic / Netcraze · Entware
 
@@ -44,7 +44,7 @@
 <div dir="ltr">
 
 ```sh
-scp -O -P 222 fsr-v0.6.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.6.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -57,7 +57,7 @@ ssh -p 222 root@192.168.1.1
 <div dir="ltr">
 
 ```sh
-scp -O fsr-v0.6.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.6.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -71,8 +71,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.6.2 && tar -xzf fsr-v0.6.2.tar.gz -C fsr-0.6.2 &&
-cd fsr-0.6.2 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.6.3 && tar -xzf fsr-v0.6.3.tar.gz -C fsr-0.6.3 &&
+cd fsr-0.6.3 && sh install.sh --dry-run
 ```
 
 </div>
@@ -229,14 +229,14 @@ cd fsr-0.6.2 && sh install.sh --dry-run
 <details>
 <summary><strong>التثبيت من Git والترقية عبر SSH وإدارة usque</strong></summary>
 
-بعد إتاحة وسم v0.6.2 يمكن لمستخدمي Entware جلب المصدر عبر Git بدل الأرشيف. وفّر مساحة في `/tmp` واستخدم مجلدًا جديدًا. عند توفر المصدر نفّذ `sh install.sh --dry-run` من جذره.
+بعد إتاحة وسم v0.6.3 يمكن لمستخدمي Entware جلب المصدر عبر Git بدل الأرشيف. وفّر مساحة في `/tmp` واستخدم مجلدًا جديدًا. عند توفر المصدر نفّذ `sh install.sh --dry-run` من جذره.
 
 <div dir="ltr">
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.6.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.2 &&
-cd /tmp/fsr-0.6.2 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.6.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.3 &&
+cd /tmp/fsr-0.6.3 && sh install.sh --dry-run
 ```
 
 </div>
@@ -265,7 +265,7 @@ sh install.sh --takeover-usque
 
 يتحقق FSR من SHA-256 له ولـ usque باستخدام `curl` مع HTTPS و`jq` و`sha256sum` و`tar` مع gzip أو `unzip`. يتوقف التحديث عند غياب القيمة أو عدم تطابقها. يأتي الملفان من إصدار GitHub نفسه دون فحص مستقل لتوقيع الناشر. يستخدم D2K وSmartDNS آلياتهما الخاصة.
 
-- يتحقق **FSR** من `fsr-<tag>.tar.gz` عبر `SHA256SUMS`. يجب أن يكون `install.sh` في الجذر أو داخل مجلد واحد مثل `fsr-0.6.2/`. تُرفض الروابط والمسارات المطلقة و`..` والملفات خارج الجذر. يبدأ التثبيت في الخلفية مع `--adopt`. يعني HTTP 202 بدء العملية وتُعاد الصفحة بعد ثماني ثوانٍ.
+- يتحقق **FSR** من `fsr-<tag>.tar.gz` عبر `SHA256SUMS`. يجب أن يكون `install.sh` في الجذر أو داخل مجلد واحد مثل `fsr-0.6.3/`. تُرفض الروابط والمسارات المطلقة و`..` والملفات خارج الجذر. يبدأ التثبيت في الخلفية مع `--adopt`. يعني HTTP 202 بدء العملية وتُعاد الصفحة بعد ثماني ثوانٍ.
 - يستخدم **D2K** محدّثه الأصلي على المنصتين وتأتي الحالة وملاحظات الإصدار من `update.json`.
 - يتطلب **usque** علامة `$FSR_ETC/usque.owned` التي تنشأ عند التثبيت أو التسليم الصريح على Entware. يفحص FSR ملف ZIP الخاص بالمعمارية مقابل `checksums.txt` ويستعيد البرنامج السابق عند فشل التشغيل. حدّث الأنفاق الخارجية من مديرها.
 - يلزم وجود **SmartDNS** مسبقًا. يقارن FSR الإصدار قبل وبعد `opkg update` و`opkg upgrade smartdns` أو `apk update` و`apk upgrade smartdns`. في الوضع المحلي ينفّذ أيضًا `smartdns-sync.sh apply` ويفحص مقبس UDP لعمليته. حدّث يدويًا عند وجود نسخة أخرى أو تفعيل خدمة OpenWrt النظامية.
@@ -293,7 +293,7 @@ sh install.sh --takeover-usque
 | Standard | 256 ميغابايت | D2K + WARP · `GOMEMLIMIT=16M` · Telegram عبر WARP افتراضيًا |
 | Full | 512+ ميغابايت | كل الوحدات، Telegram عبر WARP أو d2ktg · `GOMEMLIMIT=24M` |
 
-تعود نتائج Netcraze Titan SE إلى اختبارات ميدانية سابقة. تستخدم فحوص v0.6.2 بيانات تجريبية وشبكة Linux معزولة.
+تعود نتائج Netcraze Titan SE إلى اختبارات ميدانية سابقة. تستخدم فحوص v0.6.3 بيانات تجريبية وشبكة Linux معزولة.
 
 | المكوّن | الحالة |
 | --- | --- |
@@ -328,7 +328,7 @@ sh install.sh --takeover-usque
 
 يوقف FSR خدماته ويزيل المسارات المسجلة وخطافاته و`S97usque` المُدار. عند فشل الإيقاف أو التنظيف تبقى السكربتات للمحاولة مجددًا. يُحفظ `opera-proxy` المثبّت يدويًا والنفق الخارجي وD2K وAdGuard Home وSmartDNS الخارجي.
 
-**البناء من المستودع.** يقرأ السكربت الإصدار من `scripts/lib.sh` ويجمع قائمة ملفات محددة ويفحص الاستخراج بمدقّق التحديث. الناتجان `dist/fsr-v0.6.2.tar.gz` و`dist/SHA256SUMS`.
+**البناء من المستودع.** يقرأ السكربت الإصدار من `scripts/lib.sh` ويجمع قائمة ملفات محددة ويفحص الاستخراج بمدقّق التحديث. الناتجان `dist/fsr-v0.6.3.tar.gz` و`dist/SHA256SUMS`.
 
 <div dir="ltr">
 
