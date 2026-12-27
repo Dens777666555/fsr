@@ -94,6 +94,18 @@ install_deps() {
   done
 }
 
+fsr_incomplete_initial() {
+  [ -d "$FSR_ETC" ] && [ ! -L "$FSR_ETC" ] &&
+    [ ! -e "$FSR_CONF" ] && [ ! -L "$FSR_CONF" ] &&
+    [ -d "$FSR_BACKUP/initial" ] && [ ! -L "$FSR_BACKUP" ] && [ ! -L "$FSR_BACKUP/initial" ] &&
+    fsr_snapshot_valid "$FSR_BACKUP/initial" || return 1
+  for _item in "$FSR_ETC"/* "$FSR_ETC"/.[!.]* "$FSR_ETC"/..?*; do
+    [ -e "$_item" ] || [ -L "$_item" ] || continue
+    [ "$_item" = "$FSR_BACKUP" ] || return 1
+  done
+  return 0
+}
+
 inventory_openwrt() {
   [ -r /etc/rc.common ] && [ -r /lib/functions/procd.sh ] || die "Не найден procd."
   command -v nft >/dev/null 2>&1 || die "Не найден nft (требуется fw4)."
@@ -102,6 +114,9 @@ inventory_openwrt() {
   for _dest in "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE" "$FSR_ETC"; do
     [ ! -L "$_dest" ] || die "Символическая ссылка на месте установки: $_dest"
     if [ -e "$_dest" ] && ! grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null; then
+      if [ "$_dest" = "$FSR_ETC" ] && fsr_incomplete_initial; then
+        continue
+      fi
       die "Путь уже занят: $_dest"
     fi
   done
@@ -376,7 +391,11 @@ if [ "$PANEL_UPDATE" = 0 ]; then
     [ -s "$TAKEOVER_BACKUP/S97usque" ] && fsr_snapshot_valid "$TAKEOVER_BACKUP" || die "Не удалось проверить бэкап S97usque."
     echo "[FSR] Резервная копия S97usque и fsr.conf сохранена в $TAKEOVER_BACKUP"
   elif [ "$NEW_CONF" = 1 ]; then
-    seed_initial >/dev/null || die "Не удалось создать начальную резервную копию FSR."
+    if fsr_incomplete_initial; then
+      echo "[FSR] Найдена исправная исходная копия (initial) от незавершённой установки — сохраняю и продолжаю."
+    else
+      seed_initial >/dev/null || die "Не удалось создать начальную резервную копию FSR."
+    fi
   elif [ ! -d "$FSR_BACKUP/initial" ]; then
     fsr_backup_create initial "Перед установкой FSR" >/dev/null || die "Не удалось сохранить исходную конфигурацию FSR."
   else
@@ -429,6 +448,10 @@ done
 if [ "$NEW_CONF" = 1 ]; then
   fsr_restore_file "$FSR_BACKUP/initial/fsr.conf" "$FSR_CONF" 600 || die "Не удалось записать настройки FSR."
   fsr_load_conf
+  if [ "$ROUTE_TABLE" != "$CHOSEN_RT" ]; then
+    fsr_set_conf ROUTE_TABLE "$CHOSEN_RT" || die "Не удалось сохранить номер таблицы $CHOSEN_RT."
+    fsr_load_conf
+  fi
   [ "$ROUTE_TABLE" = "$CHOSEN_RT" ] || die "Не удалось сохранить номер таблицы $CHOSEN_RT."
 fi
 
