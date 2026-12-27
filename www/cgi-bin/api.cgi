@@ -88,7 +88,8 @@ build_diag_text() {
     echo ""
     echo "--- Processes ---"
     _plist="usque $FSR_HTTPD"
-    if [ "$_scope" != fsr ] && [ "$FSR_PLATFORM" != openwrt ]; then _plist="$_plist d2kd d2kc d2ktg smartdns"; fi
+    if [ "$_scope" != fsr ] && fsr_d2k_present; then _plist="$_plist d2kd d2kc d2ktg"; fi
+    if [ "$_scope" != fsr ] && [ "$FSR_PLATFORM" != openwrt ]; then _plist="$_plist smartdns"; fi
     for p in $_plist; do
       pid="$(pidof "$p" 2>/dev/null | awk '{print $1}')"
       rss="0"
@@ -124,11 +125,11 @@ build_diag_text() {
     echo ""
     echo "--- usque Log (last 40) ---"
     [ -r /tmp/usque.log ] && tail -n 40 /tmp/usque.log
-    if [ "$_scope" != "fsr" ] && [ "$FSR_PLATFORM" != openwrt ]; then
+    if [ "$_scope" != "fsr" ] && fsr_d2k_present; then
       echo ""
       echo "--- D2K summary (Expert only) ---"
       echo "Version: $(cat /opt/d2k/release-id 2>/dev/null || echo 'n/a')"
-      [ -r /opt/d2k/config ] && cat /opt/d2k/config
+      [ -r /opt/d2k/config ] && awk -F= '$1=="MODE" || $1=="QUEUE_NUM"' /opt/d2k/config
       echo ""
       echo "--- D2K Log (last 40) ---"
       [ -r /opt/d2k/log/d2kd.log ] && tail -n 30 /opt/d2k/log/d2kd.log
@@ -320,7 +321,9 @@ list_entries_json() {
 read_d2k_update() {
   D2K_VER=""
   D2K_UPDATE=null
-  [ "$FSR_PLATFORM" != openwrt ] || return 0
+  D2K_PRESENT=false
+  fsr_d2k_present || return 0
+  D2K_PRESENT=true
   D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n')"
   [ -r /opt/d2k/state/update.json ] || return 0
   D2K_UPDATE="$(jq -cse '
@@ -335,24 +338,31 @@ read_d2k_update() {
   ' /opt/d2k/state/update.json 2>/dev/null)" || D2K_UPDATE=null
 }
 
-d2k_installing() {
-  [ "$D2K_UPDATE" != null ] &&
-    printf '%s' "$D2K_UPDATE" | jq -e '.busy=="installing"' >/dev/null 2>&1
-}
-
-# Only explicit user checks can contact D2K. Never compete with an installation.
+# Explicit checks may refresh D2K's state on disk. Serve the cached status
+# while another component owns the reservation or D2K itself is installing.
 check_d2k_update() {
   read_d2k_update
   D2K_SUPPORTED=false
   D2K_FAILED=false
-  if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/d2k/d2k-update.sh ]; then
-    D2K_SUPPORTED=true
-    if ! d2k_installing; then
-      /opt/d2k/d2k-update.sh check >/dev/null 2>&1 || D2K_FAILED=true
-      read_d2k_update
-      [ "$D2K_UPDATE" != null ] || D2K_FAILED=true
-    fi
+  D2K_CAN_INSTALL=false
+  [ "$D2K_PRESENT" = true ] || return 0
+  if _controller="$(fsr_d2k_controller)"; then D2K_CAN_INSTALL=true; fi
+  if [ -x /opt/d2k/d2k-update.sh ]; then
+    set -- /opt/d2k/d2k-update.sh check
+  elif [ "$D2K_CAN_INSTALL" = true ]; then
+    set -- "$_controller" update-check
+  else
+    return 0
   fi
+  D2K_SUPPORTED=true
+  if fsr_begin_operation; then
+    "$@" </dev/null >/dev/null 2>&1 || D2K_FAILED=true
+    read_d2k_update
+    fsr_update_unlock
+    trap - 0 HUP INT TERM
+  fi
+  [ "$D2K_UPDATE" != null ] || D2K_FAILED=true
+  return 0
 }
 
 # Keep rate baselines separate so a channel switch cannot mix byte counts.
@@ -483,29 +493,31 @@ EOF
   [ -n "$FWD_PKTS" ] || FWD_PKTS=0
 
   read_d2k_update
-  if [ "$FSR_PLATFORM" = openwrt ]; then
-    PROCS_JSON="[$(proc_info_json usque),$(proc_info_json "$FSR_HTTPD" fsr-none),$(proc_info_json smartdns)]"
-    D2K_MODE=off; D2K_QUEUE=2000
-  else
-    PROCS_JSON="[$(proc_info_json usque),$(proc_info_json d2kd),$(proc_info_json d2kc),$(proc_info_json d2ktg),$(proc_info_json lighttpd fsr-none),$(proc_info_json smartdns)]"
-    # Traffic configuration is independent of update.json.
+  D2K_CONTROL=false
+  if [ "$D2K_PRESENT" = true ]; then
+    if fsr_d2k_controller >/dev/null; then D2K_CONTROL=true; fi
+    PROCS_JSON="[$(proc_info_json usque),$(proc_info_json d2kd),$(proc_info_json d2kc),$(proc_info_json d2ktg),$(proc_info_json "$FSR_HTTPD" fsr-none),$(proc_info_json smartdns)]"
     D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
     D2K_QUEUE="$(awk -F= '/^QUEUE_NUM=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo '2000')"
+  else
+    PROCS_JSON="[$(proc_info_json usque),$(proc_info_json "$FSR_HTTPD" fsr-none),$(proc_info_json smartdns)]"
+    D2K_MODE=off; D2K_QUEUE=2000
   fi
-  [ -n "$D2K_MODE" ] || D2K_MODE="off"
-  [ -n "$D2K_QUEUE" ] || D2K_QUEUE="2000"
+  [ -n "$D2K_MODE" ] || D2K_MODE=off
+  case "$D2K_QUEUE" in ''|*[!0-9]*|0?*|??????*) D2K_QUEUE=2000 ;; esac
 
   D2K_LIVE_AGE=-1
-  if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ]; then
+  if fsr_d2k_live; then
     _mt="$(date -r /tmp/d2k/live.json +%s 2>/dev/null || stat -c %Y /tmp/d2k/live.json 2>/dev/null || echo 0)"
     D2K_LIVE_AGE="$(( NOW_TS - _mt ))"
     [ "$D2K_LIVE_AGE" -lt 0 ] 2>/dev/null && D2K_LIVE_AGE=0
   fi
 
-  D2K_DEFAULT='{"present":false,"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
+  D2K_DEFAULT='{"present":false,"live":false,"controllable":false,"flows":{"total":0,"moving":0,"stalled":0,"in_kbps":0,"top":[]},"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
   D2K_JSON=""
-  if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
-    D2K_JSON="$(jq -cse --arg ver "$D2K_VER" --arg mode "$D2K_MODE" --argjson qnum "${D2K_QUEUE:-2000}" --argjson age "${D2K_LIVE_AGE:--1}" --argjson upd "$D2K_UPDATE" '
+  if fsr_d2k_live; then
+    D2K_JSON="$(jq -cse --argjson ctrl "$D2K_CONTROL" --arg ver "$D2K_VER" --arg mode "$D2K_MODE" \
+      --argjson qnum "$D2K_QUEUE" --argjson age "$D2K_LIVE_AGE" --argjson upd "$D2K_UPDATE" '
       def phase_step($p):
         (($p // "") | ascii_downcase) as $s |
         if ($s | contains("подтвержден")) then 6
@@ -524,10 +536,29 @@ EOF
         elif $shape == 5 then "Голос"
         elif $tr == 17 then "UDP"
         elif $tr == 6 then "TCP"
-        else "TCP" end;
+        else "—" end;
+      def protocol:
+        (.proto // .protocol) as $p |
+        if ($p|type)=="string" and ($p|length)>0 then $p[:32]
+        else proto_label(.shape; .transport) end;
+      def ip_family: if .family==6 or .family=="IPv6" then "IPv6" else "IPv4" end;
+      def number: (try tonumber catch 0) | if . > 0 and isfinite then . else 0 end;
+      def flow_summary:
+        [.flow_health[]? | objects | {
+          target: ((.target // "") | tostring | .[:255]), proto: protocol, family: ip_family,
+          flows: (.flows|number), moving: (.moving|number), stalled: (.stalled|number),
+          idle: (.idle|number), in_kbps: (.in_kBps|number), bytes_in: (.bytes_in|number)
+        }] | {
+          total: length,
+          moving: (map(select(.moving > 0)) | length),
+          stalled: (map(select(.stalled > 0)) | length),
+          in_kbps: (((map(.in_kbps) | add // 0) * 10 | round) / 10),
+          top: (sort_by(-.in_kbps, -.bytes_in, .target) | .[:15])
+        };
 
       select(length==1) | .[0] | select(type=="object") | {
-        present: true,
+        present: true, live: true, controllable: $ctrl,
+        flows: flow_summary,
         version: $ver,
         mode: $mode,
         queue: $qnum,
@@ -544,8 +575,8 @@ EOF
         },
         searches: ([(.searches // [])[0:10][] | {
           target: (.target // "unknown"),
-          family: (if .family == 6 then "IPv6" else "IPv4" end),
-          proto: proto_label(.shape; .transport),
+          family: ip_family,
+          proto: protocol,
           phase: (.phase // "в очереди"),
           step: phase_step(.phase),
           since: (.since // ""),
@@ -556,8 +587,8 @@ EOF
           suffix: (.suffix // ""),
           active: (.active // false),
           plan_id: (.plan_id // ""),
-          proto: proto_label(.shape; .transport),
-          family: (if .family == 6 then "IPv6" else "IPv4" end),
+          proto: protocol,
+          family: ip_family,
           targets_count: ((.evidence // []) | length),
           exceptions_count: ((.exceptions // []) | length),
           targets: ([(.evidence // [])[] | (if type == "object" then (.target // .host // .domain // .sni // "") else tostring end)] | map(select(length > 0)) | unique | .[0:40])
@@ -569,15 +600,19 @@ EOF
           plans_count: ((.plans // []) | length),
           top_plan: (if ((.plans // []) | length) > 0 then (.plans[0].id // "—") else "—" end),
           successes: ([(.plans // [])[] | (.successes // 0)] | add // 0),
+          active: (.active == true or any(.bindings[]?; .active == true or .enabled == true)),
+          proto: protocol,
+          bindings: [.bindings[:80][]? | objects | {target: ((.target // "") | tostring | .[:255]), proto: protocol}],
           domains: ([(.bindings // [])[0:4][] | (.target // "")] | join(", "))
         }] | sort_by(-.targets)),
         update: $upd
       }
     ' /tmp/d2k/live.json 2>/dev/null)" || D2K_JSON=""
   fi
-  if [ -z "$D2K_JSON" ] && { [ -n "$D2K_VER" ] || [ "$D2K_UPDATE" != null ]; }; then
+  if [ -z "$D2K_JSON" ] && [ "$D2K_PRESENT" = true ]; then
     D2K_JSON="$(printf '%s' "$D2K_DEFAULT" | jq -c --arg ver "$D2K_VER" --argjson upd "$D2K_UPDATE" \
-      '.version=$ver | .update=$upd' 2>/dev/null)" || D2K_JSON=""
+      --arg mode "$D2K_MODE" --argjson queue "$D2K_QUEUE" --argjson ctrl "$D2K_CONTROL" \
+      '.present=true | .controllable=$ctrl | .version=$ver | .mode=$mode | .queue=$queue | .update=$upd' 2>/dev/null)" || D2K_JSON=""
   fi
   [ -n "$D2K_JSON" ] || D2K_JSON="$D2K_DEFAULT"
 
@@ -648,7 +683,7 @@ EOF
     LOGS_FSR="$( ([ -r /tmp/fsr.log ] && tail -n "$LOG_LIMIT" /tmp/fsr.log) 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
     LOGS_USQUE="$( ([ -r /tmp/usque.log ] && tail -n 25 /tmp/usque.log | awk '{print "[usque] " $0}') 2>/dev/null | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
     LOGS_D2K='[]'
-    if [ "$FSR_PLATFORM" != openwrt ]; then
+    if [ "$D2K_PRESENT" = true ]; then
       LOGS_D2K="$( { [ -r /opt/d2k/log/d2kd.log ] && tail -n 20 /opt/d2k/log/d2kd.log | awk '{print "[d2kd] " $0}'; [ -r /opt/d2k/log/service.log ] && tail -n 10 /opt/d2k/log/service.log | awk '{print "[d2k] " $0}'; } 2>/dev/null | tail -n 25 | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
     fi
     LOGS_JSON="$(jq -cn --argjson a "$LOGS_FSR" --argjson b "$LOGS_USQUE" --argjson c "$LOGS_D2K" '$a + $b + $c' 2>/dev/null || echo '[]')"
@@ -677,7 +712,7 @@ EOF
 
   # D2K -> WARP smart recommendations (candidates where D2K struggled: attempts >= 5 or inactive group without plan)
   WARP_RECS='[]'
-  if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
+  if fsr_d2k_live; then
     IGN_JSON='[]'
     if [ -r "$FSR_ETC/ignored_recs.list" ]; then
       IGN_JSON="$(awk 'NF>0 {print $1}' "$FSR_ETC/ignored_recs.list" | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
@@ -734,6 +769,7 @@ EOF
   "opera": $OPERA_JSON,
   "system": {
     "platform": "$FSR_PLATFORM",
+    "package_manager": "$FSR_PKG_MGR",
     "model": $MODEL_JSON,
     "arch": "$ARCH",
     "lan_ip": "$LAN_IP",
@@ -822,8 +858,7 @@ EOF
 }
 
 config_error() {
-  printf '{"ok":false,"error":"Cannot save FSR settings"}\n'
-  exit 0
+  api_error "500 Internal Server Error" config_failed "Cannot save FSR settings"
 }
 
 tunnel_error() {
@@ -851,22 +886,70 @@ apply_list_routes() {
   fi
 }
 
+site_has_region_warning() {
+  head -c 2048 "$1" | LC_ALL=C grep -Eiq 'block access from your country|not available in your country|geoblock'
+}
+
+require_d2k() {
+  fsr_d2k_present || api_error "409 Conflict" d2k_missing "D2K is not installed"
+}
+
+# Only fixed verbs and platform-owned init paths. The D2K boot bridge
+# uses the same engine verbs as Entware, native procd services use start/stop.
+run_d2k_action() {
+  require_d2k
+  _svc="$(fsr_d2k_controller)" || api_error "503 Service Unavailable" d2k_service_missing "D2K service is unavailable"
+  [ ! -f "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
+  _verb="$1"
+  case "$_svc:$1" in */S99d2k:start|*/S99d2k:stop|*/S99d2k:restart) _verb="engine-$1" ;; esac
+  require_checkpoint_and_arm "D2K ($1)"
+  case "$1" in
+    start) fsr_set_conf MOD_D2K 1 || config_error ;;
+    stop) fsr_set_conf MOD_D2K 0 || config_error ;;
+  esac
+  if [ "$1" = update-install ]; then
+    run_locked_background "$_svc" "$_verb"
+  else
+    "$_svc" "$_verb" </dev/null >/dev/null 2>&1 || api_error "502 Bad Gateway" d2k_failed "D2K service command failed"
+  fi
+  fsr_log "D2K: $_verb"
+  response_headers
+  printf '{"ok":true,"started":true,"service":"d2k","armed":true,"arm_token":"%s"}\n' "$_atok"
+  exit 0
+}
+
 authorize_action
+# Check presence after CSRF and the shared write lock, before emitting headers.
+case "$ACTION" in
+  d2k_start) run_d2k_action start ;;
+  d2k_stop) run_d2k_action stop ;;
+  d2k_restart) run_d2k_action restart ;;
+  d2k_clear_found) run_d2k_action clear-found ;;
+  d2k_update_install) run_d2k_action update-install ;;
+  d2k_*|return_to_d2k) require_d2k ;;
+  toggle)
+    BODY="$(read_post_body)"
+    MOD="$(printf '%s' "$BODY" | jq -r '.module // ""' 2>/dev/null)"
+    EN="$(printf '%s' "$BODY" | jq -r '.enable // 0' 2>/dev/null)"
+    case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
+    if [ "$MOD" = d2k ]; then
+      if [ "$EN" = 1 ]; then run_d2k_action start; else run_d2k_action stop; fi
+    fi ;;
+  service_restart)
+    BODY="$(read_post_body)"
+    SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
+    case "$SVC" in d2k|d2kd|d2kc|d2ktg) run_d2k_action restart ;; esac ;;
+  set_tg_backend)
+    BODY="$(read_post_body)"
+    BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
+    if [ "$BK" = d2ktg ]; then require_d2k; fi ;;
+esac
 case "$ACTION" in
   backup|opera_status|opera_enable|opera_region|opera_auto_fallback|opera_install|\
   set_warp_sni|warp_probe|warp_apply|warp_migrate_test|\
-  fsr_update_install|usque_update_install|smartdns_update_install|d2k_update_install) ;;
+  fsr_update_install|usque_update_install|smartdns_update_install) ;;
   *) DEFER_HEADERS=0; header_json ;;
 esac
-
-if [ "$FSR_PLATFORM" = openwrt ]; then
-  case "$ACTION" in
-    d2k_*|return_to_d2k)
-      response_headers "409 Conflict"
-      printf '{"ok":false,"error":"D2K is unavailable on OpenWrt"}\n'
-      exit 0 ;;
-  esac
-fi
 
 case "$ACTION" in
   status)
@@ -1021,10 +1104,6 @@ EOF
     jq -cn --arg fn "$_fn" --arg txt "$_txt" '{ok:true, filename:$fn, content:$txt}'
     ;;
   toggle)
-    BODY="$(read_post_body)"
-    MOD="$(printf '%s' "$BODY" | jq -r '.module // ""' 2>/dev/null)"
-    EN="$(printf '%s' "$BODY" | jq -r '.enable // 0' 2>/dev/null)"
-    case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
     case "$MOD" in
       telegram)
         require_checkpoint_and_arm "Перед переключением Telegram ($EN)"
@@ -1053,21 +1132,6 @@ EOF
         fsr_log "toggle youtube_iptv -> $EN"
         printf '{"ok":true,"module":"%s","enable":%s,"armed":true,"arm_token":"%s"}\n' "$MOD" "$EN" "$_atok"
         exit 0
-        ;;
-      d2k)
-        if [ "$FSR_PLATFORM" = openwrt ]; then
-          printf '{"ok":false,"error":"D2K is unavailable on OpenWrt"}\n'
-          exit 0
-        fi
-        fsr_set_conf MOD_D2K "$EN" || config_error
-        if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-          if [ "$EN" = "1" ]; then
-            run_locked_background /opt/etc/init.d/S99d2k engine-start
-          else
-            run_locked_background /opt/etc/init.d/S99d2k engine-stop
-          fi
-        fi
-        fsr_log "toggle d2k -> $EN"
         ;;
       smartdns)
         require_checkpoint_and_arm "Перед переключением локального SmartDNS"
@@ -1151,14 +1215,8 @@ EOF
     '
     ;;
   set_tg_backend)
-    BODY="$(read_post_body)"
-    BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
     case "$BK" in
       usque|d2ktg)
-        if [ "$FSR_PLATFORM" = openwrt ] && [ "$BK" = d2ktg ]; then
-          printf '{"ok":false,"error":"D2K is unavailable on OpenWrt"}\n'
-          exit 0
-        fi
         require_checkpoint_and_arm "Перед сменой маршрута Telegram ($BK)"
         fsr_set_conf TG_BACKEND "$BK" || config_error
         fsr_load_conf
@@ -1403,23 +1461,32 @@ EOF
       ROUTED_VIA_WARP=1
     fi
 
+    umask 077
+    _html_tmp="$(mktemp "$FSR_RUN/probe.XXXXXX")" || api_error "500 Internal Server Error" probe_failed "Cannot prepare site check"
+    trap 'rm -f "$_html_tmp"' 0
+    trap 'exit 1' HUP INT TERM
+    DIR_GEO=0
     if [ "$ROUTED_VIA_WARP" = "1" ]; then
       DIR_ST="skip"
       DIR_CODE="000"
       DIR_DET="сейчас идёт через WARP ($IFACE) — для прямой проверки верните сайт в D2K"
     else
-      DIR_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' -sL -o /dev/null -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+      DIR_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
       DIR_CODE="$(printf '%s' "$DIR_OUT" | awk '{print $1}')"
       DIR_MS="$(printf '%s' "$DIR_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
       DIR_SZ="$(printf '%s' "$DIR_OUT" | awk '{print $3}')"
       DIR_RC="$(printf '%s' "$DIR_OUT" | awk -F'rc=' '{print $2}')"
       DIR_ST="ok"
-      if [ "${DIR_CODE:-000}" = "000" ] || [ "${DIR_RC:-0}" = "28" ] || [ "${DIR_RC:-0}" = "56" ] || [ "${DIR_RC:-0}" = "35" ]; then
+      if [ "$DIR_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then
+        DIR_GEO=1
+        DIR_ST="warn"
+        DIR_DET="HTTP $DIR_CODE · ${DIR_MS} мс"
+      elif [ "$DIR_CODE" = 403 ]; then
+        DIR_ST="warn"
+        DIR_DET="HTTP 403 · ${DIR_MS} мс"
+      elif [ "${DIR_CODE:-000}" = "000" ] || [ "${DIR_RC:-0}" = "28" ] || [ "${DIR_RC:-0}" = "56" ] || [ "${DIR_RC:-0}" = "35" ]; then
         DIR_ST="fail"
         DIR_DET="обрыв / таймаут (HTTP ${DIR_CODE:-000}, rc=${DIR_RC:-?}, ${DIR_MS} мс)"
-      elif [ "${DIR_CODE}" = "403" ] || [ "${DIR_CODE}" = "451" ]; then
-        DIR_ST="warn"
-        DIR_DET="HTTP $DIR_CODE (гео-ограничение, ${DIR_MS} мс)"
       else
         DIR_DET="HTTP $DIR_CODE · ${DIR_MS} мс · $(( ${DIR_SZ:-0} / 1024 )) КБ"
       fi
@@ -1431,8 +1498,8 @@ EOF
     WARP_CODE="000"
     CDN_DOMS=""
     if ip link show "$IFACE" >/dev/null 2>&1; then
-      _html_tmp="$FSR_RUN/probe.$$.html"
-      W_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface "$IFACE" -sL -o "$_html_tmp" -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+      : > "$_html_tmp"
+      W_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface "$IFACE" -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
       WARP_CODE="$(printf '%s' "$W_OUT" | awk '{print $1}')"
       WARP_MS="$(printf '%s' "$W_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
       WARP_SZ="$(printf '%s' "$W_OUT" | awk '{print $3}')"
@@ -1440,9 +1507,9 @@ EOF
       if [ "${WARP_CODE:-000}" = "000" ] || [ "${WARP_RC:-0}" = "28" ] || [ "${WARP_RC:-0}" = "56" ]; then
         WARP_ST="fail"
         WARP_DET="нет ответа через WARP (HTTP ${WARP_CODE:-000}, ${WARP_MS} мс)"
-      elif [ "$WARP_CODE" = "403" ] || [ "$WARP_CODE" = "451" ]; then
+      elif [ "$WARP_CODE" -ge 400 ] 2>/dev/null || site_has_region_warning "$_html_tmp"; then
         WARP_ST="warn"
-        WARP_DET="HTTP $WARP_CODE через WARP (сайт ограничивает Cloudflare)"
+        WARP_DET="HTTP $WARP_CODE · ${WARP_MS} мс"
       else
         WARP_ST="ok"
         WARP_DET="HTTP $WARP_CODE · ${WARP_MS} мс · $(( ${WARP_SZ:-0} / 1024 )) КБ"
@@ -1455,7 +1522,7 @@ EOF
             | head -n 4 | tr '\n' ' ' | sed 's/ $//')"
         fi
       fi
-      rm -f "$_html_tmp"
+
     fi
     # Add known companion CDN domains for popular JS-heavy sites
     case "$DOM" in
@@ -1470,20 +1537,23 @@ EOF
     D2K_ST="ok"
     D2K_DET="нет проблем в коробках D2K"
     D2K_CUT16=0
-    if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ] && command -v jq >/dev/null 2>&1; then
+    if fsr_d2k_live; then
       D2K_BOXES="$(jq -r --arg d "$DOM" '[.boxes[]? | select([.bindings[]? | select((.target // "") | ascii_downcase | contains($d))] | length > 0) | (.signals[0].human // .id)] | unique | join("; ")' /tmp/d2k/live.json 2>/dev/null || echo '')"
       if [ -n "$D2K_BOXES" ]; then
         D2K_ST="warn"
         D2K_DET="ТСПУ замечен: $D2K_BOXES"
         printf '%s' "$D2K_BOXES" | grep -q "16" && D2K_CUT16=1
       fi
+    else
+      D2K_ST="skip"
+      D2K_DET="Нет данных D2K"
     fi
 
     # Smart recommendation engine
     REC_ACTION="ok"
     REC_TITLE="Сайт доступен напрямую"
-    REC_TEXT="DNS, прямой канал и D2K отвечают штатно. Дополнительные правила не требуются."
-    if [ "$DNS_ST" = "fail" ]; then
+    REC_TEXT="DNS и прямой канал отвечают штатно. Дополнительные правила не требуются."
+    if [ "$DNS_ST" = "fail" ] && [ "$DIR_ST" != warn ]; then
       REC_ACTION="dns"
       REC_TITLE="Проблема на уровне DNS"
       REC_TEXT="Домен не разрешается или отдаётся заглушка. Проверьте настройки внешнего DNS / SmartDNS или смените DoH-провайдера."
@@ -1503,18 +1573,25 @@ EOF
       else
         REC_TEXT="Напрямую соединение рвётся ТСПУ, а через туннель WARP сайт открывается стабильно. Можно добавить в WARP в 1 клик (домен также запишется в отчёт для автора D2K)."
       fi
-    elif [ "$DIR_ST" = "warn" ] && [ "$WARP_ST" = "ok" ]; then
-      REC_ACTION="warp"
-      REC_TITLE="Гео-блокировка — завернуть в WARP"
-      REC_TEXT="Напрямую сайт возвращает HTTP $DIR_CODE, а через WARP открывается (HTTP $WARP_CODE). Добавьте домен в WARP."
+    elif [ "$DIR_ST" = warn ]; then
+      if [ "$DIR_GEO" = 1 ]; then
+        REC_ACTION="geoblock"
+        REC_TITLE="Вероятная гео-блокировка (HTTP $DIR_CODE)"
+        REC_TEXT="Попробуйте выход с зарубежным IP в стране, где сайт доступен."
+      else
+        REC_ACTION="denied"
+        REC_TITLE="Сайт отказал в доступе (HTTP 403)"
+        REC_TEXT="Причина не подтверждена. Возможны авторизация, защита от ботов или гео-ограничение."
+      fi
+      if [ "$WARP_ST" = ok ] && [ "$WARP_CODE" -ge 200 ] && [ "$WARP_CODE" -lt 300 ]; then
+        REC_ACTION="warp"
+        REC_TEXT="Напрямую сайт возвращает HTTP $DIR_CODE, а через WARP открывается (HTTP $WARP_CODE). Добавьте домен в WARP."
+      fi
     elif [ "$D2K_CUT16" = "1" ] && [ "$WARP_ST" = "ok" ]; then
       REC_ACTION="warp"
       REC_TITLE="ТСПУ режет поток (16 КБ) — лучше в WARP"
       REC_TEXT="Заголовок может открываться, но D2K зафиксировал обрыв по объёму (~16 КБ). Заверните домен${CDN_DOMS:+ вместе с CDN ($CDN_DOMS)} в WARP."
-    elif [ "$DIR_ST" = "warn" ] && [ "$WARP_ST" != "ok" ]; then
-      REC_ACTION="geoblock"
-      REC_TITLE="Геоблок со стороны сайта (HTTP $DIR_CODE)"
-      REC_TEXT="Сайт сам ограничивает доступ из вашей страны (не блокировка провайдера). D2K и обычный WARP с выходом RU здесь не помогут — нужен зарубежный IP (смена страны выхода WARP или зарубежный DNS/прокси)."
+
     elif [ "$DIR_ST" = "fail" ] && [ "$WARP_ST" != "ok" ]; then
       REC_ACTION="d2k"
       REC_TITLE="Недоступен и напрямую, и через WARP"
@@ -1625,56 +1702,7 @@ EOF
         '{ok:true,version:$version,update:$update}'
     fi
     ;;
-  d2k_update_install)
-    if [ -f "$FSR_RUN/arm.state" ]; then
-      api_error "409 Conflict" busy "Network change pending"
-    fi
-    if [ ! -x /opt/etc/init.d/S99d2k ]; then
-      api_error "503 Service Unavailable" missing "S99d2k not found"
-    fi
-    run_locked_background /opt/etc/init.d/S99d2k update-install
-    fsr_log "d2k update-install triggered"
-    response_headers
-    printf '{"ok":true,"started":true}\n'
-    ;;
-  d2k_restart)
-    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-      run_locked_background /opt/etc/init.d/S99d2k engine-restart
-      fsr_log "d2k engine-restart triggered"
-      printf '{"ok":true,"started":true}\n'
-    else
-      printf '{"ok":false,"error":"S99d2k not found"}\n'
-    fi
-    ;;
-  d2k_stop)
-    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-      fsr_set_conf MOD_D2K 0 || config_error
-      run_locked_background /opt/etc/init.d/S99d2k engine-stop
-      fsr_log "d2k engine-stop triggered"
-      printf '{"ok":true,"started":true}\n'
-    else
-      printf '{"ok":false,"error":"S99d2k not found"}\n'
-    fi
-    ;;
-  d2k_start)
-    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-      fsr_set_conf MOD_D2K 1 || config_error
-      run_locked_background /opt/etc/init.d/S99d2k engine-start
-      fsr_log "d2k engine-start triggered"
-      printf '{"ok":true,"started":true}\n'
-    else
-      printf '{"ok":false,"error":"S99d2k not found"}\n'
-    fi
-    ;;
-  d2k_clear_found)
-    if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-      run_locked_background /opt/etc/init.d/S99d2k clear-found
-      fsr_log "d2k clear-found triggered (сброс подобранных коробок и планов)"
-      printf '{"ok":true,"started":true}\n'
-    else
-      printf '{"ok":false,"error":"S99d2k not found"}\n'
-    fi
-    ;;
+
   set_profile)
     BODY="$(read_post_body)"
     PROF="$(printf '%s' "$BODY" | jq -r '.profile // ""' 2>/dev/null)"
@@ -1694,20 +1722,9 @@ EOF
     esac
     ;;
   service_restart)
-    BODY="$(read_post_body)"
-    SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
     case "$SVC" in
       usque)
         restart_tunnel
-        ;;
-      d2k|d2kd|d2kc|d2ktg)
-        if [ "$FSR_PLATFORM" != openwrt ] && [ -x /opt/etc/init.d/S99d2k ]; then
-          run_locked_background /opt/etc/init.d/S99d2k engine-restart
-          fsr_log "service restart: S99d2k"
-          printf '{"ok":true,"service":"d2k"}\n'
-        else
-          printf '{"ok":false,"error":"S99d2k not found"}\n'
-        fi
         ;;
       lighttpd|uhttpd)
         if [ -x "$FSR_INIT" ]; then
@@ -1966,7 +1983,8 @@ EOF
     SD_ITEM="$(fsr_update_dns_item)"
     jq -cn --arg ts "$(date '+%H:%M:%S')" \
       --argjson panel "$FSR_ITEM" --argjson usque "$USQ_ITEM" --argjson dns "$SD_ITEM" \
-      --arg ver "$D2K_VER" --argjson upd "$D2K_UPDATE" \
+      --arg ver "$D2K_VER" --argjson upd "$D2K_UPDATE" --argjson present "$D2K_PRESENT" \
+      --argjson control "$D2K_CAN_INSTALL" \
       --argjson supported "$D2K_SUPPORTED" --argjson failed "$D2K_FAILED" '
       def text: if type=="string" then . else "" end;
       ($upd.current | text) as $cur |
@@ -1974,14 +1992,16 @@ EOF
       (if ($upd.latest|type)=="object" then ($upd.latest.release_id // $upd.latest.version)
        else ($upd.latest // $upd.version) end | text) as $latest |
       ($upd.busy=="installing") as $busy |
-      ($supported and ($failed|not) and
+      ($supported and $control and ($failed|not) and
         ($upd.available==true or ($latest!="" and $current!="" and $latest!=$current))) as $offer |
       {ok:true,ts:$ts,items:[$panel,
         {id:"d2k", name:"D2K (DPI)", current:$current, latest:(if $latest!="" then $latest else $current end),
-          update:$upd, available:$offer, busy:$busy, failed:$failed,
+          update:$upd, available:$offer, controllable:$control, busy:$busy, failed:$failed,
           note:(if $busy then "Идёт установка обновления D2K..."
                 elif $failed then "Не удалось проверить обновления D2K"
-                elif ($supported|not) then "D2K не установлен"
+                elif ($present|not) then "D2K не установлен"
+                elif ($supported|not) then "d2k-update.sh not found"
+                elif ($control|not) then "D2K service is unavailable"
                 elif $offer then "Доступно обновление D2K (\($latest))"
                 else "Ночное автообновление D2K (03:00–05:00) активно" end)},
         $usque,$dns]}'

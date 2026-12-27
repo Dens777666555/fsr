@@ -172,15 +172,21 @@ else
 fi
 
 # 10. d2k_proc — D2K движок
-if [ "$FSR_PLATFORM" = openwrt ]; then
-  _d2kd=""; _d2kc=""; MOD_D2K=0
-else
+_has_d2k=0
+_d2kd=""; _d2kc=""
+if fsr_d2k_present; then
+  _has_d2k=1
   _d2kd="$(pidof d2kd 2>/dev/null | awk '{print $1}')"
   _d2kc="$(pidof d2kc 2>/dev/null | awk '{print $1}')"
   _d2k_ver="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo '')"
+  if [ -z "$_d2k_ver" ] && [ "$FSR_PLATFORM" = openwrt ]; then
+    _d2k_ver="$(fsr_pkg_version d2k)" || _d2k_ver=""
+  fi
   _d2k_mode="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
 fi
-if [ -n "$_d2kd" ] && [ -n "$_d2kc" ]; then
+if [ "$_has_d2k" = 0 ]; then
+  add_check "d2k_proc" "skip" "D2K движок" "D2K не установлен" "Процессы d2kd (датапат) и d2kc (контроллер) работают"
+elif [ -n "$_d2kd" ] && [ -n "$_d2kc" ]; then
   add_check "d2k_proc" "ok" "D2K движок" "${_d2k_ver:-работает}, режим ${_d2k_mode:-apply}" "Процессы d2kd (датапат) и d2kc (контроллер) работают"
 elif [ "$MOD_D2K" = "0" ]; then
   add_check "d2k_proc" "skip" "D2K движок" "отключён пользователем" "Процессы d2kd (датапат) и d2kc (контроллер) работают"
@@ -189,7 +195,7 @@ else
 fi
 
 # 11. d2k_live — Свежесть данных D2K
-if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ]; then
+if fsr_d2k_live; then
   _now="$(date +%s 2>/dev/null || echo 0)"
   _mt="$(date -r /tmp/d2k/live.json +%s 2>/dev/null || stat -c %Y /tmp/d2k/live.json 2>/dev/null || echo 0)"
   _age="$(( _now - _mt ))"
@@ -201,6 +207,8 @@ if [ "$FSR_PLATFORM" != openwrt ] && [ -r /tmp/d2k/live.json ]; then
   else
     add_check "d2k_live" "fail" "Свежесть данных D2K" "устарел (${_age} с назад)" "Движок регулярно обновляет живую сводку подборов"
   fi
+elif [ "$_has_d2k" = 0 ]; then
+  add_check "d2k_live" "skip" "Свежесть данных D2K" "D2K не установлен" "Движок регулярно обновляет живую сводку подборов"
 elif [ "$MOD_D2K" = "0" ]; then
   add_check "d2k_live" "skip" "Свежесть данных D2K" "D2K отключён" "Движок регулярно обновляет живую сводку подборов"
 else

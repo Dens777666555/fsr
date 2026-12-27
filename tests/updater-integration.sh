@@ -480,6 +480,7 @@ cgi GET presets
 jq -e '.ok and .lists' "$box/json" >/dev/null
 cgi POST check_all_updates
 jq -e '.ok and (.items|length)==4' "$box/json" >/dev/null
+[ ! -e "$FSR_RUN/d2k.calls" ] && [ -d "$FSR_RUN/update.lock" ] || exit 1
 
 # An expired timer must wait, accept confirmation, and never remove another
 # worker's lock. Use a private rollback executable instead of touching services.
@@ -525,6 +526,7 @@ LAUNCHER
 touch "$FSR_RUN/hold"
 cgi POST d2k_update_install
 jq -e '.ok and .started' "$box/json" >/dev/null
+cp "$box/json" "$box/d2k-started"
 [ -d "$FSR_RUN/update.lock" ]
 cgi POST fsr_update_install
 expect_failure 409
@@ -532,6 +534,8 @@ jq -e '.code=="updater_busy"' "$box/json" >/dev/null
 rm "$FSR_RUN/hold"
 wait_for_update
 grep -qx released "$FSR_RUN/launched"
+cp "$box/d2k-started" "$box/json"
+confirm_change
 echo 'PASS: shared lock blocks competing updates and network mutations'
 printf 'r1\n' > "$box/d2k/release-id"
 upd="$box/d2k/state/update.json"
@@ -539,7 +543,7 @@ cat > "$upd" <<'UPD'
 {"current":"r1","latest":{"release_id":"r2","version":"v2","notes":"<img>"},"busy":"installing","last_ok":false,"last_utc":0,"install_seq":0}
 UPD
 cgi GET status
-jq -e '.d2k | .present==false and .version=="r1" and .update.last_ok==false and
+jq -e '.d2k | .present and .live==false and .version=="r1" and .update.last_ok==false and
   .update.busy=="installing" and .update.latest.notes=="<img>"' "$box/json" >/dev/null
 cgi POST check_all_updates
 jq -e '.items[1] | .id=="d2k" and .busy and .latest=="r2" and .update.latest.notes=="<img>"' "$box/json" >/dev/null
@@ -556,7 +560,7 @@ printf 'broken\n' > "$box/traffic/live.json"
 jq '.busy="" | .last_utc=15 | .install_seq=1 | .last_message="<retry>"' "$upd" > "$box/failed"
 cp "$box/failed" "$upd"
 cgi GET status
-jq -e '.d2k | .present==false and .update.last_ok==false and .update.last_message=="<retry>"' "$box/json" >/dev/null
+jq -e '.d2k | .present and .live==false and .update.last_ok==false and .update.last_message=="<retry>"' "$box/json" >/dev/null
 cgi POST check_all_updates
 jq -e '.items[1] | .available and (.busy|not) and .update.install_seq==1 and .update.last_message=="<retry>"' "$box/json" >/dev/null
 printf '{}\n' > "$box/traffic/live.json"
@@ -565,7 +569,7 @@ cgi GET status
 jq -e '.d2k.present and (.d2k.update | .last_ok and .current==.latest.release_id and .latest.notes=="one\ntwo")' "$box/json" >/dev/null
 TEST_PLATFORM=openwrt
 cgi GET status
-jq -e '.d2k.present==false and .d2k.update==null' "$box/json" >/dev/null
+jq -e '.d2k.present and .d2k.live and .d2k.update.last_ok' "$box/json" >/dev/null
 TEST_PLATFORM=keenetic_entware
 printf '{}\n{}\n' > "$upd"
 cgi GET status

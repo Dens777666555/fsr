@@ -41,6 +41,11 @@ fsr_platform_init() {
       ;;
   esac
   export PATH
+  FSR_PKG_MGR=opkg
+  if [ "$FSR_PLATFORM" = openwrt ] &&
+     { [ -x /usr/bin/apk ] || command -v apk >/dev/null 2>&1; }; then
+    FSR_PKG_MGR=apk
+  fi
   FSR_WWW="${FSR_WWW:-$FSR_SHARE/www}"
   FSR_SCRIPTS="${FSR_SCRIPTS:-$FSR_SHARE/scripts}"
   FSR_CONF="${FSR_CONF:-$FSR_ETC/fsr.conf}"
@@ -54,6 +59,109 @@ fsr_platform_init() {
     FSR_PID="${FSR_PID:-/opt/var/run/fsr-lighttpd.pid}"
   fi
 }
+
+# apk and opkg differ in both commands and output. All writes name exactly
+# one package. In particular, an empty argument must never upgrade the OS.
+fsr_pkg_name() {
+  [ "$#" = 1 ] || return 1
+  case "$1" in ''|-*|*[!a-zA-Z0-9+._-]*) return 1 ;; esac
+}
+
+fsr_pkg_update() {
+  "$FSR_PKG_MGR" update
+}
+
+fsr_pkg_install() {
+  fsr_pkg_name "$@" || return 1
+  case "$FSR_PKG_MGR" in
+    apk) apk add "$1" ;;
+    opkg) opkg install "$1" ;;
+    *) return 1 ;;
+  esac
+}
+
+fsr_pkg_upgrade() {
+  fsr_pkg_name "$@" || return 1
+  "$FSR_PKG_MGR" upgrade "$1"
+}
+
+# Return 2 if the opkg database could not be read (important for the
+# Entware HEV sample service, which must never be treated as newly installed).
+fsr_pkg_installed() (
+  fsr_pkg_name "$@" || exit 2
+  if [ "$FSR_PKG_MGR" = apk ]; then
+    apk info -e "$1" >/dev/null 2>&1
+  else
+    records="$(opkg list-installed "$1" 2>/dev/null)" || exit 2
+    printf '%s\n' "$records" | awk -v name="$1" '$1==name {found=1} END {exit !found}'
+  fi
+)
+
+fsr_pkg_version() (
+  fsr_pkg_name "$@" || exit 1
+  if [ "$FSR_PKG_MGR" = apk ]; then
+    records="$(apk list --manifest "$1" 2>/dev/null)" || exit 1
+    printf '%s\n' "$records" | awk -v name="$1" '
+      $1==name && NF==2 {version=$2}
+      END {if (version=="") exit 1; print version}'
+  else
+    # An opkg record can survive removal.
+    records="$(opkg status "$1" 2>/dev/null)" || exit 1
+    printf '%s\n' "$records" | awk '
+      /^Status:/ {installed=($NF=="installed")}
+      /^Version:/ {version=$2}
+      END {if (!installed || version=="") exit 1; print version}'
+  fi
+)
+
+# Empty output means up to date. Failure to read a feed is an error.
+fsr_pkg_available() (
+  fsr_pkg_name "$@" || exit 1
+  if [ "$FSR_PKG_MGR" = apk ]; then
+    records="$(apk list -u "$1" 2>/dev/null)" || exit 1
+    printf '%s\n' "$records" | awk -v prefix="$1-" '
+      index($1,prefix)==1 {
+        v=substr($1,length(prefix)+1)
+        if (v ~ /^[0-9]/) version=v
+      }
+      END {if (version!="") print version}'
+  else
+    records="$(opkg list-upgradable 2>/dev/null)" || exit 1
+    printf '%s\n' "$records" | awk -v name="$1" '$1==name && NF>=5 {print $NF; exit}'
+  fi
+)
+
+# An installation, a live sample and a controllable service are separate
+# facts. Never execute a path supplied by live.json or by a request.
+fsr_d2k_service() {
+  if [ "$FSR_PLATFORM" = openwrt ]; then echo /etc/init.d/d2k
+  else echo /opt/etc/init.d/S99d2k; fi
+}
+
+fsr_d2k_live() {
+  [ -f /tmp/d2k/live.json ] && [ -r /tmp/d2k/live.json ] &&
+    [ ! -L /tmp/d2k ] && [ ! -L /tmp/d2k/live.json ]
+}
+
+fsr_d2k_present() {
+  [ -d /opt/d2k/ ] || fsr_d2k_live || {
+    _d2k_init="$(fsr_d2k_service)"
+    [ -f "$_d2k_init" ] && [ -x "$_d2k_init" ]
+  }
+}
+
+fsr_d2k_controller() (
+  svc="$(fsr_d2k_service)"
+  [ -f "$svc" ] && [ -x "$svc" ] || exit 1
+  # The upstream procd boot bridge delegates to S99d2k. Only the latter
+  # exposes the engine, clear-found and update-install commands.
+  if [ "$FSR_PLATFORM" = openwrt ] &&
+     grep -Fxq '# D2K-owned OpenWrt boot bridge v1' "$svc"; then
+    svc=/opt/etc/init.d/S99d2k
+    [ -f "$svc" ] && [ -x "$svc" ] || exit 1
+  fi
+  printf '%s\n' "$svc"
+)
 
 # iproute2 returns an error for an empty, not-yet-created FIB. Other
 # inspection failures must not be interpreted as an unused routing table.

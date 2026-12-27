@@ -5,6 +5,23 @@
   const messages = {
     // Navigation and settings
     theme: ["Сменить тему", "Change theme", "切换主题", "تغيير المظهر", "تغییر پوسته"],
+    themeLight: ["Светлая", "Light", "浅色", "فاتح", "روشن"],
+    themeAuto: ["Авто", "Auto", "自动", "تلقائي", "خودکار"],
+    themeDark: ["Тёмная", "Dark", "深色", "داكن", "تیره"],
+    targetSearch: ["Домен или IP", "Domain or IP", "域名或 IP", "نطاق أو عنوان IP", "دامنه یا نشانی IP"],
+    liveFlows: ["Живые потоки", "Live flows", "实时流量", "التدفقات المباشرة", "جریان‌های زنده"],
+    flowSpeed: ["{0} кБ/с", "{0} kB/s", "{0} 千字节/秒", "{0} كيلوبايت/ث", "{0} کیلوبایت/ثانیه"],
+    flowVolume: ["{0} кБ", "{0} kB", "{0} 千字节", "{0} كيلوبايت", "{0} کیلوبایت"],
+    flowTotals: ["Показано {0} из {1} · Активных {2} · С задержкой {3}", "Showing {0} of {1} · {2} active · {3} stalled", "显示 {0}/{1} · 活跃 {2} · 停滞 {3}", "المعروض {0} من {1} · النشطة {2} · المتوقفة {3}", "نمایش {0} از {1} · فعال {2} · متوقف {3}"],
+    flowActivity: ["Активных {0} из {1} · С задержкой {2}", "{0} of {1} active · {2} stalled", "活跃 {0}/{1} · 停滞 {2}", "النشطة {0} من {1} · المتوقفة {2}", "{0} از {1} فعال · متوقف {2}"],
+    sortFlows: ["Сортировка потоков", "Sort flows", "流量排序方式", "ترتيب التدفقات", "مرتب‌سازی جریان‌ها"],
+    sortSpeed: ["По скорости", "By speed", "按速度", "حسب السرعة", "بر اساس سرعت"],
+    sortBytes: ["По объёму", "By volume", "按流量", "حسب حجم البيانات", "بر اساس حجم"],
+    sortName: ["По имени", "By name", "按名称", "حسب الاسم", "بر اساس نام"],
+    noFlows: ["Пока нет данных о потоках", "No flow data yet", "暂无流量数据", "لا توجد بيانات تدفق بعد", "هنوز داده‌ای برای جریان‌ها موجود نیست"],
+    noMatches: ["Совпадений нет", "No matches", "无匹配结果", "لا توجد نتائج مطابقة", "نتیجه‌ای پیدا نشد"],
+    warpOnlyH2: ["Проверен только HTTP/2. Для проверки HTTP/3 по UDP нужен netcat с поддержкой UDP или socat.", "Only HTTP/2 was tested. HTTP/3 checks need netcat with UDP support or socat.", "仅测试了 HTTP/2。检测 HTTP/3 需要支持 UDP 的 netcat 或 socat。", "اختُبر HTTP/2 فقط. يتطلب فحص HTTP/3 أداة netcat تدعم UDP أو أداة socat.", "فقط HTTP/2 بررسی شد. برای آزمایش HTTP/3 به netcat با پشتیبانی از UDP یا socat نیاز دارید."],
+    warpNeedsTools: ["Проверки HTTP/2 и HTTP/3 недоступны. Для HTTP/3 по UDP нужен netcat с поддержкой UDP или socat.", "HTTP/2 and HTTP/3 checks are unavailable. HTTP/3 requires UDP-capable netcat or socat.", "无法检测 HTTP/2 和 HTTP/3。HTTP/3 需要支持 UDP 的 netcat 或 socat。", "يتعذّر فحص HTTP/2 وHTTP/3. يتطلب HTTP/3 أداة netcat تدعم UDP أو أداة socat.", "بررسی HTTP/2 و HTTP/3 در دسترس نیست. برای HTTP/3 به netcat با پشتیبانی از UDP یا socat نیاز دارید."],
     autopilot: ["Автопилот", "Autopilot", "自动模式", "تلقائي", "خودکار"],
     expert: ["Эксперт", "Expert", "专家模式", "خبير", "پیشرفته"],
     engine: ["D2K Движок", "D2K engine", "D2K 引擎", "محرك D2K", "موتور D2K"],
@@ -125,7 +142,7 @@
     externalDns: ["Внешний DNS", "External DNS", "外部 DNS", "\u200fDNS خارجي", "DNS خارجی"],
     externalDesc: ["Используется ваш внешний DNS-сервер в LAN (например, AdGuard Home). Не конфликтует с существующей сетью.", "Use your LAN DNS server, such as AdGuard Home. This keeps the existing network configuration intact.", "使用局域网内的 DNS 服务器（如 AdGuard Home），与现有网络配置兼容。", "استخدم خادم DNS على الشبكة المحلية مثل AdGuard Home دون تعارض مع إعدادات الشبكة الحالية.", "از سرور DNS شبکهٔ محلی مانند AdGuard Home استفاده کنید. تنظیمات فعلی شبکه حفظ می‌شود."],
     localSmartDns: ["Локальный SmartDNS", "Local SmartDNS", "本地 SmartDNS", "\u200fSmartDNS محلي", "SmartDNS محلی"],
-    localDesc: ["Изолированный резолвер FSR на 127.0.0.1:5354 (~7.5 МБ RAM, DoH для ИИ и игр). Для перевода всей сети требуется opkg dns-override или редирект порта 53.", "Isolated FSR resolver on 127.0.0.1:5354 (~7.5 MB RAM, DoH for AI and games). For the whole network, use opkg dns-override or redirect port 53.", "FSR 独立解析器位于 127.0.0.1:5354（约占用 7.5 MB 内存，为 AI 和游戏提供 DoH）。全网使用需启用 opkg dns-override 或重定向端口 53。", "محلّل FSR معزول على \u200e127.0.0.1:5354\u200e (يستخدم نحو 7.5 م.ب من الذاكرة ويدعم DoH للذكاء الاصطناعي والألعاب). لتشمل الشبكة بأكملها استخدم \u200eopkg dns-override\u200e أو أعد توجيه المنفذ 53.", "حل‌کنندهٔ مستقل FSR روی \u200e127.0.0.1:5354\u200e با مصرف حدود ۷٫۵ مگابایت رم و پشتیبانی از DoH برای هوش مصنوعی و بازی‌ها. برای پوشش کل شبکه، از \u200eopkg dns-override\u200e استفاده کنید یا مسیر درگاه ۵۳ را تغییر دهید."],
+    localDesc: ["Изолированный резолвер FSR на 127.0.0.1:5354 (~7.5 МБ RAM, DoH для ИИ и игр). Для перевода всей сети настройте перенаправление DNS-запросов с порта 53.", "Isolated FSR resolver on 127.0.0.1:5354 (~7.5 MB RAM, DoH for AI and games). Redirect DNS queries from port 53 for network-wide use.", "独立的 FSR 解析器位于 127.0.0.1:5354（约占用 7.5 MB 内存，为 AI 和游戏提供 DoH）。全网使用时需重定向端口 53 的 DNS 请求。", "محلّل FSR معزول على ‎127.0.0.1:5354‎ يستهلك نحو 7.5 م.ب ويوفّر DoH للذكاء الاصطناعي والألعاب. أعد توجيه طلبات DNS من المنفذ 53 لتشمل الشبكة بأكملها.", "حل‌کنندهٔ مستقل FSR روی ‎127.0.0.1:5354‎ با مصرف حدود ۷٫۵ مگابایت حافظه و DoH برای هوش مصنوعی و بازی‌ها. برای کل شبکه، درخواست‌های DNS را از درگاه ۵۳ هدایت کنید."],
     systemNdm: ["Системный (NDM)", "System (NDM)", "系统 (NDM)", "النظام (NDM)", "سیستم (NDM)"],
     basic: ["Базовый", "Basic", "基础", "أساسي", "پایه"],
     systemDesc: ["Стандартный системный DNS прошивки Keenetic / Netcraze без локальных прокси.", "Standard Keenetic / Netcraze system DNS without local proxies.", "使用 Keenetic / Netcraze 固件的系统 DNS，不经过本地代理。", "\u200fDNS الافتراضي لنظام Keenetic / Netcraze دون وكلاء محليين.", "DNS پیش‌فرض سیستم Keenetic / Netcraze بدون پراکسی محلی."],
@@ -193,7 +210,7 @@
     warpCliDocs: ["Инструкция по установке", "Installation guide", "安装指南", "دليل التثبيت", "راهنمای نصب"],
     warpMigrated: ["Миграция подтверждена", "Migration confirmed", "已确认迁移", "تم تأكيد نقل الاتصال", "انتقال اتصال تأیید شد"],
     warpDirect: ["Прямое подключение", "Direct connection", "直接连接", "اتصال مباشر", "اتصال مستقیم"],
-    operaInstall: ["Установим Opera Proxy в {0} и по возможности добавим hev-socks5-tunnel через opkg.", "Installs Opera Proxy at {0} and adds hev-socks5-tunnel via opkg if available.", "将 Opera 代理安装到 {0}，并在可用时通过 opkg 安装 hev-socks5-tunnel。", "سيُثبّت وكيل Opera في {0} وستُضاف حزمة hev-socks5-tunnel عبر opkg إن توفرت.", "پراکسی Opera در {0} نصب می‌شود. در صورت دسترسی، hev-socks5-tunnel نیز با opkg نصب خواهد شد."],
+    operaInstall: ["Установим Opera Proxy в {0} и по возможности добавим hev-socks5-tunnel через {1}.", "Installs Opera Proxy at {0} and adds hev-socks5-tunnel via {1} if available.", "将 Opera 代理安装到 {0}，并在可用时通过 {1} 安装 hev-socks5-tunnel。", "سيُثبّت وكيل Opera في {0} وستُضاف حزمة hev-socks5-tunnel عبر {1} إن توفرت.", "پراکسی Opera در {0} نصب می‌شود. در صورت دسترسی، hev-socks5-tunnel نیز با {1} نصب خواهد شد."],
     operaInstallButton: ["Установить Opera Proxy", "Install Opera Proxy", "安装 Opera 代理", "تثبيت وكيل Opera", "نصب پراکسی Opera"],
     operaAuto: ["Авторезерв при отказе WARP", "Automatic backup if WARP fails", "WARP 故障时自动启用备用代理", "تشغيل الوكيل الاحتياطي تلقائيًا عند تعطل WARP", "فعال‌سازی خودکار پراکسی پشتیبان هنگام قطع WARP"],
     operaReserveLive: ["Резерв работает", "Backup active", "备用代理运行中", "الوكيل الاحتياطي نشط", "پراکسی پشتیبان فعال است"],
@@ -247,7 +264,9 @@
     apiFsrSave: ["Не удалось сохранить настройки FSR", "Cannot save FSR settings", "无法保存 FSR 设置", "تعذّر حفظ إعدادات FSR", "تنظیمات FSR ذخیره نشد"],
     apiFsrRestart: ["Не удалось перезапустить туннель WARP", "Cannot restart the managed WARP tunnel", "无法重启托管的 WARP 隧道", "تعذّر إعادة تشغيل نفق WARP المُدار", "راه‌اندازی مجدد تونل WARP تحت مدیریت FSR ممکن نشد"],
     apiFsrManaged: ["FSR не управляет этим туннелем WARP", "WARP is not managed by FSR", "此 WARP 隧道不由 FSR 管理", "لا يدير FSR نفق WARP هذا", "این تونل WARP تحت مدیریت FSR نیست"],
-    apiFsrD2K: ["D2K недоступен на OpenWrt", "D2K is unavailable on OpenWrt", "OpenWrt 上不可用 D2K", "لا يتوفر D2K على OpenWrt", "D2K در OpenWrt در دسترس نیست"],
+    apiD2kService: ["Управление службой D2K недоступно", "D2K service is unavailable", "无法控制 D2K 服务", "لا يمكن التحكم في خدمة D2K", "کنترل سرویس D2K در دسترس نیست"],
+    apiD2kFailed: ["Не удалось выполнить команду D2K", "D2K service command failed", "D2K 服务命令执行失败", "تعذّر تنفيذ أمر خدمة D2K", "اجرای فرمان سرویس D2K ناموفق بود"],
+    apiSiteCheck: ["Не удалось подготовить проверку сайта", "Cannot prepare site check", "无法准备网站检测", "تعذّر إعداد فحص الموقع", "آماده‌سازی بررسی سایت ناموفق بود"],
     beforeWarpRestart: ["Перед перезапуском WARP", "Before restarting WARP", "重启 WARP 前", "قبل إعادة تشغيل WARP", "پیش از راه‌اندازی مجدد WARP"],
     beforeLocalDns: ["Перед переключением локального SmartDNS", "Before switching local SmartDNS", "切换本地 SmartDNS 前", "قبل تبديل SmartDNS المحلي", "پیش از تغییر وضعیت SmartDNS محلی"],
     beforeAddIps: ["Перед добавлением адресов в {0}.list", "Before adding addresses to {0}.list", "将地址添加到 {0}.list 前", "قبل إضافة العناوين إلى ‎{0}.list", "پیش از افزودن نشانی‌ها به فایل \u200e{0}.list"],
@@ -368,7 +387,7 @@
     uptime: ["Аптайм {0} • LA {1}", "Uptime {0} • LA {1}", "运行 {0} • 负载 {1}", "مدة التشغيل {0} • الحمل {1}", "زمان کارکرد {0} • میانگین بار {1}"],
     viaD2ktg: ["через d2ktg", "via d2ktg", "经 d2ktg", "عبر d2ktg", "از طریق d2ktg"],
     checkedAt: ["Проверка в {0} • нажмите для отчёта", "Checked at {0} • click for report", "检查时间 {0} • 点击查看报告", "آخر فحص في {0} • اضغط لعرض التقرير", "آخرین بررسی در {0} • برای دیدن گزارش کلیک کنید"],
-    fullCheck: ["Нажмите для полной диагностики", "Click for full diagnostics", "点击全面诊断", "اضغط للتشخيص الكامل", "برای عیب‌یابی کامل کلیک کنید"],
+    fullCheck: ["Полная диагностика", "Full diagnostics", "全面诊断", "التشخيص الكامل", "عیب‌یابی کامل"],
     masqueActive: ["MASQUE активен", "MASQUE active", "MASQUE 已启用", "\u200fMASQUE نشط", "MASQUE فعال است"],
     tunnelOff: ["Туннель выкл.", "Tunnel off", "隧道已关闭", "النفق معطّل", "تونل خاموش است"],
     failOpenActive: ["Fail-Open активен", "Fail-open active", "故障放行已启用", "التمرير عند التعطل مفعّل", "عبور مستقیم هنگام اختلال فعال است"],
@@ -528,6 +547,8 @@
     compareFailed: ["Не удалось сравнить версии", "Could not compare versions", "无法比较版本", "تعذّرت مقارنة الإصدارات", "مقایسهٔ نسخه‌ها ممکن نشد"],
     opkgCheckFailed: ["Не удалось проверить обновления opkg", "Could not check opkg updates", "无法检查 opkg 更新", "تعذّر التحقق من تحديثات opkg", "بررسی به‌روزرسانی‌ها با opkg ممکن نشد"],
     opkgAvailable: ["Доступно обновление через opkg", "Update available via opkg", "可通过 opkg 更新", "يتوفر تحديث عبر opkg", "به‌روزرسانی از طریق opkg در دسترس است"],
+    apkCheckFailed: ["Не удалось проверить обновления apk", "Could not check apk updates", "无法检查 apk 更新", "تعذّر التحقق من تحديثات apk", "بررسی به‌روزرسانی‌ها با apk ممکن نشد"],
+    apkAvailable: ["Доступно обновление через apk", "Update available via apk", "可通过 apk 更新", "يتوفر تحديث عبر apk", "به‌روزرسانی از طریق apk در دسترس است"],
     d2kCheckFailed: ["Не удалось проверить обновления D2K", "Could not check D2K updates", "无法检查 D2K 更新", "تعذّر التحقق من تحديثات D2K", "بررسی به‌روزرسانی D2K ممکن نشد"],
     beforeUsqueUpdate: ["Перед обновлением usque", "Before updating usque", "更新 usque 前", "قبل تحديث usque", "پیش از به‌روزرسانی usque"],
     beforeSmartUpdate: ["Перед обновлением SmartDNS", "Before updating SmartDNS", "更新 SmartDNS 前", "قبل تحديث SmartDNS", "پیش از به‌روزرسانی SmartDNS"],
@@ -756,7 +777,7 @@
     apiTransport: ["Допустимо: auto, h3 или h2", "Allowed: auto, h3 or h2", "允许的值：auto、h3 或 h2", "المسموح: auto أو h3 أو h2", "فقط auto، h3 یا h2 مجاز است"],
     apiDomain: ["Введите корректный домен (например: x.com)", "Enter a valid domain (e.g. x.com)", "请输入有效域名（如 x.com）", "أدخل نطاقًا صالحًا (مثل x.com)", "دامنه‌ای معتبر مانند x.com وارد کنید"],
     apiUpdate: ["d2k-update.sh не найден", "d2k-update.sh not found", "未找到 d2k-update.sh", "لم يُعثر على d2k-update.sh", "فایل d2k-update.sh یافت نشد"],
-    apiD2k: ["S99d2k не найден", "S99d2k not found", "未找到 S99d2k", "لم يُعثر على S99d2k", "S99d2k یافت نشد"],
+    noLiveD2k: ["Нет данных D2K", "No D2K data", "无 D2K 数据", "لا توجد بيانات D2K", "داده‌ای از D2K موجود نیست"],
     apiProfile: ["Неверный профиль", "Invalid profile", "配置无效", "ملف تعريف غير صالح", "نمایه نامعتبر است"],
     apiFsr: ["S96fsr не найден", "S96fsr not found", "未找到 S96fsr", "لم يُعثر على S96fsr", "S96fsr یافت نشد"],
     apiRestartDns: ["Не удалось перезапустить локальный SmartDNS FSR", "Could not restart local FSR SmartDNS", "无法重启 FSR 本地 SmartDNS", "تعذّرت إعادة تشغيل SmartDNS المحلي في FSR", "راه‌اندازی مجدد SmartDNS محلی FSR ممکن نشد"],
@@ -795,15 +816,15 @@
     blockedDns: ["заглушка ({0}) — блокировка на уровне DNS", "placeholder ({0}) — DNS blocking", "占位地址（{0}），DNS 层阻断", "عنوان بديل ({0}) بسبب حظر DNS", "نشانی جایگزین ({0}) — مسدودسازی در DNS"],
     alreadyWarp: ["сейчас идёт через WARP ({0}) — для прямой проверки верните сайт в D2K", "currently via WARP ({0}). Return the site to D2K to test direct access.", "当前通过 WARP（{0}），请移回 D2K 以测试直连", "يمرّ حاليًا عبر WARP \u200f({0}). أعد الموقع إلى D2K لفحص الاتصال المباشر", "اکنون از WARP \u200f({0}) استفاده می‌شود. برای آزمایش دسترسی مستقیم، سایت را به D2K برگردانید."],
     timeout: ["обрыв / таймаут (HTTP {0}, rc={1}, {2} мс)", "disconnect / timeout (HTTP {0}, rc={1}, {2} ms)", "中断或超时（HTTP {0}，rc={1}，{2} 毫秒）", "انقطاع أو انتهاء المهلة (\u200eHTTP {0}, rc={1}\u200e، {2} مللي ثانية)", "قطع ارتباط یا پایان مهلت پاسخ (\u200eHTTP {0}\u200e، \u200erc={1}\u200e، {2} میلی‌ثانیه)"],
-    geo: ["HTTP {0} (гео-ограничение, {1} мс)", "HTTP {0} (geo-restricted, {1} ms)", "HTTP {0}（地区限制，{1} 毫秒）", "\u200fHTTP \u200f{0} (قيد جغرافي، {1} مللي ثانية)", "\u200eHTTP {0}\u200e (محدودیت منطقه‌ای، {1} میلی‌ثانیه)"],
+    httpBrief: ["HTTP {0} · {1} мс", "HTTP {0} · {1} ms", "HTTP {0} · {1} 毫秒", "HTTP {0} · {1} مللي ثانية", "HTTP {0} · {1} میلی‌ثانیه"],
     httpSize: ["HTTP {0} · {1} мс · {2} КБ", "HTTP {0} · {1} ms · {2} KB", "HTTP {0} · {1} 毫秒 · {2} KB", "\u200fHTTP \u200f{0} \u200f· {1} مللي ثانية · {2} ك.ب", "\u200eHTTP {0}\u200e · {1} میلی‌ثانیه · {2} کیلوبایت"],
     noTunnel: ["туннель {0} не поднят", "tunnel {0} down", "隧道 {0} 未启动", "النفق {0} غير نشط", "تونل {0} قطع است"],
     warpTimeout: ["нет ответа через WARP (HTTP {0}, {1} мс)", "no reply via WARP (HTTP {0}, {1} ms)", "通过 WARP 无响应（HTTP {0}，{1} 毫秒）", "لا ردّ عبر WARP \u200f(HTTP \u200f{0}، {1} مللي ثانية)", "پاسخی از مسیر WARP دریافت نشد (\u200eHTTP {0}\u200e، {1} میلی‌ثانیه)"],
-    restricted: ["HTTP {0} через WARP (сайт ограничивает Cloudflare)", "HTTP {0} via WARP (site restricts Cloudflare)", "通过 WARP 返回 HTTP {0}（网站限制了 Cloudflare）", "\u200fHTTP \u200f{0} عبر WARP (الموقع يقيّد Cloudflare)", "پاسخ \u200eHTTP {0}\u200e از طریق WARP (سایت دسترسی از شبکهٔ Cloudflare را محدود می‌کند)"],
+
     noBoxesProblem: ["нет проблем в коробках D2K", "no issues detected by D2K boxes", "D2K 设备未发现问题", "لم تُكتشف مشاكل في أجهزة D2K", "D2K مشکلی در دستگاه‌های شناسایی‌شده پیدا نکرد"],
     tspuFound: ["ТСПУ замечен: {0}", "TSPU detected: {0}", "检测到 TSPU：{0}", "رُصد TSPU: \u200f{0}", "TSPU شناسایی شد — {0}"],
     directOk: ["Сайт доступен напрямую", "Site reachable directly", "网站可直连", "يمكن فتح الموقع مباشرة", "سایت به‌طور مستقیم در دسترس است"],
-    directOkHint: ["DNS, прямой канал и D2K отвечают штатно. Дополнительные правила не требуются.", "DNS, direct access and D2K are working. No extra rules are needed.", "DNS、直连和 D2K 均正常，无需额外规则。", "يعمل DNS والاتصال المباشر وD2K بشكل طبيعي. لا حاجة إلى قواعد إضافية.", "DNS، اتصال مستقیم و D2K درست کار می‌کنند. به قوانین بیشتری نیازی نیست."],
+    directOkHint: ["DNS и прямой канал отвечают штатно. Дополнительные правила не требуются.", "DNS and direct access work normally. No extra rules are needed.", "DNS 和直连正常，无需额外规则。", "يعمل DNS والاتصال المباشر بشكل طبيعي. لا حاجة إلى قواعد إضافية.", "DNS و اتصال مستقیم درست کار می‌کنند. نیازی به قوانین اضافی نیست."],
     dnsProblem: ["Проблема на уровне DNS", "DNS problem", "DNS 问题", "مشكلة في DNS", "مشکل DNS"],
     dnsProblemHint: ["Домен не разрешается или отдаётся заглушка. Проверьте настройки внешнего DNS / SmartDNS или смените DoH-провайдера.", "The domain fails to resolve or returns a placeholder. Check external DNS or SmartDNS settings, or change DoH provider.", "域名解析失败或返回占位地址。请检查外部 DNS 或 SmartDNS 设置，或更换 DoH 提供商。", "تعذّر تحليل النطاق أو أُعيد عنوان بديل. افحص إعدادات DNS الخارجي أو SmartDNS أو غيّر مزوّد DoH.", "نشانی دامنه پیدا نمی‌شود یا نشانی جایگزین برمی‌گردد. تنظیمات DNS خارجی یا SmartDNS را بررسی کنید یا ارائه‌دهندهٔ DoH را تغییر دهید."],
     warpOk: ["Сайт уже работает через WARP", "Site already works via WARP", "网站已通过 WARP 运行", "الموقع يعمل عبر WARP بالفعل", "سایت هم‌اکنون از طریق WARP در دسترس است"],
@@ -812,7 +833,10 @@
     recommendWarp: ["Рекомендуем завернуть в WARP", "Use WARP for this site", "建议使用 WARP", "يُنصح بالتوجيه عبر WARP", "برای این سایت از WARP استفاده کنید"],
     recommendCdn: ["Напрямую соединение рвётся ТСПУ, а через WARP открывается стабильно. Кнопка ниже добавит сразу и {0}, и его домены оформления ({1}), чтобы грузились стили и картинки.", "A TSPU interrupts direct access. WARP works reliably. The button below adds {0} and its CDN domains ({1}) so styles and images load.", "TSPU 中断了直连，通过 WARP 访问稳定。下方按钮可同时添加 {0} 及其 CDN 域名（{1}），以加载样式和图片。", "يقطع TSPU الاتصال المباشر بينما يعمل WARP بثبات. يضيف الزر أدناه {0} ونطاقات CDN التابعة له ({1}) لتحميل الأنماط والصور.", "TSPU اتصال مستقیم را قطع می‌کند ولی WARP پایدار است. با دکمهٔ زیر، {0} و دامنه‌های CDN آن ({1}) را به WARP اضافه کنید تا ظاهر و تصاویر صفحه درست بارگیری شوند."],
     recommendHint: ["Напрямую соединение рвётся ТСПУ, а через туннель WARP сайт открывается стабильно. Можно добавить в WARP в 1 клик (домен также запишется в отчёт для автора D2K).", "A TSPU interrupts direct access. The site works reliably via WARP. Add it to WARP in one click to include it in the D2K report as well.", "TSPU 中断了直连，网站通过 WARP 隧道访问稳定。可一键加入 WARP，同时记录到 D2K 作者报告中。", "يقطع TSPU الاتصال المباشر ويعمل الموقع بثبات عبر نفق WARP. أضفه إلى WARP بنقرة واحدة ليُدرج أيضًا في تقرير مطوّر D2K.", "TSPU اتصال مستقیم را قطع می‌کند. سایت از طریق WARP پایدار است. با یک کلیک سایت را به WARP اضافه کنید تا در گزارش D2K هم ثبت شود."],
-    geoTitle: ["Гео-блокировка — завернуть в WARP", "Regional block — use WARP", "地区封锁，建议使用 WARP", "حظر جغرافي، استخدم WARP", "محدودیت منطقه‌ای — از WARP استفاده کنید"],
+    geoTitle: ["Вероятная гео-блокировка (HTTP {0})", "Likely regional restriction (HTTP {0})", "可能存在地区限制（HTTP {0}）", "حظر جغرافي محتمل (HTTP {0})", "احتمال محدودیت جغرافیایی (HTTP {0})"],
+    geoAdvice: ["Попробуйте выход с зарубежным IP в стране, где сайт доступен.", "Try an exit IP in a country where the site is available.", "请尝试使用可访问该网站的其他国家或地区的出口 IP。", "جرّب عنوان IP للخروج في بلد يتوفر فيه الموقع.", "یک IP خروجی در کشوری که سایت در آن در دسترس است امتحان کنید."],
+    accessDenied: ["Сайт отказал в доступе (HTTP 403)", "The site denied access (HTTP 403)", "网站拒绝访问（HTTP 403）", "رفض الموقع الوصول (HTTP 403)", "سایت دسترسی را رد کرد (HTTP 403)"],
+    accessDeniedHint: ["Причина не подтверждена. Возможны авторизация, защита от ботов или гео-ограничение.", "The cause is unconfirmed. The site may require a login, block bots or limit access by region.", "原因尚未确认。可能需要登录，也可能是反爬虫保护或地区限制。", "السبب غير مؤكد. قد يلزم تسجيل الدخول أو قد يكون السبب حماية من الروبوتات أو تقييدًا جغرافيًا.", "دلیل قطعی نیست. ممکن است سایت به ورود نیاز داشته باشد یا دسترسی را برای ربات‌ها یا برخی مناطق محدود کند."],
     geoHint: ["Напрямую сайт возвращает HTTP {0}, а через WARP открывается (HTTP {1}). Добавьте домен в WARP.", "The site returns HTTP {0} directly and opens via WARP (HTTP {1}). Add the domain to WARP.", "直连返回 HTTP {0}，通过 WARP 可以打开（HTTP {1}）。请将域名加入 WARP。", "يعيد الموقع HTTP \u200f{0} مباشرة ويفتح عبر WARP \u200f(HTTP \u200f{1}). أضف النطاق إلى WARP.", "سایت در اتصال مستقیم پاسخ \u200eHTTP {0}\u200e می‌دهد و از طریق WARP با پاسخ \u200eHTTP {1}\u200e باز می‌شود. دامنه را به WARP اضافه کنید."],
     cutTitle: ["ТСПУ режет поток (16 КБ) — лучше в WARP", "TSPU cuts traffic at 16 KB — use WARP", "TSPU 在 16 KB 处截断流量，建议使用 WARP", "يقطع TSPU التدفق عند 16 ك.ب، يُفضّل WARP", "TSPU پس از ۱۶ کیلوبایت ارتباط را قطع می‌کند — از WARP استفاده کنید"],
     cutHint: ["Заголовок может открываться, но D2K зафиксировал обрыв по объёму (~16 КБ). Заверните домен{0} в WARP.", "Headers may load, but D2K detected a cutoff at about 16 KB. Route the domain{0} via WARP.", "响应头可能正常，但 D2K 检测到约 16 KB 处的中断。请将域名{0}转入 WARP。", "قد تُحمّل الترويسات لكن D2K رصد انقطاعًا عند نحو 16 ك.ب. وجّه النطاق{0} عبر WARP.", "ممکن است سرآیندها بارگیری شوند، اما D2K قطع ارتباط پس از حدود ۱۶ کیلوبایت را تشخیص داده است. دامنه{0} را از طریق WARP مسیریابی کنید."],
@@ -869,7 +893,7 @@
   for (const [key, row] of Object.entries(messages)) {
     if (row[0].includes("{")) continue;
     byText.set(row[0], key);
-    if (key.startsWith("api")) byText.set(row[1], key);
+    if (key.startsWith("api") || key === "noD2k") byText.set(row[1], key);
   }
 
 
@@ -885,7 +909,7 @@
     "externalNote", "localBuild", "missingLocal", "noPlan", "noMatch",
     "apiAdded", "apiNoIpv4", "apiAllListed", "apiStart", "apiPortUsed", "apiSmartPort",
     "apiCidr", "apiRestored", "apiRestoreWarn", "resolvedVia", "noResolve", "blockedDns",
-    "alreadyWarp", "timeout", "geo", "httpSize", "noTunnel", "warpTimeout", "restricted",
+    "alreadyWarp", "timeout", "geoTitle", "httpSize", "httpBrief", "noTunnel", "warpTimeout",
     "tspuFound", "warpCdnHint", "warpOkHint", "recommendCdn", "geoHint", "cutHint", "tspuHint"
   ].map(key => {
     const parts = messages[key][0].split(/\{\d+\}/).map(part =>

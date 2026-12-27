@@ -792,3 +792,127 @@ test("selfcheck only recommends applicable actions for failed probes or a zero-r
     assert.equal($("scRecommendation").hidden, true);
   }
 });
+
+const panelPart = (start, end) => {
+  const at = html.indexOf("      " + start);
+  assert.notEqual(at, -1, start);
+  const until = html.indexOf("      " + end, at + 1);
+  assert.ok(until > at, end);
+  return html.slice(at, until);
+};
+
+test("D2K search preserves original family indexes, matches binding protocols and sorts the live sample", () => {
+  const env = {};
+  vm.runInNewContext(panelPart("function protocolTag", "function renderD2kOverview"), env);
+  const data = {
+    families: [
+      { suffix: "alpha.io", proto: "QUIC", targets: ["v.alpha.io"] },
+      { suffix: "beta.net", proto: "TLS 1.3 + ECH", targets: ["192.0.2.4", "CDN.beta.net"] }
+    ],
+    boxes: [
+      { id: "1", domains: "v.alpha.io", bindings: [
+        { target: "v.alpha.io", proto: "QUIC" }, { target: "CDN.beta.net", proto: "TLS 1.3" }] },
+      { id: "2", proto: "TLS 1.2", domains: "192.0.2.4" }
+    ]
+  };
+  const pick = (protocol, query) => {
+    const {families, boxes} = env.selectD2k(data, protocol, query);
+    return [Array.from(families, item => item.index), Array.from(boxes, item => item.id)];
+  };
+  assert.deepEqual(pick("all", ""), [[0, 1], ["1", "2"]]);
+  assert.deepEqual(pick("QUIC", "ALPHA"), [[0], ["1"]]);
+  assert.deepEqual(pick("TLS", " cdN. "), [[1], ["1"]]);
+  assert.deepEqual(pick("TLS", "192.0"), [[1], ["2"]]);
+  assert.deepEqual(pick("QUIC", "beta.net"), [[], []]);
+  assert.deepEqual(pick("all", "<svg>"), [[], []]);
+  const flows = [
+    {target:"z.example", in_kbps:2, bytes_in:6},
+    {target:"a.example", in_kbps:2, bytes_in:12},
+    {target:"c.test", in_kbps:4, bytes_in:1}
+  ];
+  const rows = (sort, q="") => Array.from(env.selectFlows(flows, sort, q), f => f.target);
+  assert.deepEqual(rows("speed"), ["c.test", "a.example", "z.example"]);
+  assert.deepEqual(rows("bytes"), ["a.example", "z.example", "c.test"]);
+  assert.deepEqual(rows("name"), ["a.example", "c.test", "z.example"]);
+  assert.deepEqual(rows("speed", "EXAMPLE"), ["a.example", "z.example"]);
+  assert.equal(flows[0].target, "z.example");
+  assert.equal(env.flowDomain("cdn-a.example.org"), true);
+  for (const name of ["192.0.2.1", "2001:db8::1", "https://a.net", "a.net:<svg>", "a..net", "a.example\n"]) {
+    assert.equal(env.flowDomain(name), false, name);
+  }
+});
+
+test("theme selection follows system changes only in auto, restores the saved choice and tolerates denied storage", () => {
+  for (const initial of ["light", "auto", "dark", "invalid", null]) {
+    const store = {fsr_theme: initial};
+    const classes = new Set();
+    const choices = ["light","auto","dark"].map(v => ({
+      dataset:{v1:v}, setAttribute(key,value) { this[key]=String(value); }
+    }));
+    const media = { matches: true, addEventListener(type, fn) { assert.equal(type,"change"); this.change=fn; } };
+    const env = {
+      document: { querySelector: () => null, querySelectorAll: () => choices },
+      window: { matchMedia: query => { assert.match(query, /prefers-color-scheme/); return media; } },
+      $: () => ({classList:{toggle:(key,on) => on ? classes.add(key) : classes.delete(key)}}),
+      localStorage: { getItem: k => store[k], setItem: (k,v) => store[k]=v }
+    };
+    vm.runInNewContext(panelPart("function syncThemeMeta", "function moduleName"), env);
+    env.initTheme();
+    assert.equal(classes.has("theme-dark"), initial !== "light");
+    env.chooseTheme("auto");
+    media.matches=false;
+    media.change();
+    assert.ok(classes.has("theme-light"));
+    assert.equal(store.fsr_theme, "auto");
+    env.chooseTheme("dark");
+    media.change();
+    assert.ok(classes.has("theme-dark"));
+    assert.equal(store.fsr_theme, "dark");
+    env.chooseTheme("light");
+    media.matches=true;
+    media.change();
+    assert.ok(classes.has("theme-light"));
+    assert.equal(store.fsr_theme, "light");
+    assert.deepEqual(choices.map(b=>b["aria-pressed"]), ["true","false","false"]);
+    env.localStorage={getItem(){throw Error("blocked");}, setItem(){throw Error("blocked");}};
+    env.initTheme();
+    env.chooseTheme("dark");
+    assert.ok(classes.has("theme-dark"));
+  }
+});
+
+test("dashboard controls, WARP capabilities and neutral site diagnoses in five languages", () => {
+  for (const action of ["theme", "d2k_protocol", "d2k_search", "open_flows", "close_flows", "flow_sort", "flow_probe"]) {
+    const elements = html.match(new RegExp('<[^<>]+data-act="' + action + '"[^<>]*>',"g"));
+    assert.ok(elements && elements.length, action);
+    for (const el of elements) assert.doesNotMatch(el, /on(click|change|input)=/);
+    assert.ok(html.includes('=== "' + action + '"'), action);
+  }
+  assert.match(html, /id="flowsModal"[^>]+role="dialog"/);
+  assert.match(html, /prefers-reduced-motion:\s*reduce[^}]+\.flow-dot/);
+  assert.match(html, /\.present === true/);
+  assert.doesNotMatch(html, /sTgD\.disabled = isOpenWrt/);
+  for (const lang of languages) {
+    const {t,message,root} = load(lang);
+    assert.equal(root.dir, ["ar","fa"].includes(lang) ? "rtl" : "ltr");
+    for (const k of ["themeLight","themeAuto","themeDark","targetSearch","liveFlows","flowSpeed","sortSpeed","sortBytes","sortName","noFlows","noMatches","flowTotals"]) {
+      assert.notEqual(t(k), k);
+    }
+    const env={t};
+    vm.runInNewContext(panelPart("function warpUdpHint", "function renderWarpProbeModal"), env);
+    assert.equal(env.warpUdpHint({h3:true,h2:true}), "");
+    assert.equal(env.warpUdpHint({}), "");
+    const hint=env.warpUdpHint({h3:false,h2:true});
+    assert.match(hint,/HTTP\/2/);
+    assert.match(hint,/netcat/);
+    assert.match(hint,/socat/);
+    assert.notEqual(env.warpUdpHint({h3:false,h2:false}),hint);
+    for (const raw of ["Сайт отказал в доступе (HTTP 403)", "Вероятная гео-блокировка (HTTP 451)",
+      "HTTP 403 · 21 мс", "Нет данных D2K", "Доступно обновление через apk",
+      "Причина не подтверждена. Возможны авторизация, защита от ботов или гео-ограничение.",
+      "Попробуйте выход с зарубежным IP в стране, где сайт доступен."]) {
+      if (lang !== "ru") assert.doesNotMatch(message(raw), /[а-яё]/i, raw);
+    }
+    assert.match(message("Вероятная гео-блокировка (HTTP 451)"),/451/);
+  }
+});

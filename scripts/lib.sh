@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.4.4
+FSR_VERSION=0.5.0
 FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 
 fsr_ensure_run_dir() {
@@ -49,7 +49,7 @@ fsr_update_unlock() {
 
 # An external D2K update can outlive the process that requested it.
 fsr_d2k_busy() {
-  [ "$FSR_PLATFORM" = keenetic_entware ] && [ -r /opt/d2k/state/update.json ] &&
+  [ -f /opt/d2k/state/update.json ] && [ -r /opt/d2k/state/update.json ] &&
     jq -e '.busy=="installing"' /opt/d2k/state/update.json >/dev/null 2>&1
 }
 # Always acquire a fresh reservation at an entry point. Only synchronous
@@ -307,9 +307,24 @@ fsr_log() {
   fi
 }
 
+# Use the same UDP capability test in the read-only inventory and probe.
+fsr_probe_udp_tool() {
+  if command -v nc >/dev/null 2>&1 && nc -h 2>&1 | grep -Eq '(^|[[:space:]]|\[)-[a-zA-Z0-9]*u'; then
+    echo nc
+  elif command -v socat >/dev/null 2>&1; then
+    echo socat
+  else
+    return 1
+  fi
+}
+
 fsr_detect_arch() {
-  if command -v opkg >/dev/null 2>&1; then
-    _oa="$(opkg print-architecture 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
+  if command -v "$FSR_PKG_MGR" >/dev/null 2>&1; then
+    if [ "$FSR_PKG_MGR" = apk ]; then
+      _oa="$(apk --print-arch 2>/dev/null)" || _oa=""
+    else
+      _oa="$(opkg print-architecture 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
+    fi
     case "$_oa" in
       *aarch64*) echo "arm64"; return ;;
       *armv7*|*arm_cortex-a*)   echo "armv7"; return ;;
