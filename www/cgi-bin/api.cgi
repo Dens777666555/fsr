@@ -400,6 +400,46 @@ read_tunnel_rates() {
   fi
 }
 
+# One policy snapshot for the existing tunnel total and all group counts.
+# A configured entry only counts as matched if both the kernel and FSR's
+# ledger contain its priority, source, destination and table. Never export IPs.
+route_summary() {
+  {
+    ip rule show 2>/dev/null
+    if [ -f "$FSR_RUN/routes.applied" ] && [ ! -L "$FSR_RUN/routes.applied" ]; then
+      cat "$FSR_RUN/routes.applied"
+    fi
+    for group in youtube telegram iptv custom exclude_clients; do
+      printf 'list %s\n' "$group"
+      fsr_clean_list "$FSR_PRESETS/$group.list"
+    done
+  } | awk -v tab="$TABLE" '
+    function host(net) { sub(/\/32$/, "", net); return net }
+    $1=="list" && NF==2 { group=$2; next }
+    group {
+      count[group]++
+      priority = (group=="telegram" ? 1510 : 1500)
+      if ((priority,host($0)) in owned) matched[group]++
+      next
+    }
+    $1=="1500:" || $1=="1510:" {
+      for (i=2; i<NF; i++) if (($i=="lookup" || $i=="table") && $(i+1)==tab) {
+        total++
+        if (NF==7 && $2=="from" && $4=="to" && i==6)
+          live[substr($1,1,4),host($3),host($5)]=1
+        break
+      }
+      next
+    }
+    ($1=="1500" || $1=="1510") && $4==tab && ($1,host($2),host($3)) in live {
+      owned[$1,host($3)]=1
+    }
+    END {
+      print total+0, count["youtube"]+0, count["telegram"]+0, count["iptv"]+0, count["custom"]+0,
+            count["exclude_clients"]+0, matched["youtube"]+0, matched["telegram"]+0, matched["iptv"]+0, matched["custom"]+0
+    }'
+}
+
 emit_status() {
   IFACE="${USQUE_IFACE:-usque0}"
   TABLE="${ROUTE_TABLE:-199}"
@@ -477,11 +517,9 @@ EOF
   LAN_IP="$(fsr_detect_lan_ip "$LAN_IFACE")"
   [ -n "$LAN_IP" ] || LAN_IP="192.168.1.1"
 
-  # Ignore unrelated rules and partial table matches (e.g. 199 vs 1990).
-  RULES_CNT="$(ip rule show 2>/dev/null | awk -v tab="$TABLE" '
-    $1=="1500:" || $1=="1510:" {
-      for(i=2;i<NF;i++) if(($i=="lookup" || $i=="table") && $(i+1)==tab) {n++; break}
-    } END {print n+0}')"
+  read -r RULES_CNT CNT_YT CNT_TG CNT_IPTV CNT_CUSTOM CNT_EXCL MATCH_YT MATCH_TG MATCH_IPTV MATCH_CUSTOM <<EOF
+$(route_summary)
+EOF
   case "${RULES_CNT:-}" in ''|*[!0-9]*) RULES_CNT=0 ;; esac
   if [ "$FSR_PLATFORM" = openwrt ]; then
     FWD_PKTS="$(nft list chain inet fsr_masque fsr_forward 2>/dev/null | awk '
@@ -675,11 +713,9 @@ EOF
   if [ "$ACTIVE_TUNNEL" != usque0 ]; then RULES_CNT=0; FWD_PKTS=0; fi
   WARP_HEALTH="$(fsr_warp_health "$USQUE_UP" "$USQUE_MANAGED" "$RULES_CNT" "$RX_NOW" "$USQUE_COLO$USQUE_LOC" "$NOW_TS")"
 
-  CNT_TG="$(fsr_clean_list "$FSR_PRESETS/telegram.list" | wc -l | tr -d ' ')"
-  CNT_YT="$(fsr_clean_list "$FSR_PRESETS/youtube.list" | wc -l | tr -d ' ')"
-  CNT_IPTV="$(fsr_clean_list "$FSR_PRESETS/iptv.list" | wc -l | tr -d ' ')"
-  CNT_CUSTOM="$(fsr_clean_list "$FSR_PRESETS/custom.list" | wc -l | tr -d ' ')"
-  CNT_EXCL="$(fsr_clean_list "$FSR_PRESETS/exclude_clients.list" | wc -l | tr -d ' ')"
+  if [ "$ACTIVE_TUNNEL" = none ]; then
+    MATCH_YT=0; MATCH_TG=0; MATCH_IPTV=0; MATCH_CUSTOM=0
+  fi
 
   # Per-source logs (skipped when ?lite=1 to save CPU/IO on 128/256 MB routers!)
   LITE_MODE="$(query_param lite)"
@@ -841,11 +877,17 @@ EOF
     "ul_mbps": $UL_MBPS
   },
   "presets": {
-    "telegram": $CNT_TG,
-    "youtube": $CNT_YT,
-    "iptv": $CNT_IPTV,
-    "custom": $CNT_CUSTOM,
-    "excluded": $CNT_EXCL
+    "telegram": ${CNT_TG:-null},
+    "youtube": ${CNT_YT:-null},
+    "iptv": ${CNT_IPTV:-null},
+    "custom": ${CNT_CUSTOM:-null},
+    "excluded": ${CNT_EXCL:-null}
+  },
+  "routed": {
+    "youtube": ${MATCH_YT:-null},
+    "telegram": ${MATCH_TG:-null},
+    "iptv": ${MATCH_IPTV:-null},
+    "custom": ${MATCH_CUSTOM:-null}
   },
   "processes": $PROCS_JSON,
   "d2k": $D2K_JSON,

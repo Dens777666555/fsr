@@ -1,4 +1,4 @@
-# FSR — Free Smart Router (DPI · DNS · WARP)
+# FSR v0.5.3 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -8,87 +8,291 @@
   <a href="README.fa.md">فارسی</a>
 </p>
 
-> [!IMPORTANT]
-> **免责声明：** **FSR** 依据 MIT 许可证按“原样”（AS IS）提供，仅用于学习、研究及本地自有路由器的网络管理。用户需自行遵守当地法律法规、做好配置备份并对设备变更承担全部责任。作者不对网络中断或第三方组件（`D2K`、`usque`、`SmartDNS`、`opera-proxy`）负责。
+适用于 **Keenetic / Netcraze（Entware）** 和 **OpenWrt** 的本地面板。用电脑或手机就能管理路由、检测网站、恢复设置。界面资源全部在路由器上，无需 VPS 或订阅。
 
-**FSR (Free Smart Router)** 是一款免费、离线的路由器管理面板，支持 **Keenetic / Netcraze (Entware)** 和 **OpenWrt 22.03、23.05、24.10、25.12**（实验性支持）。
+面板无需 Python，自身约占 **2 MB 内存**，其他服务另计。D2K 需要单独安装。OpenWrt 支持处于实验阶段，128/256 MB 路由器仍待实机验证。
 
-它将 **D2K**、**Cloudflare WARP MASQUE (`usque`)**、**DNS / SmartDNS**、**Opera Proxy** 备用通道、实时网络诊断、按服务/按设备分流、配置备份与 60 秒自动回滚整合在路由器本地界面中，无需付费订阅或外部 VPS。
+| 深色模式 | 浅色模式 · 冬季雪球 |
+| --- | --- |
+| ![深色模式](docs/screenshots/autopilot-dark.png) | ![浅色模式 · 冬季雪球](docs/screenshots/autopilot-light.png) |
 
-- **轻量离线：** `lighttpd`（OpenWrt 使用 `uhttpd`）+ POSIX `sh` + `jq`（约 1.5–2 MB 内存）。
-- **内置 5 种语言离线界面（支持 RTL）：** 俄语、英语、简体中文、阿拉伯语、波斯语。
-- **FSR `v0.5.2`** 在概览页提供 SmartDNS 和 AI 服务设置。点击**测试服务商**即可比较六家 DoH 服务商的响应时间，当前选择不会改变。在**专家模式 → D2K 引擎**中可查看完整目录、按协议筛选和搜索目标。56 项脚本测试均在 POSIX sh 和 BusyBox sh 下运行。安装前请先运行 `sh install.sh --dry-run`。
-- 球体内显示总接收速度和目标数。六条曲线反映完整快照中的六种状态，同一目标可以属于多个类别。点击球体或**全部流量**，可以对最活跃的 15 条记录按速度、流量或名称排序，也可以输入域名进行检测。点击 **❄** 可在玻璃球和雪景球之间切换。默认从 12 月 15 日到次年 1 月 15 日开启冬季模式。启用系统的减少动态效果选项后，动画会停止。
-- 普通 HTTP 403 只表示访问被拒绝。HTTP 451 或响应正文前 2 KB 的明确提示才表示可能有地区限制。若 WARP 只检测了 HTTP/2，面板会提醒安装支持 UDP 的 netcat 或 socat。
+Chrome 截图使用测试数据。 [专家模式 · D2K 引擎](docs/screenshots/expert-d2k.png) · [网络健康度 12/15](docs/screenshots/health-issues.png) · [手机界面](docs/screenshots/autopilot-mobile.png) · [العربية](docs/screenshots/desktop-ar.png) · [فارسی](docs/screenshots/mobile-fa.png)
 
----
+## FSR 为 D2K 和 SmartDNS 增加了什么
 
-## 核心功能
+- **D2K ↔ WARP。** D2K 找不到可用方案时，一键将网站切换至免费的 Cloudflare WARP MASQUE，之后也能一键切回。
+- **隧道恢复。** WARP 节点选择器检测 54 种地址和端口组合，支持 SNI 伪装、H3 和 H2。隧道断开时，Fail-Open 恢复直连。
+- **Opera Proxy 备用通道。** 开启自动备用后，WARP 失效时，指定的 TCP 连接会透明切换到 `opera0` TUN。此通道不支持 UDP 和 QUIC。
+- **检测网站。** 路由器检测 DNS、直连和隧道，给出一键可执行的建议。
+- **SmartDNS 与 AdGuard Home 共存。** 独立运行解析器，按需启用 AI、DoH 和游戏规则，在图表中比较六家服务商的响应时间。
+- **家庭设备。** 在实时列表中让电视或电脑绕过隧道。受保护的配置更改后，如果浏览器无法确认连通性，系统将在 60 秒后回滚。
+- **实时流量。** 3D 球体显示速率和 D2K 目标数，六束光线代表六种流状态。点击雪花可开启冬季模式。
 
-1. **Cloudflare WARP (`usque`) 选择性分流：** 可将 YouTube、IPTV、Telegram 或自定义网段走免费 WARP 隧道；Watchdog 实时检测隧道连通性，断线自动 *Fail-Open*、在 `auto` 模式下切换 HTTP/3 ↔ HTTP/2，并自动探测可用节点与端口。
-2. **D2K 直连分流** 让普通网站的流量直接传输。两个平台均可查看实时探测进度、域名族和 TSPU 设备。
-3. **DNS 与隔离版 SmartDNS：** 自动识别并保护外部 DNS（如 AdGuard Home），或在 `127.0.0.1:5354` 运行独立 SmartDNS 实例，不覆盖外部配置。
-4. **Opera Proxy 备用通道（EU / AM / AS）** 按需安装 Opera Proxy 时，FSR 会尝试通过 `opkg` 或 `apk` 安装 `hev-socks5-tunnel`。若支持 SOCKS5 且 TUN 可用，`opera0` 会为局域网中未排除的设备透明转发选定网站的 TCP 流量。不支持 UDP 或 QUIC。WARP 恢复后会自动切回，手动启用的 Opera 则继续运行。隧道不可用时，仅提供路由器本机的 HTTP 代理 `127.0.0.1:18080`。
-5. **实验性 WARP 出口地区测试（`tools/warp-cli`）：** 支持通过临时 UDP SOCKS5 中转测试 QUIC 迁移并检查 Cloudflare trace 返回的 `loc`、`colo` 与 `warp`。
-6. **安全防护：** `--dry-run` 预检、60 秒失联自动回滚（`arm_token`）、手动还原点、动态 CSRF 校验与隐私脱敏诊断报告。
+## 快速安装
 
-**Opera 诊断**。Opera 卡片显示当前步骤及最近 8 条脱敏记录。私有日志 `$FSR_RUN/opera-last.log` 最多保留 30 条。若节点在 12 秒内未响应或 Opera API 返回 801，请更换区域。端口 18080 被占用和 `opera0` 隧道启动失败会分别提示。更换区域失败后，即使已恢复原连接，错误信息仍会指明本次尝试的区域。
+先备份路由器配置。v0.5.3 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.5.3.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
 
-若 WARP 或 YouTube 检测失败，或路由检查警告规则数为零，可通过自检窗口安装或启用备用代理。安装后需单独启用。若 `usque` 由 FSR 管理，还可检测 54 组地址和端口，确认后再应用结果。
+### Keenetic / Netcraze · Entware
 
-在“专家 → 传输与限制”的 WARP 节点卡片中可以查看当前 SNI。选择预设或输入自定义域名并应用，即可固定 `USQUE_SNI`。选择“默认”后，每当连续两次检查失败，看门狗都会依次切换到 `www.google.com`、`ya.ru`，然后回到默认名称。更改 SNI 后，请重新检测节点（9 个地址 × 6 个端口）。
-
----
-
-## 安装方法（Keenetic / Netcraze Entware）
-
-### 方式 A：通过 GitHub 安装（SSH 端口 `222`）
-```sh
-opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.5.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
-sh /tmp/fsr-src/install.sh --dry-run   # 安全预检，不做修改
-sh /tmp/fsr-src/install.sh             # 正式安装
-```
-
-### 方式 B：下载发布包并校验 SHA-256
-前往 [v0.5.2 发布页](https://github.com/Dens777666555/fsr/releases/tag/v0.5.2) 下载 **`fsr-v0.5.2.tar.gz`** 与 **`SHA256SUMS`**，上传至 `/tmp/` 后执行：
-```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.5.2.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
-```
-
-在受信任的局域网内访问面板（请勿将 `8095` 端口暴露至公网）：
-```text
-http://192.168.1.1:8095
-```
-
-### 通过 SSH 从旧版手动升级
-
-在使用 Entware 的 Keenetic / Netcraze 上将 v0.5.2 解压到 `/tmp/fsr-src`。如需让 FSR 接管现有的 `S97usque`，请用以下命令替代普通安装。第一条仅预览更改。
+需要安装 Entware 并允许 root 通过 SSH 登录。示例端口为 `222`。
 
 ```sh
-sh /tmp/fsr-src/install.sh --takeover-usque --dry-run
-sh /tmp/fsr-src/install.sh --takeover-usque
+scp -O -P 222 fsr-v0.5.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+ssh -p 222 root@192.168.1.1
 ```
 
-FSR 先备份 `S97usque`、钩子脚本和 `fsr.conf`，再接管服务。usque 二进制文件和配置、D2K 及外部 AdGuard Home 均保持不变。如需保留外部管理，请单独使用 `--adopt`。外部 WARP 也可使用两种 Opera 模式。
+### OpenWrt 22.03–25.12
 
-## OpenWrt 22.03 / 23.05 / 24.10 / 25.12（实验性）
-
-FSR 支持使用 `opkg` 的 **OpenWrt 22.03、23.05、24.10** 和使用 `apk` 的 **25.12**，会自动识别包管理器。系统需要 `procd` 和 `fw4`。FSR 使用独立的 `inet fsr_masque` 表，保留 LuCI、`dnsmasq` 和已有防火墙链。
-
-请单独安装 D2K。FSR 通过 `/opt/d2k/`、`/tmp/d2k/live.json` 或 `/etc/init.d/d2k` 识别 D2K，并保留其配置。OpenWrt 支持完整的 D2K 功能，包括实时数据、引擎控制、更新和通过 `d2ktg` 路由 Telegram。执行服务命令需要可用的启动脚本。未安装 D2K 时，面板仅显示简短提示。
+22.03、23.05、24.10 使用 `opkg`，25.12 使用 `apk`。需要 `procd`、`fw4` 和 `nft`。若已由外部服务管理 `usque0`，请在两次运行安装脚本时都加上 `--adopt`。
 
 ```sh
-sh install.sh --dry-run
-sh install.sh
-fsr status
-fsr selfcheck
+scp -O fsr-v0.5.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
 ```
 
-## 卸载
+### 通过 SSH 在路由器上操作
+
+校验文件并查看安装计划。发生错误时请停止，每次解压都应使用新目录。
+
 ```sh
-sh /opt/share/fsr/uninstall.sh   # Keenetic / Entware
-sh /usr/share/fsr/uninstall.sh   # OpenWrt
+cd /tmp && sha256sum -c SHA256SUMS &&
+mkdir -m 700 fsr-0.5.3 && tar -xzf fsr-v0.5.3.tar.gz -C fsr-0.5.3 &&
+cd fsr-0.5.3 && sh install.sh --dry-run
 ```
 
-完整说明请查看 [README.md](README.md)、安全策略 [SECURITY.md](SECURITY.md) 与更新日志 [CHANGELOG.md](CHANGELOG.md)。
+检查通过后，在当前目录执行 `sh install.sh`。将 `http://192.168.1.1:8095` 的地址换成路由器 LAN 地址后访问。**面板没有密码，仅限可信局域网访问。**
+
+## 技术参考
+
+<details>
+<summary><strong>如何看概览页</strong></summary>
+
+**路由组。** 数字表示列表条目数，横条以最大的列表为参照。隧道路径要求隧道处于活动状态，且系统规则与 FSR 记录相符。部分生效时显示 `3/5` 这样的比例。Telegram 可使用独立的 `d2ktg` 进程。自定义行还显示排除的设备数。点击 `+` 添加条目，点击卡片管理路由。
+
+**网络健康度。** 总分来自全部 15 项检查。五行概括 WARP 与 YouTube、直连 WAN、DNS、D2K 和 Telegram。点击卡片查看最近的报告，点击“自检”重新检测。更改模块、SNI、节点、Opera 或 D2K 后，面板会在最后一次成功修改的 3.5 秒后检查，并合并重叠请求。
+
+**隧道与 DNS。** 速率和收发总流量来自当前活动接口，流量自接口启动时累计。破折号表示暂无数据。DNS 状态取自最近一次检查。AI、DoH 和游戏标签仅反映本地模式。备用通道的文字区分就绪和正在使用。
+
+在页眉选择浅色、自动或深色。自动模式跟随系统。面板支持俄语、英语、简体中文、阿拉伯语和波斯语。
+
+[5 个家族和 4 个盒子](docs/screenshots/small-catalog.png)
+
+</details>
+
+<details>
+<summary><strong>D2K 引擎、实时流量与设备</strong></summary>
+
+![专家模式 · D2K 引擎](docs/screenshots/expert-d2k.png)
+
+D2K 为常用网站寻找直连方案。当前探测显示阶段、时间、尝试次数和探针数。可在此检查更新、重启、清除方案和启停 D2K。原有夜间自动更新设置会保留。
+
+点击家族和 TSPU 盒子摘要打开**专家 → D2K 引擎**。全部、QUIC、TLS 筛选适用于两个网格。域名或 IP 搜索与流列表同步。混合盒子在各协议中分别统计，在总数中只计一次。点击晶体查看目标，展开盒子查看绑定。
+
+球体显示 `flow_health` 中的接收速率和目标数。六束光线表示双向交换、接收、停滞、空闲、无数据和未评估，状态可重叠。点击球体或“全部流”可在最活跃的 15 项中搜索，并按速度、流量或名称排序。选择域名或输入后点击地球图标检测。概览始终覆盖所有目标。
+
+在“分组和路由”中查看 D2K 建议、临时 WARP 路由、给 D2K 作者的报告、返回 D2K 的操作和家庭设备名称、IP。可为单个设备保留直连。浏览器保存主题和手动冬季设置。默认按本地日期从 12 月 15 日到 1 月 15 日开启冬季模式。系统减少动态效果设置会关闭动画。
+
+[分组和路由](docs/screenshots/expert-groups.png)
+
+</details>
+
+<details>
+<summary><strong>SmartDNS、AdGuard Home 与网站检测</strong></summary>
+
+在**专家 → DNS / SmartDNS** 中选择系统、外部或本地 DNS。FSR 自动检测外部 DNS，AdGuard Home 仍由原用户管理。本地 SmartDNS 使用独立配置并监听 `127.0.0.1:5354`，保留 `/opt/etc/smartdns` 和 `S38smartdns`。要服务整个局域网，请单独配置从 53 端口转发查询。
+
+首页可管理本地 AI 分组（ChatGPT、Gemini、Claude）、DoH、游戏和媒体。点击“测试服务商”后，路由器测量六家 DoH 服务的响应时间。最快的 HTTP 200 响应显示为绿色，勾号标出当前选择。测试保留现有选择。自检会检查本地 SmartDNS 进程与套接字，其他模式下检查域名解析。
+
+网站检测比较 DNS、D2K 直连、WARP 及关联 CDN 域名。可根据结果切换路由，或给 D2K 作者生成 Markdown 报告。HTTP 403 也可能是权限或反机器人限制。HTTP 451 或响应前 2 KB 内的明确提示才会触发可能的地区限制提醒。
+
+[DNS 与 SmartDNS](docs/screenshots/expert-dns.png)
+
+</details>
+
+<details>
+<summary><strong>OpenWrt、路径与系统服务</strong></summary>
+
+安装程序检查 LAN IPv4，寻找 190–199 中的空闲路由表并安装缺少的软件包。`/etc/openwrt_release` 的优先级高于 Entware。OpenWrt 有两个包管理器时优先使用 `apk`，Keenetic 和 Netcraze 使用 `opkg`。OpenWrt 的 WARP 配置位于 `/etc/fsr/usque`，程序位于 `/usr/share/fsr/bin`。注册异常时查看 `/tmp/fsr-run/usque-reg.log`，成功注册后运行 `/etc/init.d/fsr restart`。
+
+| 用途 | Keenetic / Entware | OpenWrt |
+| --- | --- | --- |
+| 配置 | `/opt/etc/fsr` | `/etc/fsr` |
+| 面板文件 | `/opt/share/fsr` | `/usr/share/fsr` |
+| 命令 | `/opt/bin/fsr` | `/usr/bin/fsr` |
+| LAN | `br0` · `ndmc` | `network.lan.device` / `br-lan` · DHCP · `ip neigh` |
+| 服务 | `S96fsr` · lighttpd | `/etc/init.d/fsr` · uhttpd |
+
+FSR 保留 LuCI、dnsmasq 和 fw4 配置。专用表 `inet fsr_masque` 处理 IPv4、MSS 和 NAT，可用 `nft list table inet fsr_masque` 检查。fw4 应允许 LAN 转发至隧道及已建立连接的回程流量。其他基础链仍可能丢弃数据包。
+
+FSR 根据 `/opt/d2k/`、`/tmp/d2k/live.json` 或 `/etc/init.d/d2k` 识别 D2K。只有实时文件时可监控。管理命令需要可执行的 init 脚本。OpenWrt 桥接脚本将命令转给 `S99d2k`。保留原配置、`d2ktg` 的 Telegram 支持和原生更新。
+
+对于外部管理的隧道，使用 `sh install.sh --adopt`。重新安装时沿用该选项。连接后运行 `fsr sync`，断开后运行 `/usr/share/fsr/scripts/routes-sync.sh down usque0`。由原管理者重启该服务。
+
+在 Entware 上，`api.cgi` 负责发送 API 安全响应头。面板启动 lighttpd 时无需 `mod_setenv`。局域网访问限制和跨站请求伪造防护详见 [SECURITY.md](SECURITY.md)。
+
+[OpenWrt 25.12](https://lists.openwrt.org/pipermail/openwrt-announce/2026-March/000081.html) · [nftables](https://netfilter.org/projects/nftables/manpage.html)
+
+</details>
+
+<details>
+<summary><strong>WARP MASQUE、节点选择、SNI 和 Fail-Open</strong></summary>
+
+WARP 开关控制 YouTube、IPTV 和自定义子网。Telegram 可单独选择隧道或 D2K。**专家 → 传输与限制**提供 H3、H2 和自动模式。正常状态要求进程、接口、规则有效，有接收流量或出口信息，且近期没有守护进程错误。缺少规则或连通性证据会警告。进程或接口停止时通道不可用。
+
+出口国家或地区（`loc`）和 Cloudflare 节点（`colo`）来自经隧道访问的 `/cdn-cgi/trace`。`$FSR_RUN/usque-loc` 缓存时间、接口标识和代码。自检和守护进程可提前刷新缓存。
+
+**选择节点。** 检测含 `162.159.199.1`、`162.159.199.2` 在内的 9 个地址和 6 个端口（`443`、`8443`、`4443`、`500`、`1701`、`4500`）。H3 使用支持 HTTP/3 的 `curl`，也可用 `nc -u` 或 `socat` 配合 `hexdump` 或兼容的 `od` 检测 QUIC 响应。Entware 可手动安装工具。H2 需要支持 HTTP/2 的 `curl` 及 TCP 443。节点响应本身无法证明隧道可用。
+
+在 Entware 上 — `opkg install netcat` / `opkg install socat`.
+
+请在 5 分钟内应用。FSR 保存 `USQUE_ENDPOINT` 和 `USQUE_PORT`，创建私有配置副本，仅重启自己管理的 usque。`--adopt` 模式下外部隧道仍归原管理者控制。
+
+**SNI。** 选择 `www.google.com`、`ya.ru`、`vk.com` 或填写小写域名，不含协议、路径和端口。应用后保存 `USQUE_SNI` 并重启受管隧道。选点使用该 TLS 名称连接 Cloudflare 地址。修改后请重新检测。活动 SNI 来自可确认的运行进程。
+
+默认选项清除手动及临时设置。初始 SNI 为 `consumer-masque.cloudflareclient.com`。每连续失败两次，守护进程依次尝试 `www.google.com`、`ya.ru` 和默认值。可用名称保存在 `$FSR_RUN/usque-sni`，直到更改或重置。
+
+连续两次失败后移除 FSR 的 WARP 路由。可用时由 `opera0` 接管。自动模式下受管 WARP 交替使用 H3 和 H2。H2 使用配置中的地址和 TCP 443，H3 保留选定的 UDP 端口。自动选点每 15 分钟至多一次，临时结果保存在 `$FSR_RUN`。守护进程先验证连接并恢复路由，再清除 Fail-Open。
+
+[Cloudflare MASQUE](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/firewall/#masque)
+
+</details>
+
+<details>
+<summary><strong>Opera Proxy、透明备用通道与启动日志</strong></summary>
+
+在**专家 → 传输与限制**中安装 Opera Proxy。普通安装不会下载它。对于 `arm64`、`armv7`、`mipsle` 和 `mips`，FSR 校验大小、ELF 头和已发布的 SHA-256，缺少校验和时会提醒。Entware 使用 `/opt/sbin/opera-proxy`，OpenWrt 使用 `/usr/bin/opera-proxy`。支持手动安装的 `/opt/bin/opera-proxy`，已有文件会保留。
+
+选择欧洲（EU）、美洲（AM）或亚洲（AS）。可手动启用，或设置 `OPERA_AUTO_FALLBACK=1` 让守护进程在 Fail-Open 时启动备用通道。两种模式默认关闭。WARP 恢复时只会停止自动启动的实例，手动隧道会一直保留至关闭。
+
+安装时会尝试通过 `opkg` 或 `apk` 安装 `hev-socks5-tunnel`。透明模式需要 `-socks-mode` 和可用的 TUN。Entware 上只禁用新安装的示例服务 `S99hev-socks5-tunnel` 的自启动，保留已有服务。
+
+透明接口 `opera0` 保留 LAN 排除规则，通过 TCP CONNECT 转发选定的 YouTube、IPTV、Telegram 和自定义子网。不支持 UDP，包括 QUIC 和基于 UDP 的 IPTV。在 `--adopt` 下守护进程只管理 FSR 路由。缺少 TUN、HEV 或 SOCKS5 时，可在路由器本机的应用中指定 HTTP 代理 `http://127.0.0.1:18080`。局域网客户端不会自动切换。
+
+**启动失败时**，在 Opera 卡片查看当前步骤和原因。节点 12 秒超时或 API 返回 801 时请换区。端口被占用时检查 `127.0.0.1:18080`。接口失败时检查 HEV 和 TUN。切换失败后 FSR 会尝试恢复原区域。错误信息指向刚才尝试的区域。
+
+WARP 或 YouTube 失败或规则数为零时，自检会建议安装或启用备用服务。安装和启用分开操作。受管 usque 还可直接启动选点，结果需单独确认应用。
+
+`action=status` 返回 `active_tunnel`（`usque0`、`opera0` 或 `none`）和 `opera` 中的 `tun_installed`、`tun_up`、`tun_iface`、`mode`。区域表示所选代理区域。查看 `opera.last_reason`、`opera.last_region`、`opera.log_tail`。私有文件 `$FSR_RUN/opera-last.log` 最多保存 30 条脱敏事件。面板显示最后 8 条。
+
+[Opera Proxy](https://github.com/Alexey71/opera-proxy/releases/latest) · [SOCKS5](https://github.com/Alexey71/opera-proxy/blob/v1.33.0/handler/socks.go)
+
+</details>
+
+<details>
+<summary><strong>从 Git 安装、通过 SSH 升级与 usque 管理权</strong></summary>
+
+v0.5.3 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
+
+```sh
+opkg update && opkg install git-http ca-bundle &&
+git clone --depth 1 --branch v0.5.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.5.3 &&
+cd /tmp/fsr-0.5.3 && sh install.sh --dry-run
+```
+
+`--dry-run` 在写文件前使用 `ip route` 和 `ip rule` 检查端口以及 190–199 路由表冲突。默认通过 HTTPS 下载 usque 并校验 SHA-256。用 `USQUE_VERSION=v1.x.y sh install.sh` 指定标签。`--allow-unverified` 会关闭此保护。使用 `--adopt` 保留外部服务的原有管理权。
+
+**仅限 Entware。** 仅在要将现有 `S97usque` 交给 FSR 管理时，才在源码目录执行以下命令。不可与 `--adopt` 同用。
+
+```sh
+sh install.sh --takeover-usque --dry-run &&
+sh install.sh --takeover-usque
+```
+
+FSR 更新面板、CLI 和脚本。替换 `/opt/etc/init.d/S97usque` 前会检查 `/opt/etc/fsr/backup` 中的服务、钩子和 `fsr.conf` 备份。保留程序、配置、D2K 和外部 AdGuard Home。WARP 可能短时中断。若无法确认 PID，请通过原管理方式停止 usque 后重试。接管只能通过 SSH 手动执行。
+
+</details>
+
+<details>
+<summary><strong>更新、备份和两种回滚方式</strong></summary>
+
+**自行更新前，请确认已安装的版本。** 面板文件自动恢复要求路由器上已安装 v0.3.2 或更高版本。从 v0.3.1 或更早版本升级前请备份并保留 SSH 访问。在“更新”中逐个选择组件。单个组件访问 GitHub 超时 5 秒后，其他结果仍会显示。
+
+FSR 为自身和 usque 校验 SHA-256，需要支持 HTTPS 的 `curl`、`jq`、`sha256sum` 和支持 gzip 的 `tar` 或 `unzip`。缺少或不匹配的校验和会中止更新。文件和校验和来自同一 GitHub 发行版，未另行验证发布者签名。D2K 与 SmartDNS 使用各自的更新机制。
+
+- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.5.3/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
+- **D2K** 在两个平台上都使用自己的更新脚本。状态和发行说明来自 `update.json`。
+- **usque** 需要安装或在 Entware 手动接管时生成的 `$FSR_ETC/usque.owned`。FSR 根据 `checksums.txt` 校验对应架构的 ZIP，重启失败时恢复原程序。外部隧道由原管理者更新。
+- **SmartDNS** 必须已安装。FSR 比较执行 `opkg update` 和 `opkg upgrade smartdns` 或 `apk update` 和 `apk upgrade smartdns` 前后的版本。在本地模式还会执行 `smartdns-sync.sh apply` 并验证自身进程的 UDP 套接字。若存在其他实例或 OpenWrt 启用了系统 SmartDNS，请手动更新。
+
+FSR 在 `$FSR_RUN/prev-fsr` 保存程序快照。面板须在 10 秒内返回 HTTP 200 以及包含 `ok: true` 和预期版本的 JSON。空响应、版本错误或安装失败会触发恢复及再次检查。更新窗口从 `action=status` 的 `fsr_update` 显示目标版本、时间和结果。安装期间仍可诊断和确认连接。
+
+若出现 `recovery_failed`，通过 SSH 查看 `$FSR_RUN/updater.log`，重启前复制 `$FSR_RUN/prev-fsr`。默认目录 `/tmp/fsr-run` 是临时目录。
+
+在 `/opt/share/fsr/scripts` 或 OpenWrt 的 `/usr/share/fsr/scripts` 中选择一条命令。更新前会备份设置。`$FSR_RUN/update.lock` 防止面板、CLI、守护程序及网络钩子发生冲突。
+
+`sh updater.sh fsr` · `sh updater.sh usque` · `sh updater.sh smartdns`
+
+**网络回滚**在原标签页未能于 60 秒内通过 `arm_token` 确认连通性时恢复检查点设置。请在原标签页等待确认。也可在“回滚”中手动选取备份。此定时器独立于程序恢复，保持 D2K 和 SmartDNS 版本不变。
+
+</details>
+
+<details>
+<summary><strong>内存方案与验证状态</strong></summary>
+
+FSR 使用 POSIX sh、jq 和 lighttpd 或 uhttpd。面板自身约占 1.5–2 MB 内存。安装时选择方案，实际用量取决于运行的服务。`GOMEMLIMIT` 是 Go 的软限制。Lite 建议在 Entware 存储上配置 256–512 MB 交换空间。
+
+| 方案 | 路由器内存 | 目标配置 |
+| --- | --- | --- |
+| Lite | 128 MB | zram + D2K + WARP · `GOMEMLIMIT=12M` · Telegram 默认使用 WARP |
+| Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram 默认使用 WARP |
+| Full | 512+ MB | 全部模块，Telegram 可走 WARP 或 d2ktg · `GOMEMLIMIT=24M` |
+
+Netcraze Titan SE 的结果来自此前实机测试。v0.5.3 使用测试数据和隔离的 Linux 网络进行验证。
+
+| 组件 | 状态 |
+| --- | --- |
+| 面板、PWA、主题和 D2K | 此前已在 Netcraze Titan SE 实机测试 |
+| WARP 路由、Fail-Open、端口选择 | 此前已在 Netcraze Titan SE 实机测试 |
+| 外部 DNS、独立 SmartDNS（约 7.5 MB VmRSS） | 此前已在 Netcraze Titan SE 实机测试 |
+| 解析器、CSRF、回滚、规则和备份自动测试 | 57/57 · `sh` + `busybox sh` |
+| 128/256 MB 负载 | 待实机验证 |
+| 局域网自动使用本地 DNS | 需手动设置 53 端口转发 |
+
+</details>
+
+<details>
+<summary><strong>命令、卸载与发行包构建</strong></summary>
+
+| 命令 | 操作 |
+| --- | --- |
+| `fsr status` | 状态 |
+| `fsr selfcheck` | 运行 15 项检查 |
+| `fsr sync` | 应用路由 |
+| `fsr backup` | 创建备份 |
+| `fsr rollback` | 恢复最近备份 |
+| `fsr restart` | 重启面板 |
+
+**卸载。** 选择一条命令。Entware 上 `--with-usque` 会额外移除 FSR 安装的 `/opt/sbin/usque`。OpenWrt 同时移除受管的 WARP 配置。从 v0.1.0 升级时请手动检查 `S80lighttpd` 的原始状态，FSR 会保留该服务。
+
+| 平台 | 示例 |
+| --- | --- |
+| Entware | `sh /opt/share/fsr/uninstall.sh` |
+| Entware + usque | `sh /opt/share/fsr/uninstall.sh --with-usque` |
+| OpenWrt | `sh /usr/share/fsr/uninstall.sh` |
+
+FSR 停止自己的服务并清理记录的路由、钩子和受管的 `S97usque`。停止或清理失败时会保留脚本以便重试。手动安装的 `opera-proxy`、外部隧道、D2K、AdGuard Home 和第三方 SmartDNS 会保留。
+
+**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.5.3.tar.gz` 和 `dist/SHA256SUMS`。
+
+```sh
+sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)
+```
+
+</details>
+
+<details>
+<summary><strong>诊断、实验性工具和许可</strong></summary>
+
+“传输与限制”可选择 FSR 或 SmartDNS 空闲端口、查看进程和切换内存方案。日志支持按 FSR、usque、D2K 筛选、暂停、详细记录和清空。FSR 和 GitHub 诊断通过 POST 生成报告，在本地掩盖 IPv6、MAC、WAN IPv4 和敏感信息。下载或分享前请先检查预览。
+
+独立的 [warp-cli](tools/warp-cli/README.md) 和服务端 `warp_migrate_test` 保留供实验使用。面板没有国家选择器。QUIC 初始会话可使用支持无认证 UDP ASSOCIATE 的临时 SOCKS5，Opera HTTP 代理不适用。实际 `loc`、`colo`、`warp` 取自 trace，无法保证出口国家或地区。
+
+Keenetic 的程序路径为 `/opt/sbin/warp-cli`，OpenWrt 为 `/usr/bin/warp-cli`。临时的 `IPv4:端口` 不会保存。留空将使用 `fsr.conf` 中的 `WARP_DONOR_SOCKS` 或直连。测试保留工作隧道。
+
+**免责声明**
+
+**FSR** 依据 MIT 许可证按“原样”（AS IS）提供，仅用于学习、研究及本地自有路由器的网络管理。用户需自行遵守当地法律法规、做好配置备份并对设备变更承担全部责任。作者不对网络中断或第三方组件（`D2K`、`usque`、`SmartDNS`、`opera-proxy`）负责。
+
+</details>
+
+[MIT](LICENSE) · [SECURITY](SECURITY.md) · [CHANGELOG](CHANGELOG.md) · [CONTRIBUTING](CONTRIBUTING.md) · [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)

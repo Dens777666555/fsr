@@ -1,4 +1,4 @@
-# FSR — Free Smart Router (DPI · DNS · WARP)
+# FSR v0.5.3 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -8,95 +8,291 @@
   <a href="README.fa.md">فارسی</a>
 </p>
 
-> [!IMPORTANT]
-> **Disclaimer:** **FSR** is provided "AS IS" under the MIT License strictly for educational, research, and local network administration purposes on your own router hardware. You are solely responsible for complying with applicable laws, backing up your router configuration, and any changes made to your device. The author is not responsible for connectivity loss or third-party components (`D2K`, `usque`, `SmartDNS`, `opera-proxy`).
+A local dashboard for **Keenetic / Netcraze with Entware** and **OpenWrt**. Manage routes, test sites and restore settings from a computer or phone. The interface runs on your router with no VPS, subscription or external assets.
 
-**FSR (Free Smart Router)** is a free offline web panel for **Keenetic / Netcraze (Entware)** and **OpenWrt 22.03, 23.05, 24.10 and 25.12** (experimental).
+The panel needs no Python and uses about **2 MB of RAM**, excluding services. Install D2K separately. OpenWrt support is experimental. Routers with 128/256 MB still need field testing.
 
-It unifies **D2K**, **Cloudflare WARP MASQUE (`usque`)**, **DNS / SmartDNS**, **Opera Proxy** fallback, live network diagnostics, per-service and per-device routing, backups, and a 60-second auto-rollback directly on your router — with no paid subscriptions and no external VPS required.
+| Dark mode | Light mode · winter globe |
+| --- | --- |
+| ![Dark mode](docs/screenshots/autopilot-dark.png) | ![Light mode · winter globe](docs/screenshots/autopilot-light.png) |
 
-- **Zero Python, low RAM:** `lighttpd` (or `uhttpd` on OpenWrt) + POSIX `sh` + `jq` (~1.5–2 MB RAM).
-- **Offline 5-language UI (with RTL):** Russian, English, Simplified Chinese, Arabic, and Persian.
-- **FSR `v0.5.2`** brings SmartDNS and AI controls to the overview. Select **Test providers** to compare six DoH response times without changing the selected provider. Open **Expert → D2K engine** for the full catalog, protocol filters and search. All 56 shell tests run under POSIX sh and BusyBox sh. Run `sh install.sh --dry-run` before installing.
-- The sphere shows total incoming speed and the number of targets. Six rays summarize the entire snapshot. A target may appear in several states. Select the sphere or **All flows** to sort the top 15 by speed, volume or name, or enter a domain to test it. **❄** switches between a glass sphere and a snow globe. By default, winter mode runs from December 15 through January 15. Reduced motion stops the animation.
-- A plain HTTP 403 leaves the cause open. HTTP 451 or an explicit regional warning in the first 2 KB suggests a geographic restriction. WARP reports when only HTTP/2 was tested. For UDP checks, install netcat with UDP support or socat.
+Chrome screenshots use sample data. [Expert · D2K engine](docs/screenshots/expert-d2k.png) · [Network health 12/15](docs/screenshots/health-issues.png) · [Mobile](docs/screenshots/autopilot-mobile.png) · [العربية](docs/screenshots/desktop-ar.png) · [فارسی](docs/screenshots/mobile-fa.png)
 
-### Interface Preview (Light & Dark Themes)
+## What FSR adds to D2K and SmartDNS
 
-| Light Theme | Dark Theme |
-| :---: | :---: |
-| ![FSR Autopilot — Light](docs/screenshots/autopilot-light.png) | ![FSR Autopilot — Dark](docs/screenshots/autopilot-dark.png) |
+- **D2K ↔ WARP.** If D2K cannot find a working plan for a site, send it through free Cloudflare WARP MASQUE in one click. Switch it back to D2K just as easily.
+- **Tunnel recovery.** The WARP picker probes 54 address and port pairs. It supports SNI masking, H3 and H2. Fail-Open restores the direct route if the tunnel fails.
+- **Opera Proxy backup.** Enable automatic fallback to move selected TCP connections transparently to the `opera0` TUN when WARP fails. It cannot carry UDP or QUIC.
+- **Test a site.** The router checks DNS, the direct connection and the tunnel, then offers a one-click action.
+- **SmartDNS alongside AdGuard Home.** Run an isolated resolver, switch AI, DoH and games on or off and compare response times for six providers.
+- **Home devices.** Bypass the tunnel for a TV or laptop from the live device list. Protected changes roll back after 60 seconds if the browser cannot confirm connectivity.
+- **Live flows.** A 3D globe shows speed and D2K targets. Six rays show the flow states. Select the snowflake for winter mode.
 
-Chrome screenshots use test data with five families and four TSPU boxes. See the [D2K catalog](docs/screenshots/expert-d2k.png) and [mobile overview](docs/screenshots/autopilot-mobile.png).
+## Quick install
 
----
+Back up your router. Once v0.5.3 is published, download `fsr-v0.5.3.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
 
-## Key Features
+### Keenetic / Netcraze · Entware
 
-1. **Selective Routing via Cloudflare WARP (`usque`):** route YouTube, IPTV, Telegram, or custom subnet lists through free WARP MASQUE. Watchdog monitors real tunnel traffic, drops routes on failure (*Fail-Open*), toggles HTTP/3 ↔ HTTP/2 in `auto` mode, and probes alternative endpoints/ports.
-2. **Direct connections with D2K** keep regular traffic off the tunnel. The dashboard shows live searches, domain families and TSPU boxes on both platforms.
-3. **DNS & Isolated SmartDNS:** respects existing external DNS (such as AdGuard Home) without modifying it, or runs an isolated local SmartDNS instance on `127.0.0.1:5354` without touching foreign SmartDNS configs.
-4. **Optional Opera Proxy fallback (EU / AM / AS)** On demand FSR installs Opera Proxy and tries to install `hev-socks5-tunnel` via `opkg` or `apk`. With SOCKS5 and TUN available, `opera0` carries TCP traffic for selected sites from LAN devices, respecting client exclusions. UDP and QUIC are unsupported. Automatic fallback switches back when WARP recovers. Manual Opera stays active. Without a working tunnel only the router's local HTTP proxy at `127.0.0.1:18080` is available.
-5. **Experimental WARP Exit Region (`tools/warp-cli`):** test temporary UDP SOCKS5 donor QUIC migration and verify actual `loc`, `colo`, and `warp` via Cloudflare trace.
-6. **Safety First:** `--dry-run` pre-checks, 60-second Dead-Man's Switch auto-rollback (`arm_token`), manual restore points, dynamic CSRF protection, and sanitized privacy-safe diagnostics.
-
-**Opera diagnostics.** The Opera card shows the current step and the last eight sanitized events from `$FSR_RUN/opera-last.log` (30 events maximum). Try another region if selection times out after 12 seconds or Opera API returns 801. A busy port (18080) and an unavailable `opera0` tunnel have separate messages. If a region change fails, the error identifies the attempted region even if the old one recovers.
-
-When WARP or YouTube fails, or a warning reports zero routing rules, Self-check can take you directly to installation or activation of the backup. Installing leaves the proxy off. With FSR-managed `usque` you can also probe 54 address and port pairs. Apply the result separately.
-
-In **Expert → Transport and limits**, the WARP endpoint card shows the active SNI. Apply a preset or a custom domain to pin `USQUE_SNI`. With **Default**, the watchdog tries `www.google.com`, `ya.ru` and then the standard name, moving on after each pair of failed checks. After an SNI change, repeat the endpoint check (9 addresses × 6 ports).
-
----
-
-## Installation (Keenetic / Netcraze Entware)
-
-### Option A: GitHub Clone (SSH port `222`)
-```sh
-opkg update && opkg install git-http ca-bundle
-rm -rf /tmp/fsr-src && git clone --branch v0.5.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-src
-sh /tmp/fsr-src/install.sh --dry-run   # safe check, no changes
-sh /tmp/fsr-src/install.sh             # install
-```
-
-### Option B: Release Tarball with SHA-256 Verification
-Download **`fsr-v0.5.2.tar.gz`** and **`SHA256SUMS`** from [Release v0.5.2](https://github.com/Dens777666555/fsr/releases/tag/v0.5.2), copy to `/tmp/`, and run:
-```sh
-cd /tmp && sha256sum -c SHA256SUMS && mkdir -p /tmp/fsr-src && tar -xzf fsr-v0.5.2.tar.gz -C /tmp/fsr-src && sh /tmp/fsr-src/install.sh
-```
-
-Open the panel inside your trusted LAN (never expose port `8095` to WAN):
-```text
-http://192.168.1.1:8095
-```
-
-### Manual upgrade from an earlier release over SSH
-
-On Keenetic / Netcraze with Entware, prepare v0.5.2 in `/tmp/fsr-src`. To let FSR manage an existing `S97usque`, use these commands in place of the regular install. The first one only previews the changes.
+Install Entware first and enable root SSH access. The example uses port `222`.
 
 ```sh
-sh /tmp/fsr-src/install.sh --takeover-usque --dry-run
-sh /tmp/fsr-src/install.sh --takeover-usque
+scp -O -P 222 fsr-v0.5.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+ssh -p 222 root@192.168.1.1
 ```
 
-FSR backs up `S97usque`, the hooks and `fsr.conf` before switching ownership. The usque binary and profile, D2K and external AdGuard Home stay unchanged. To keep external control, use `--adopt` separately. Both Opera modes work with an external WARP tunnel.
+### OpenWrt 22.03–25.12
 
-## OpenWrt 22.03 / 23.05 / 24.10 / 25.12 (experimental)
-
-FSR supports **OpenWrt 22.03, 23.05 and 24.10 with `opkg`** and **25.12 with `apk`**. It detects the package manager automatically. You need `procd` and `fw4`. The separate `inet fsr_masque` table keeps LuCI, `dnsmasq` and existing firewall chains intact.
-
-Install D2K separately. FSR detects `/opt/d2k/`, `/tmp/d2k/live.json` or `/etc/init.d/d2k` and leaves D2K settings intact. OpenWrt has the full D2K controls, live data, updates and Telegram routing via `d2ktg`. Service commands need a working init script. Without D2K the panel shows a short notice.
+Versions 22.03, 23.05 and 24.10 use `opkg`, 25.12 uses `apk`. Requires `procd` and `fw4` with `nft`. For an external `usque0`, pass `--adopt` to both installer commands.
 
 ```sh
-sh install.sh --dry-run
-sh install.sh
-fsr status
-fsr selfcheck
+scp -O fsr-v0.5.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
 ```
 
-## Uninstall
+### On the router over SSH
+
+Verify the checksum and review the installation plan. Stop on error. Use a fresh directory for each extraction.
+
 ```sh
-sh /opt/share/fsr/uninstall.sh   # Keenetic / Entware
-sh /usr/share/fsr/uninstall.sh   # OpenWrt
+cd /tmp && sha256sum -c SHA256SUMS &&
+mkdir -m 700 fsr-0.5.3 && tar -xzf fsr-v0.5.3.tar.gz -C fsr-0.5.3 &&
+cd fsr-0.5.3 && sh install.sh --dry-run
 ```
 
-See the full Russian documentation in [README.md](README.md), security policy in [SECURITY.md](SECURITY.md), and release history in [CHANGELOG.md](CHANGELOG.md).
+After a successful check, run `sh install.sh` in this directory. Open `http://192.168.1.1:8095` with your router’s LAN address. **The panel has no password. Restrict access to your trusted LAN.**
+
+## Reference
+
+<details>
+<summary><strong>Reading the overview</strong></summary>
+
+**Routing groups.** Counts refer to list entries. Bars compare each list with the largest. A tunnel route requires an active tunnel and FSR rules found in both the ledger and the system. A fraction such as `3/5` indicates partial coverage. Telegram can use a separate `d2ktg` process. The custom row also shows excluded devices. Use `+` to add entries or select the card to manage routes.
+
+**Network health.** The score covers all 15 checks. Five rows summarize WARP and YouTube, direct WAN, DNS, D2K and Telegram. Select the card for the latest report or Self-check to run a new test. After changes to modules, SNI, endpoints, Opera or D2K, the panel waits 3.5 seconds after the last successful edit. Overlapping checks share a request.
+
+**Tunnel and DNS.** Rates and total bytes received and sent belong to the active interface since it came up. A dash means no data. DNS status comes from the latest check. AI, DoH and game badges reflect local mode. Read the backup label to distinguish standby from a live tunnel.
+
+Choose Light, Auto or Dark in the header. Auto follows your system. The panel supports Russian, English, Simplified Chinese, Arabic and Persian.
+
+[5 families and 4 boxes](docs/screenshots/small-catalog.png)
+
+</details>
+
+<details>
+<summary><strong>D2K engine, live flows and devices</strong></summary>
+
+![Expert · D2K engine](docs/screenshots/expert-d2k.png)
+
+D2K finds a direct connection plan for regular sites. Live searches show the stage, time, attempts and probes. Check for updates, restart the engine, clear plans, stop or start D2K here. Its scheduled nightly updates remain enabled as configured.
+
+Open the family and TSPU box summary to reach **Expert → D2K engine**. All / QUIC / TLS filters apply to both grids. The domain and IP search is shared with the flow list. A mixed box counts for each protocol and once in the total. Select a crystal for its targets or expand a box to see bindings.
+
+The globe shows incoming speed and the target count from `flow_health`. Its six rays indicate exchange, incoming, stalls, idle, missing data and unassessed flows. States can overlap. Open the globe or All flows to search the 15 busiest entries and sort by speed, volume or name. Select a domain or type one and use the globe icon to test it. The summary still covers all targets.
+
+Groups and routes contains D2K recommendations, temporary WARP routes, a report for the D2K author, return to D2K and LAN names and IPs. Keep individual devices on the direct link. The browser saves the theme and winter override. Winter defaults to December 15 through January 15 by local date. Reduced motion disables animation.
+
+[Groups and routes](docs/screenshots/expert-groups.png)
+
+</details>
+
+<details>
+<summary><strong>SmartDNS, AdGuard Home and site tests</strong></summary>
+
+Choose system, external or local DNS in **Expert → DNS / SmartDNS**. FSR detects external DNS and leaves AdGuard Home under its owner's control. Its own SmartDNS listens on `127.0.0.1:5354` with a separate configuration, leaving `/opt/etc/smartdns` and `S38smartdns` intact. To serve the entire LAN, configure forwarding from port 53 separately.
+
+The overview controls local AI groups (ChatGPT, Gemini, Claude), DoH, games and media. The provider test measures response times for six DoH services from the router. The fastest HTTP 200 is green and a check mark identifies your choice. Testing keeps your selection. Self-check verifies the local SmartDNS process and socket, or name resolution in other modes.
+
+Site testing compares DNS, direct access with D2K, WARP and related CDN domains. Change the route or prepare a Markdown report for the D2K author. HTTP 403 can result from access control or bot protection. HTTP 451 or an explicit message in the first 2 KB of a response suggests a regional restriction.
+
+[DNS and SmartDNS](docs/screenshots/expert-dns.png)
+
+</details>
+
+<details>
+<summary><strong>OpenWrt, paths and services</strong></summary>
+
+The installer checks the LAN IPv4 address, finds a free table in 190–199 and installs missing packages. `/etc/openwrt_release` takes precedence over Entware. OpenWrt prefers `apk` when both managers exist. Keenetic and Netcraze use `opkg`. OpenWrt keeps the WARP profile in `/etc/fsr/usque` and the binary in `/usr/share/fsr/bin`. For registration problems check `/tmp/fsr-run/usque-reg.log` and run `/etc/init.d/fsr restart` once registered.
+
+| Purpose | Keenetic / Entware | OpenWrt |
+| --- | --- | --- |
+| Settings | `/opt/etc/fsr` | `/etc/fsr` |
+| Panel files | `/opt/share/fsr` | `/usr/share/fsr` |
+| Command | `/opt/bin/fsr` | `/usr/bin/fsr` |
+| LAN | `br0` · `ndmc` | `network.lan.device` / `br-lan` · DHCP · `ip neigh` |
+| Service | `S96fsr` · lighttpd | `/etc/init.d/fsr` · uhttpd |
+
+FSR preserves LuCI, dnsmasq and fw4 settings. Its dedicated `inet fsr_masque` table handles IPv4, MSS and NAT. Inspect it with `nft list table inet fsr_masque`. Allow LAN forwarding to the tunnel and established replies in fw4. Another base chain can still drop a packet.
+
+FSR detects D2K by `/opt/d2k/`, `/tmp/d2k/live.json` or `/etc/init.d/d2k`. The live file alone allows monitoring. Commands require an executable init script. The OpenWrt bridge forwards them to `S99d2k`. Owner settings, Telegram via `d2ktg` and native updates are preserved.
+
+For an externally managed tunnel, use `sh install.sh --adopt`. That choice persists across reinstallation. Run `fsr sync` when it connects and `/usr/share/fsr/scripts/routes-sync.sh down usque0` when it disconnects. Restart the external service through its owner.
+
+On Entware, `api.cgi` sets the API security headers. The panel can start lighttpd without `mod_setenv`. See [SECURITY.md](SECURITY.md) for LAN access limits and protection against forged requests.
+
+[OpenWrt 25.12](https://lists.openwrt.org/pipermail/openwrt-announce/2026-March/000081.html) · [nftables](https://netfilter.org/projects/nftables/manpage.html)
+
+</details>
+
+<details>
+<summary><strong>WARP MASQUE, endpoint selection, SNI and Fail-Open</strong></summary>
+
+The WARP switch controls YouTube, IPTV and custom subnets. Choose the tunnel or D2K separately for Telegram. **Expert → Transport and limits** offers H3, H2 and automatic mode. A healthy tunnel requires a process, interface, rules, incoming bytes or exit data and no recent watchdog failures. Missing rules or confirmation trigger a warning. A stopped process or interface means the link is down.
+
+The exit country (`loc`) and Cloudflare location (`colo`) come from `/cdn-cgi/trace` over the tunnel. `$FSR_RUN/usque-loc` caches the time, interface identifier and codes. Self-check and the watchdog can refresh it early.
+
+**Endpoint selection.** Probes cover nine addresses including `162.159.199.1` and `162.159.199.2`, and six ports — `443`, `8443`, `4443`, `500`, `1701`, `4500`. H3 uses HTTP/3-capable `curl` or a QUIC reply via `nc -u` or `socat` with `hexdump` or compatible `od`. Entware users can install these tools manually. H2 needs HTTP/2-capable `curl` and TCP 443. A probe response alone cannot confirm the tunnel works.
+
+On Entware — `opkg install netcat` / `opkg install socat`.
+
+Apply within five minutes. FSR stores `USQUE_ENDPOINT` and `USQUE_PORT`, creates a private working copy of the profile and restarts its own usque. With `--adopt` the owner manages the external tunnel.
+
+**SNI.** Select `www.google.com`, `ya.ru`, `vk.com` or enter a lowercase domain without scheme, path or port. Applying stores `USQUE_SNI` and restarts the managed tunnel. Selection uses that TLS name against the Cloudflare addresses. Probe again after a name change. Active SNI comes from the running process when identifiable.
+
+Default clears the manual and temporary names. The initial SNI is `consumer-masque.cloudflareclient.com`. Every two consecutive failures the watchdog rotates through `www.google.com`, `ya.ru` and the default, retaining a working name in `$FSR_RUN/usque-sni` until changed or reset.
+
+Two consecutive failures remove the FSR WARP routes. If configured, `opera0` takes over. In auto mode managed WARP alternates H3 and H2. H2 uses the profile address on TCP 443 and H3 reuses the chosen UDP port. Further endpoint searches run at most once every 15 minutes. The temporary choice lives in `$FSR_RUN`. The watchdog verifies connectivity and restores routes before clearing Fail-Open.
+
+[Cloudflare MASQUE](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/firewall/#masque)
+
+</details>
+
+<details>
+<summary><strong>Opera Proxy, transparent fallback and startup log</strong></summary>
+
+Use Install Opera Proxy under **Expert → Transport and limits**. Normal setup skips the download. FSR checks size, ELF header and any published SHA-256 for `arm64`, `armv7`, `mipsle` and `mips` and warns if no hash is available. Entware uses `/opt/sbin/opera-proxy` and OpenWrt uses `/usr/bin/opera-proxy`. A manual `/opt/bin/opera-proxy` is supported. Existing binaries are kept.
+
+Choose Europe (EU), Americas (AM) or Asia (AS). Enable manually or set `OPERA_AUTO_FALLBACK=1` to let the watchdog start a backup during Fail-Open. Both are off by default. After WARP recovers only an automatically started instance stops. A manual tunnel stays selected until disabled.
+
+Setup tries to install `hev-socks5-tunnel` through `opkg` or `apk`. Transparent mode requires `-socks-mode` support and a working TUN. On Entware FSR disables autostart only for the newly installed sample `S99hev-socks5-tunnel`. Existing services stay under owner control.
+
+Transparent `opera0` honors LAN exclusions and carries selected YouTube, IPTV, Telegram and custom subnets via TCP CONNECT. UDP, including QUIC and UDP IPTV, is unsupported. With `--adopt` the watchdog changes only FSR routes. Without TUN, HEV or SOCKS5, configure `http://127.0.0.1:18080` in a router application for local HTTP proxy access. LAN clients stay on their original routes.
+
+**If startup fails**, read the step and error in the Opera card. Try another region after a 12-second endpoint timeout or API error 801. For a busy port check `127.0.0.1:18080`. For an interface failure check HEV and TUN. FSR tries to restore the previous region after a failed switch. The error identifies the attempted region.
+
+Self-check offers installation or activation when WARP or YouTube fails or a warning shows zero rules. Installation and activation are separate. For managed usque you can also start endpoint selection, then apply the result explicitly.
+
+`action=status` reports `active_tunnel` (`usque0`, `opera0` or `none`), plus `tun_installed`, `tun_up`, `tun_iface` and `mode` under `opera`. The region indicates the selected proxy region. Check `opera.last_reason`, `opera.last_region` and `opera.log_tail`. The private `$FSR_RUN/opera-last.log` keeps up to 30 sanitized events. The panel displays the last eight.
+
+[Opera Proxy](https://github.com/Alexey71/opera-proxy/releases/latest) · [SOCKS5](https://github.com/Alexey71/opera-proxy/blob/v1.33.0/handler/socks.go)
+
+</details>
+
+<details>
+<summary><strong>Installing from Git, upgrading over SSH and usque ownership</strong></summary>
+
+Once the v0.5.3 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
+
+```sh
+opkg update && opkg install git-http ca-bundle &&
+git clone --depth 1 --branch v0.5.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.5.3 &&
+cd /tmp/fsr-0.5.3 && sh install.sh --dry-run
+```
+
+`--dry-run` checks for port and table conflicts in 190–199 using `ip route` and `ip rule` before writing files. Normal setup downloads usque over HTTPS and verifies SHA-256. Pin a tag with `USQUE_VERSION=v1.x.y sh install.sh`. The `--allow-unverified` switch disables this safeguard. Use `--adopt` to keep an existing service under its current owner.
+
+**Entware only.** Run these commands in the source directory only to transfer the existing `S97usque` service to FSR. Use `--adopt` separately.
+
+```sh
+sh install.sh --takeover-usque --dry-run &&
+sh install.sh --takeover-usque
+```
+
+FSR updates the panel, CLI and scripts. Before replacing `/opt/etc/init.d/S97usque` it verifies a backup of the service, hooks and `fsr.conf` in `/opt/etc/fsr/backup`. The binary, profile, D2K and external AdGuard Home are preserved. WARP may briefly disconnect. If PID identity is ambiguous, stop usque using its current manager and retry. Ownership transfer is a manual SSH operation.
+
+</details>
+
+<details>
+<summary><strong>Updates, backups and the two types of rollback</strong></summary>
+
+**Check the installed version before updating.** Automatic recovery of panel files requires v0.3.2 or later already on the router. Back up and retain SSH access when moving from v0.3.1 or earlier. Select one component at a time in Updates. A five-second GitHub timeout for one component leaves the other results visible.
+
+FSR checks SHA-256 for FSR and usque using HTTPS-capable `curl`, `jq`, `sha256sum` and either `tar` with gzip or `unzip`. Missing or mismatched hashes stop these updates. Both files come from the same GitHub release without independent publisher signature verification. D2K and SmartDNS use their own update mechanisms.
+
+- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.5.3/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
+- **D2K** runs its native updater on both platforms. Status and release notes come from `update.json`.
+- **usque** requires `$FSR_ETC/usque.owned` created during installation or explicit Entware takeover. FSR checks the architecture-specific ZIP against `checksums.txt` and restores the old binary if restart fails. Update external tunnels through their own manager.
+- **SmartDNS** must already be installed. FSR compares versions before and after `opkg update` and `opkg upgrade smartdns`, or `apk update` and `apk upgrade smartdns`. In active local mode it also runs `smartdns-sync.sh apply` and verifies its process's UDP socket. Update manually when another instance or OpenWrt’s system SmartDNS is enabled.
+
+FSR snapshots the program in `$FSR_RUN/prev-fsr`. Within ten seconds the panel must return HTTP 200 and JSON with `ok: true` and the expected version. Empty or wrong responses and installer failures trigger restoration and a second panel check. The Updates dialog shows the target version, time and result from `action=status` → `fsr_update`. Diagnostics and confirmation remain available during installation.
+
+For `recovery_failed` inspect `$FSR_RUN/updater.log` over SSH and copy `$FSR_RUN/prev-fsr` before rebooting. The default `/tmp/fsr-run` is temporary.
+
+Run one command from `/opt/share/fsr/scripts` or `/usr/share/fsr/scripts` on OpenWrt. Each update backs up settings. `$FSR_RUN/update.lock` prevents conflicting changes by the UI, CLI, watchdog and network hooks.
+
+`sh updater.sh fsr` · `sh updater.sh usque` · `sh updater.sh smartdns`
+
+**Network rollback** restores checkpoint settings unless the initiating tab confirms connectivity with `arm_token` within 60 seconds. Wait in that tab. Choose a backup manually in Rollback. This timer is independent of program recovery and leaves D2K and SmartDNS versions unchanged.
+
+</details>
+
+<details>
+<summary><strong>Memory profiles and verification status</strong></summary>
+
+FSR uses POSIX sh, jq and lighttpd or uhttpd. The panel itself uses roughly 1.5–2 MB of RAM. Setup selects a profile. Actual use depends on enabled services. `GOMEMLIMIT` is a soft Go limit. For Lite, allow 256–512 MB of swap on the Entware drive.
+
+| Profile | Router RAM | Target configuration |
+| --- | --- | --- |
+| Lite | 128 MB | zram + D2K + WARP · `GOMEMLIMIT=12M` · Telegram via WARP by default |
+| Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram via WARP by default |
+| Full | 512+ MB | All modules, Telegram via WARP or d2ktg · `GOMEMLIMIT=24M` |
+
+Netcraze Titan SE results come from earlier field tests. The v0.5.3 checks use fixtures and an isolated Linux network.
+
+| Component | Status |
+| --- | --- |
+| Panel, PWA, themes and D2K | Previously tested on Netcraze Titan SE |
+| WARP routing, Fail-Open, port selection | Previously tested on Netcraze Titan SE |
+| External DNS, isolated SmartDNS (~7.5 MB VmRSS) | Previously tested on Netcraze Titan SE |
+| Parser, CSRF, rollback, policy and backup tests | 57/57 · `sh` + `busybox sh` |
+| Load on 128/256 MB | Field testing pending |
+| Automatic local DNS for all LAN clients | Configure port 53 forwarding manually |
+
+</details>
+
+<details>
+<summary><strong>Commands, removal and release packaging</strong></summary>
+
+| Command | Action |
+| --- | --- |
+| `fsr status` | Status |
+| `fsr selfcheck` | Run 15 checks |
+| `fsr sync` | Apply routes |
+| `fsr backup` | Create a backup |
+| `fsr rollback` | Restore the latest backup |
+| `fsr restart` | Restart the panel |
+
+**Removal.** Choose one command. On Entware `--with-usque` also removes the FSR-installed `/opt/sbin/usque` binary. OpenWrt removal includes the managed WARP profile. When migrating from v0.1.0, check the original `S80lighttpd` state manually. FSR leaves this service in place.
+
+| Platform | Example |
+| --- | --- |
+| Entware | `sh /opt/share/fsr/uninstall.sh` |
+| Entware + usque | `sh /opt/share/fsr/uninstall.sh --with-usque` |
+| OpenWrt | `sh /usr/share/fsr/uninstall.sh` |
+
+FSR stops its services, removes recorded routes, its own hooks and managed `S97usque`. Stop or cleanup errors leave scripts in place for a retry. A manually installed `opera-proxy`, external tunnel, D2K, AdGuard Home and third-party SmartDNS remain intact.
+
+**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.5.3.tar.gz` and `dist/SHA256SUMS`.
+
+```sh
+sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)
+```
+
+</details>
+
+<details>
+<summary><strong>Diagnostics, experimental utility and license</strong></summary>
+
+Transport and limits offers free port selection for FSR and SmartDNS, a process list and memory profiles. The log supports filtering by FSR, usque and D2K, pause, verbose logging and clearing. FSR and GitHub diagnostics generate a report via POST, masking IPv6, MAC, WAN IPv4 and secrets without external IP services. Review the preview before downloading or sharing.
+
+The standalone [warp-cli](tools/warp-cli/README.md) and server action `warp_migrate_test` remain available for experiments. The panel has no country selector. A temporary SOCKS5 proxy with unauthenticated UDP ASSOCIATE can start a QUIC session. Opera HTTP proxy cannot serve this role. Trace reports actual `loc`, `colo` and `warp`. No country is guaranteed.
+
+The utility lives at `/opt/sbin/warp-cli` on Keenetic or `/usr/bin/warp-cli` on OpenWrt. Temporary `IPv4:port` input is discarded. An empty value uses `WARP_DONOR_SOCKS` from `fsr.conf` or a direct connection. The test leaves the working tunnel intact.
+
+**Disclaimer**
+
+**FSR** is provided "AS IS" under the MIT License strictly for educational, research, and local network administration purposes on your own router hardware. You are solely responsible for complying with applicable laws, backing up your router configuration, and any changes made to your device. The author is not responsible for connectivity loss or third-party components (`D2K`, `usque`, `SmartDNS`, `opera-proxy`).
+
+</details>
+
+[MIT](LICENSE) · [SECURITY](SECURITY.md) · [CHANGELOG](CHANGELOG.md) · [CONTRIBUTING](CONTRIBUTING.md) · [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)
