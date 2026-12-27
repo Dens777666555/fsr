@@ -62,28 +62,30 @@ func (p profile) checkH3(ctx context.Context, a *attempt) (observation, error) {
 	}
 	s, err := p.openH3(ctx, relay)
 	if err != nil {
-		a.diag.failed(ctx, quicDial, err, "connect_failed")
+		if errors.Is(err, errMigration) {
+			a.diag.event(quicMigrate, "socket_failed")
+		} else {
+			a.diag.failed(ctx, quicDial, err, "connect_failed")
+		}
 		return observation{}, err
 	}
 	defer s.close()
 	a.diag.event(quicDial, "ok")
-	if relay != nil {
-		direct, err := directSocket()
-		if err != nil {
-			a.diag.failed(ctx, quicMigrate, err, "socket_failed")
-			return observation{}, err
+	if s.sw != nil {
+		if ctx.Err() != nil {
+			a.diag.failed(ctx, quicMigrate, context.Cause(ctx), "switch_failed")
+			return observation{}, errMigration
 		}
-		s.next = &quic.Transport{Conn: direct, ConnectionIDLength: 20}
-		if err := migrate(ctx, s.conn, s.next, a.diag); err != nil {
-			return observation{}, err
+		if err := s.sw.switchToLocal(s.pending); err != nil {
+			a.diag.event(quicMigrate, "switch_failed")
+			return observation{}, errMigration
 		}
-		inTime := a.donorTimer.Stop()
-		relay.retire()
-		if !inTime {
+		s.pending = nil // now owned by the packet connection
+		if !a.donorTimer.Stop() {
 			a.diag.event(quicMigrate, "timeout")
-			return observation{}, context.DeadlineExceeded
+			return observation{}, errMigration
 		}
-		a.diag.event(quicMigrate, "ok")
+		a.diag.event(quicMigrate, "switched_local")
 	}
 	return p.serve(ctx, s.takeLink(), a)
 }
@@ -91,11 +93,13 @@ func (p profile) checkH3(ctx context.Context, a *attempt) (observation, error) {
 // Both the final tunnel and the private TCP bootstrap use the same pinned
 // MASQUE handshake. A bootstrap has no relay, migration, host TUN or hooks.
 type h3Session struct {
-	first, next *quic.Transport
-	conn        *quic.Conn
-	http        *http3.Transport
-	link        *connectip.Conn
-	stop        func() bool
+	transport *quic.Transport
+	sw        *switchablePacketConn
+	pending   *net.UDPConn
+	conn      *quic.Conn
+	http      *http3.Transport
+	link      *connectip.Conn
+	stop      func() bool
 }
 
 // Once handed off, the private stack owns and closes the CONNECT-IP stream.
@@ -116,26 +120,29 @@ func (s *h3Session) close() {
 		s.stop()
 		s.conn.CloseWithError(0, "done")
 	}
-	if s.next != nil {
-		s.next.Close()
-		s.next.Conn.Close()
+	s.transport.Conn.Close()
+	s.transport.Close()
+	if s.pending != nil {
+		s.pending.Close()
 	}
-	s.first.Conn.Close() // release a retired relay's parked reader first
-	s.first.Close()
 }
 
 func (p profile) openH3(ctx context.Context, relay *association) (*h3Session, error) {
-	var pc net.PacketConn
-	if relay != nil {
-		pc = relay
-	} else {
-		direct, err := directSocket()
-		if err != nil {
-			return nil, err
+	// Bind the real local endpoint once. Only the handshake uses the relay.
+	local, err := directSocket()
+	if err != nil {
+		if relay != nil {
+			relay.retire()
+			return nil, errMigration
 		}
-		pc = direct
+		return nil, err
 	}
-	s := &h3Session{first: &quic.Transport{Conn: pc, ConnectionIDLength: 20}}
+	s := &h3Session{transport: &quic.Transport{Conn: local, ConnectionIDLength: 20}}
+	if relay != nil {
+		s.pending = local
+		s.sw = newSwitchablePacketConn(relay, local)
+		s.transport.Conn = s.sw
+	}
 	defer func() {
 		if s.link == nil {
 			s.close()
@@ -148,7 +155,7 @@ func (p profile) openH3(ctx context.Context, relay *association) (*h3Session, er
 	if relay != nil && relay.maxPacket > 0 {
 		initial = min(initial, relay.maxPacket)
 	}
-	conn, err := s.first.Dial(ctx, net.UDPAddrFromAddrPort(p.h3), cfg, &quic.Config{
+	conn, err := s.transport.Dial(ctx, net.UDPAddrFromAddrPort(p.h3), cfg, &quic.Config{
 		EnableDatagrams: true, InitialPacketSize: uint16(initial), KeepAlivePeriod: 15 * time.Second,
 	})
 	if err != nil {
@@ -175,73 +182,4 @@ func (p profile) openH3(ctx context.Context, relay *association) (*h3Session, er
 	}
 	s.link = link
 	return s, nil
-}
-
-type migrationPath interface {
-	Probe(context.Context) error
-	Switch() error
-}
-
-func migrate(ctx context.Context, conn *quic.Conn, next *quic.Transport, diag *diagnostics) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	stop := context.AfterFunc(conn.Context(), func() { cancel(context.Cause(conn.Context())) })
-	defer stop()
-	return migratePath(ctx, diag, func() (migrationPath, error) { return conn.AddPath(next) })
-}
-
-// AddPath has no exported sentinel for a peer's disable_active_migration.
-// Match only explicit local errors. In quic-go v0.67.0 a late CID normally
-// leaves the probe queued, so silence or a probe timeout is NOT a CID error.
-func addPathFailure(err error) resultCode {
-	switch err.Error() {
-	case "server disabled connection migration":
-		return "add_path_disabled"
-	case "no connection ID available", "no spare connection ID available":
-		return "add_path_no_cid"
-	default:
-		return "add_path_failed"
-	}
-}
-
-func migratePath(ctx context.Context, diag *diagnostics, add func() (migrationPath, error)) error {
-	const retries = 5
-	var path migrationPath
-	for n := 0; ; n++ {
-		if ctx.Err() != nil {
-			diag.failed(ctx, quicMigrate, context.Cause(ctx), "add_path_failed")
-			return errMigration
-		}
-		var err error
-		path, err = add()
-		if err == nil {
-			break
-		}
-		code := addPathFailure(err)
-		diag.event(quicMigrate, code)
-		if code != "add_path_no_cid" || n >= retries {
-			return errMigration
-		}
-		select {
-		case <-ctx.Done():
-			return errMigration
-		case <-time.After(175 * time.Millisecond):
-		}
-	}
-
-	diag.event(quicMigrate, "add_path_ok")
-	if err := path.Probe(ctx); err != nil || ctx.Err() != nil {
-		if failureCode(ctx, err, "") == "timeout" {
-			diag.event(quicMigrate, "probe_timeout")
-		} else {
-			diag.event(quicMigrate, "probe_failed")
-		}
-		return errMigration
-	}
-	diag.event(quicMigrate, "probe_ok")
-	if err := path.Switch(); err != nil {
-		diag.event(quicMigrate, "switch_failed")
-		return errMigration
-	}
-	return nil
 }

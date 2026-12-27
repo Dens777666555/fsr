@@ -11,7 +11,6 @@ import (
 	"net/netip"
 	"os"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -87,22 +86,18 @@ type relaySession struct {
 	control io.Closer
 }
 
-// Only the WARP peer is exposed to QUIC. Drop both the transport and all
-// references to its VPN stack on migration, even if QUIC keeps this object
-// for the entire lifetime of the new path.
+// Only the WARP peer is exposed to QUIC. Retiring the relay releases both
+// the socket and its VPN stack, including any pending read.
 type association struct {
 	active    atomic.Pointer[relaySession]
 	local     net.Addr
 	target    *net.UDPAddr
 	header    []byte
 	maxPacket int
-
-	done      chan struct{}
-	closeOnce sync.Once
 }
 
 func newAssociation(c net.Conn, control io.Closer, target netip.AddrPort) *association {
-	a := &association{local: c.LocalAddr(), target: net.UDPAddrFromAddrPort(target), done: make(chan struct{})}
+	a := &association{local: c.LocalAddr(), target: net.UDPAddrFromAddrPort(target)}
 	a.active.Store(&relaySession{c, control})
 	return a
 }
@@ -193,9 +188,6 @@ func (a *association) ReadFrom(p []byte) (int, net.Addr, error) {
 	for {
 		n, err := a.read(buf)
 		if a.active.Load() == nil {
-			// A read error on the original transport destroys *all* of its
-			// connections. Park its reader until the migrated session ends.
-			<-a.done
 			return 0, nil, net.ErrClosed
 		}
 		if err != nil {
@@ -232,6 +224,5 @@ func (a *association) retire() {
 
 func (a *association) Close() error {
 	a.retire()
-	a.closeOnce.Do(func() { close(a.done) })
 	return nil
 }

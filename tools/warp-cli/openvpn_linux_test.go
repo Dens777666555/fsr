@@ -185,8 +185,8 @@ func TestLinuxOpenVPN(t *testing.T) {
 			if err = run(t.Context(), l.p, o, &out, &log); err != nil {
 				t.Fatal(reason(err))
 			}
-			checkEvents(t, log.String(), "quic_dial type=ok attempt=6", "quic_migrate type=add_path_ok attempt=6",
-				"quic_migrate type=probe_ok attempt=6", "quic_migrate type=ok attempt=6")
+			checkEvents(t, log.String(), "quic_dial type=ok attempt=6", "quic_migrate type=switched_local attempt=6",
+				"quic_migrate type=ok attempt=6", "trace type=ok attempt=6")
 			initial, _ := l.initial.Load().(string)
 			if !strings.HasPrefix(initial, "10.29.41.") || strings.HasPrefix(initial, "10.29.41.1:") || !l.directSeen.Load() || l.earlyData.Load() ||
 				l.traces.Load() != 1 || l.h3.Load() != wantH3 || out.String() != "transport=h3 migrated=true loc=NL colo=AMS warp=on\n" {
@@ -249,7 +249,7 @@ func TestLinuxOpenVPNRSA(t *testing.T) {
 			if err != nil || !l.directSeen.Load() || l.earlyData.Load() || l.traces.Load() != 1 {
 				t.Fatalf("RSA opt-in: %s\n%s", reason(err), log.String())
 			}
-			checkEvents(t, log.String(), "ovpn_tls type=tls12_rsa_ok", "ovpn_push type=reply_received", "ovpn_flow type=ok", "quic_migrate type=ok", "trace type=ok")
+			checkEvents(t, log.String(), "ovpn_tls type=tls12_rsa_ok", "ovpn_push type=reply_received", "ovpn_flow type=ok", "quic_migrate type=switched_local", "quic_migrate type=ok", "trace type=ok")
 		})
 	}
 }

@@ -192,7 +192,7 @@ func TestVerboseTrace(t *testing.T) {
 	if !errors.Is(err, errMismatch) || out.String() != "transport=h3 migrated=true loc=NL colo=AMS warp=on\n" {
 		t.Fatal("verbose changed trace result")
 	}
-	checkEvents(t, log.String(), "quic_dial type=ok", "quic_migrate type=add_path_ok", "quic_migrate type=probe_ok", "quic_migrate type=ok", "trace type=country_mismatch")
+	checkEvents(t, log.String(), "quic_dial type=ok", "quic_migrate type=switched_local", "quic_migrate type=ok", "trace type=country_mismatch")
 	l.p.tls.VerifyConnection = func(tls.ConnectionState) error { return errPeer }
 	o.donor = netip.AddrPort{}
 	out.Reset()

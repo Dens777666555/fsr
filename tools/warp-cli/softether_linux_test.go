@@ -138,7 +138,7 @@ func TestLinuxSoftEther(t *testing.T) {
 			} else if strings.Contains(events, "retry_public") || strings.Contains(events, "type=public_auth") != (tc.auth == "vpn") {
 				t.Fatal("wrong login method")
 			}
-			checkEvents(t, events, "ovpn_dial type="+path+"_connected", "ovpn_dial type=reset_ok", "ovpn_tls", "ovpn_push type=key_exchange_ok", "ovpn_push type=reply_received", "ovpn_flow type=ok", "quic_dial type=ok", "quic_migrate type=ok", "trace type=ok")
+			checkEvents(t, events, "ovpn_dial type="+path+"_connected", "ovpn_dial type=reset_ok", "ovpn_tls", "ovpn_push type=key_exchange_ok", "ovpn_push type=reply_received", "ovpn_flow type=ok", "quic_dial type=ok", "quic_migrate type=switched_local", "quic_migrate type=ok", "trace type=ok")
 			first, _ := l.initial.Load().(string)
 			if !strings.HasPrefix(first, "192.168.30.") || strings.HasPrefix(first, "192.168.30.254:") ||
 				!l.directSeen.Load() || l.earlyData.Load() || l.traces.Load() != 1 || l.h3.Load() != wantH3 ||

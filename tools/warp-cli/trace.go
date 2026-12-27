@@ -151,8 +151,21 @@ func (p profile) serve(ctx context.Context, link *connectip.Conn, a *attempt) (o
 	ctx = b.ctx
 	exit, err := p.observe(ctx, b.stack)
 	if err != nil {
-		a.diag.failed(ctx, traceExit, err, "trace_failed")
+		code := failureCode(ctx, err, "trace_failed")
+		a.diag.event(traceExit, code)
+		if a.migrated() && (code == "timeout" || errors.Is(context.Cause(ctx), errLoss)) {
+			if code == "timeout" {
+				a.diag.event(quicMigrate, "direct_timeout")
+			} else {
+				a.diag.event(quicMigrate, "direct_failed")
+			}
+			return observation{}, errMigration
+		}
 		return exit, fmt.Errorf("%w: %w", errTrace, err)
+	}
+	if a.migrated() {
+		// The first valid trace proves return traffic after donor shutdown.
+		a.diag.event(quicMigrate, "ok")
 	}
 	if a.expect != "" && exit.loc != a.expect {
 		a.diag.event(traceExit, "country_mismatch")

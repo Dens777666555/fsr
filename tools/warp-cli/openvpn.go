@@ -194,7 +194,7 @@ func (warp profile) dialOpenVPN(ctx context.Context, a *attempt, p *ovpn.Profile
 			}
 			status.waiting, status.fallback = ovpnDial, "connect_failed"
 			// ovpn cancels its Dial callback context as soon as connect
-			// returns. The outer context stays live through path.Switch.
+			// returns. The outer context stays live through the local UDP handoff.
 			c, err := warp.dialGate(ctx, network, addr, route)
 			if err != nil {
 				return nil, err
@@ -249,7 +249,7 @@ func (warp profile) openVPN(ctx context.Context, a *attempt) (*association, erro
 		return nil, err
 	}
 	// Close the actual socket first. A graceful OpenVPN UDP exit notification
-	// would otherwise keep the relay alive after QUIC path.Switch.
+	// would otherwise keep the relay alive after the local UDP handoff.
 	stop := func() { transport.Close(); <-c.Done(); c.Close() }
 	a.diag.event(ovpnPush, "ok")
 	opts := c.Options()
