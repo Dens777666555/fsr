@@ -20,8 +20,8 @@ case "${1:-status}" in
     if ! fsr_usque_managed; then echo "WARP is not managed by FSR"; fi
     printf 'Opera     : '
     "$FSR_SCRIPTS/opera-proxy.sh" status
-    if [ "$FSR_PLATFORM" = openwrt ]; then
-      exit 0
+    if ! fsr_d2k_present; then
+      echo "D2K       : not installed"
     elif pidof d2kd >/dev/null 2>&1; then
       echo "D2K       : running ($(cat /opt/d2k/release-id 2>/dev/null || echo unknown))"
     else

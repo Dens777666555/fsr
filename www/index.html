@@ -249,17 +249,17 @@
     .btn-full { width: 100%; border-radius: 16px; padding: 10px 14px; }
 
     /* Brand */
-    .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .brand-actions { display: flex; align-items: center; gap: 7px; }
+    .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+    .brand-actions { display: flex; align-items: center; gap: 5px; }
     #langSelect {
       appearance: none; -webkit-appearance: none; -moz-appearance: none;
-      height: 38px; min-width: 54px; padding: 0 12px;
+      height: 34px; min-width: 42px; padding-inline: 5px;
       border-radius: 9999px;
       background: var(--btn-bg);
       border: 1px solid var(--btn-border);
       color: var(--fg);
       font-family: inherit; font-size: 12.5px; font-weight: 800; letter-spacing: 0.02em;
-      text-align: center; text-align-last: center; line-height: 36px;
+      text-align: center; text-align-last: center; line-height: 32px;
       cursor: pointer; outline: none;
       backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
       box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 12px -6px rgba(15,23,42,0.22);
@@ -269,7 +269,7 @@
     #langSelect:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(10,132,255,0.22); }
     .theme-dark #langSelect option { background: #161d29; color: #eef2f8; }
     .theme-light #langSelect option { background: #f6f1e7; color: #1c2432; }
-    .brand-left { display: flex; align-items: center; gap: 11px; }
+    .brand-left { display: flex; align-items: center; gap: 7px; }
     .brand-logo {
       width: 44px; height: 44px; border-radius: 15px;
       display: flex; align-items: center; justify-content: center;
@@ -277,8 +277,8 @@
       box-shadow: 0 5px 14px rgba(0,113,227,0.32), inset 0 1px 0 rgba(255,255,255,0.45);
       flex-shrink: 0;
     }
-    .brand-title { font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
-    .brand-sub { font-size: 12px; color: var(--muted); letter-spacing: 0.03em; margin-top: 2px; }
+    .brand-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+    .brand-sub { font-size: 10px; color: var(--muted); letter-spacing: 0.03em; margin-top: 2px; }
     .ver-pill {
       font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 9999px;
       margin-inline-start: 5px; vertical-align: middle;
@@ -607,15 +607,24 @@
     .top-trio {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
+      gap: 10px;
       align-items: stretch;
     }
     .top-trio > .sec-card {
+      min-width: 0; padding: 11px 13px; border-radius: 22px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
-    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .top-trio .sec-icon { width: 30px; height: 30px; border-radius: 10px; }
+    .top-trio .group-row { padding: 3px 8px; font-size: 12.5px; min-height: 30px; }
+    .top-trio .group-list { gap: 4px; }
+    .top-trio .group-ico { width: 22px; height: 22px; border-radius: 7px; }
+    .top-trio .card-head h2 { font-size: 15px; }
+    .top-trio .card-head .sub { font-size: 11.5px; }
+    .top-trio .health-kpi { font-size: 12px; padding-inline: 8px; }
+    .top-trio .card-head-left { gap: 7px; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
     .card-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
     .card-head-left > div:last-child { min-width: 0; flex: 1; }
     .card-head h2 { margin: 0; font-size: 16.5px; font-weight: 700; line-height: 1.15; }
@@ -640,16 +649,16 @@
 
     /* D2K Hero Workspace */
     .d2k-hero {
-      flex: 1; display: flex; flex-direction: column; gap: 16px;
-      border-radius: 28px; padding: 18px 20px;
+      flex: 1; display: flex; flex-direction: column; gap: 11px;
+      border-radius: 28px; padding: 13px 16px;
     }
     .d2k-head {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-      padding-bottom: 12px; border-bottom: 1px solid var(--divider);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 9px;
+      padding-bottom: 9px; border-bottom: 1px solid var(--divider);
     }
     .d2k-logo {
       position: relative;
-      width: 46px; height: 46px; border-radius: 15px;
+      width: 40px; height: 40px; border-radius: 15px;
       display: flex; align-items: center; justify-content: center; flex-shrink: 0;
       background: linear-gradient(145deg, #27251c, #14130d);
       border: 1px solid rgba(255,255,255,0.22);
@@ -660,10 +669,111 @@
         inset 0 -2px 4px rgba(0,0,0,0.45);
       overflow: hidden;
     }
-    .d2k-title { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
-    .d2k-sub { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); }
+    .d2k-title { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+    .d2k-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
     .d2k-update { min-width: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
     .d2k-update > div + div { margin-block-start: 4px; }
+    .segments {
+      display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+      border-radius: 999px; border: 1px solid var(--sub-border); background: var(--sub-bg);
+    }
+    .segments button {
+      border: 0; background: transparent; color: var(--muted); border-radius: inherit;
+      padding: 0 11px; height: 28px; font-size: 12px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: background-color .18s ease, color .18s ease;
+    }
+    .segments button:hover { color: var(--accent); }
+    .segments button[aria-pressed="true"] {
+      color: var(--btn-blue-fg); background: var(--btn-blue-bg); box-shadow: inset 0 0 0 1px var(--btn-blue-bd);
+    }
+    #themeSwitch button { min-width: 28px; padding-inline: 5px; font-size: 11px; }
+    #themeSwitch svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .d2k-brand, .d2k-controls, .d2k-tools { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }
+    .d2k-brand { flex: 1 1 310px; flex-wrap: nowrap; gap: 10px; }
+    .d2k-brand > :last-child { min-width: 0; overflow-wrap: anywhere; }
+    .d2k-controls { gap: 5px; }
+    .d2k-head .btn { padding: 6px 10px; font-size: 12px; }
+    .d2k-hero > :not(.d2k-split) { flex: none; }
+    .d2k-tools { width: 100%; flex-shrink: 0; gap: 10px; }
+    .target-search {
+      flex: 1 1 140px; min-width: 0; padding-inline: 13px; height: 34px; border-radius: 999px;
+      background: var(--sub-bg); border: 1px solid var(--sub-border); color: inherit;
+      font: inherit; font-size: 13px; text-align: start;
+    }
+    .target-search::placeholder { color: var(--muted); opacity: .9; }
+    .target-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    #flowPill {
+      display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+      min-height: 34px; border-color: var(--btn-blue-bd); background: var(--btn-blue-bg); color: var(--btn-blue-fg);
+    }
+    #flowPill.moving { color: var(--btn-green-fg); border-color: var(--btn-green-bd); background: var(--btn-green-bg); }
+    #flowCount { font-weight: 800; }
+    #flowRate { border-inline-start: 1px solid var(--divider); padding-inline-start: 8px; white-space: nowrap; }
+    .flow-dot, .is-active .fam-cnt::before, .is-active .crate-tags::before {
+      display: inline-block; content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%;
+      background: var(--btn-green-fg);
+    }
+    .flow-dot { width: 7px; height: 7px; background: currentColor; }
+    @keyframes trafficPulse { 0%,100% { box-shadow: 0 0 0 1px transparent; } 50% { box-shadow: 0 0 0 4px var(--btn-green-bd); } }
+    .moving .flow-dot, .is-active .fam-cnt::before, .is-active .crate-tags::before {
+      animation: trafficPulse 2.4s ease-in-out infinite;
+    }
+    #d2kHero:not(.d2k-missing) .d2k-absent, #tab-d2k:not(.d2k-missing) .d2k-absent { display: none; }
+    .d2k-absent { margin: 0; font-size: 14px; font-weight: 600; }
+    .d2k-missing > .d2k-absent { display: block; }
+    .d2k-missing > :not(.d2k-absent) { display: none; }
+    #tab-overview #d2kHero.d2k-missing { flex: none; }
+    .d2k-empty { grid-column: 1 / -1; text-align: center; width: 100%; padding: 18px 0; font-size: 13px; }
+    #flowsModal [hidden], #warpProbeModal [hidden] { display: none; }
+    #flowsList { padding: 2px; min-height: 0; }
+    #flowSort { min-height: 34px; max-width: 100%; border-radius: 15px; padding-inline: 10px; }
+    .traffic-row { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 15px; }
+    .traffic-data { flex: 1; min-width: 0; }
+    .traffic-name, .traffic-stats { display: flex; justify-content: space-between; align-items: center; gap: 4px 10px; }
+    .traffic-name { font-weight: 700; font-size: 13.5px; }
+    .traffic-name bdi { overflow-wrap: anywhere; }
+    .traffic-name strong { color: var(--btn-green-fg); white-space: nowrap; }
+    .traffic-row.stalled strong { color: var(--btn-amber-fg); }
+    .traffic-track { border-radius: 99px; height: 4px; margin-block: 7px; overflow: hidden; background: var(--track); }
+    .traffic-track i {
+      height: 100%; display: block; border-radius: inherit; background: linear-gradient(90deg, #3185e9, #10ba94);
+      transform-origin: left; transition: transform .65s cubic-bezier(.22,.75,.3,1);
+    }
+    [dir="rtl"] .traffic-track i { transform-origin: right; }
+    .traffic-stats { flex-wrap: wrap; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .fam-cnt, .crate-tags { display: flex; align-items: center; gap: 4px; justify-content: center; }
+    .proto-tag { font-size: 10px; line-height: 15px; font-weight: 800; border-radius: 6px; padding: 0 4px; color: var(--muted); }
+    .proto-tag.quic { color: var(--btn-blue-fg); background: var(--btn-blue-bg); }
+    .proto-tag.tls { color: var(--btn-amber-fg); background: var(--btn-amber-bg); }
+    .is-active.fam-item, .is-active .chest-plinth {
+      background: linear-gradient(160deg, var(--sub-bg), var(--btn-green-bg));
+      box-shadow: inset 0 0 0 1px var(--btn-green-bd);
+    }
+    .crate-kind { display: block; }
+    .crate-tags, .crate-name { vertical-align: middle; display: inline-flex; max-width: 100%; }
+    .crate-name { display: inline-block; }
+    .crate-tags { margin-inline-start: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      .moving .flow-dot, .is-active .fam-cnt::before, .is-active .crate-tags::before { animation: none; }
+      .traffic-track i, .segments button, .fam-item, .fam-crystal-stage, .chest-stage, .d2k-hero .btn { transition: none; }
+      .fam-item:hover .fam-crystal-stage, .scifi-crate:hover .chest-stage, .scifi-crate[open] .chest-stage { transform: none; }
+    }
+    @media (max-width: 700px) {
+      .d2k-head .btn { flex: 1 1 42%; min-height: 36px; }
+      .d2k-tools { gap: 7px; }
+      .d2k-head .target-search { flex-basis: 100%; order: 2; }
+      #flowPill { flex-basis: 100%; order: 3; }
+      #protocolSwitch { width: 100%; }
+      #protocolSwitch button { flex: 1; }
+      .target-search, #flowSort { font-size: 16px; }
+      .traffic-row { flex-wrap: wrap; gap: 7px; padding: 9px 10px; }
+      .traffic-data { flex-basis: 100%; }
+      .traffic-row button { margin-inline-start: auto; }
+      .traffic-name { flex-wrap: wrap; }
+      .d2k-hero { padding-inline: 12px; }
+      .d2k-split .scroll-box { padding-inline: 6px; }
+    }
     #d2kTabUpdate:not([hidden]) { margin-block-start: 12px; }
     #updList .d2k-update { font-size: 12px; margin-block-start: 3px; }
     .subsec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
@@ -709,7 +819,7 @@
     /* Fixed-height 7-step progress track (3 full search rows, compact for 3 crate rows below) */
     .searches-box {
       padding: 8px; display: flex; flex-direction: column; gap: 6px;
-      height: 222px; min-height: 222px; max-height: 222px;
+      height: 140px; min-height: 0;
       overflow-y: auto; border-radius: 0;
     }
     .group-ico-ok { background: var(--health-bg) !important; color: var(--health-fg) !important; }
@@ -730,12 +840,15 @@
     .lg-track-wrap[data-step="6"] .lg-track-lens { border-color: rgba(34,197,94,0.55); box-shadow: 0 4px 14px -2px rgba(34,197,94,0.42), inset 0 1.5px 1px rgba(255,255,255,0.92); }
     .searches-empty {
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; gap: 6px; padding: 12px;
+      text-align: center; gap: 3px; padding: 5px;
     }
     .searches-empty-title {
-      font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--ok);
+      font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--ok);
     }
     .searches-empty-sub { font-size: 12.5px; color: var(--muted); }
+    .searches-box.single { height: 116px; }
+    .searches-box.idle { height: 86px; }
+    .search-top > div { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
     .search-row { border-radius: 13px; padding: 6px 10px; background: rgba(120, 130, 150, 0.07); flex-shrink: 0; }
     .search-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; margin-bottom: 6px; }
     .lg-track-wrap {
@@ -791,13 +904,13 @@
     .d2k-split {
       flex: 1;
       display: grid;
-      grid-template-columns: 5fr 7fr;
-      gap: 16px;
+      grid-template-columns: minmax(0,5fr) minmax(0,7fr);
+      gap: 12px;
       min-height: 0;
     }
     .scroll-box {
       border-radius: 0;
-      padding: 12px 12px 20px;
+      padding: 8px 9px 16px;
       max-height: none;
       height: 100%;
       overflow-y: auto;
@@ -834,19 +947,19 @@
 
     .fam-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px 8px;
+      grid-template-columns: repeat(auto-fill, minmax(83px, 1fr));
+      gap: 6px;
       place-items: start center;
     }
     .fam-item {
       display: flex; flex-direction: column; align-items: center; gap: 2px;
-      text-align: center; width: 100%; cursor: pointer; border-radius: 14px; padding: 3px 2px;
+      padding: 4px 2px 5px; min-width: 0; background: transparent; border: none; border-radius: 12px; width: 100%;
       transition: background 0.16s ease;
     }
     .fam-item:hover { background: var(--sub-bg); }
     .fam-crystal-stage {
       position: relative;
-      width: 78px; height: 68px;
+      width: 58px; height: 49px;
       display: flex; align-items: center; justify-content: center;
       transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
@@ -855,7 +968,7 @@
       transform: translateY(-5px) scale(1.07);
     }
     .fam-crystal-img {
-      width: 76px; height: 76px; object-fit: contain;
+      width: 54px; height: 54px; object-fit: contain;
       filter: drop-shadow(0 7px 10px rgba(24, 34, 58, 0.22));
       pointer-events: none;
     }
@@ -868,23 +981,23 @@
       pointer-events: none;
     }
     .fam-crystal-glyph svg {
-      width: 22px; height: 22px;
+      width: 16px; height: 16px;
     }
     .fam-chip-mono {
       font-size: 14px; font-weight: 800; letter-spacing: -0.02em;
       line-height: 1;
     }
-    .fam-name { font-size: 12.5px; font-weight: 700; max-width: 100%; margin-top: -2px; }
-    .fam-cnt { font-size: 11.5px; font-weight: 600; }
+    .fam-name { font-size: 12px; font-weight: 700; max-width: 100%; margin-top: -2px; }
+    .fam-cnt { font-size: 11px; font-weight: 600; }
 
-    /* 3D Cubic Chests on diagonal glass pedestals (3 full rows fit cleanly) */
+    /* D2K boxes */
     .crates-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 8px 10px;
+      grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
+      gap: 6px 7px;
       align-items: start;
     }
-    .scifi-crate { border-radius: 16px; }
+    .scifi-crate { min-width: 0; border-radius: 14px; }
     .scifi-crate summary {
       list-style: none; cursor: pointer;
       display: flex; flex-direction: column; align-items: center;
@@ -893,9 +1006,9 @@
     .scifi-crate summary::-webkit-details-marker { display: none; }
     .chest-pedestal { display: flex; flex-direction: column; align-items: center; width: 100%; }
     .chest-stage {
-      position: relative; width: 94px; height: 96px;
+      position: relative; width: 66px; height: 66px;
       display: flex; align-items: center; justify-content: center;
-      z-index: 2; margin-bottom: -14px;
+      z-index: 2; margin-bottom: -9px;
       transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
     }
@@ -905,21 +1018,21 @@
     .chest-glass-num {
       position: absolute; left: 30%; top: 63%;
       transform: translate(-50%, -50%) skewY(26deg);
-      font-size: 14.5px; font-weight: 800; color: #fff; letter-spacing: -0.02em;
+      font-size: 12px; font-weight: 800; color: #fff; letter-spacing: -0.02em;
       padding: 0; background: none; border: 0; box-shadow: none;
       text-shadow: 0 1px 2px rgba(0,0,0,0.75), 0 0 8px rgba(0,0,0,0.45), 0 0 12px var(--chest-glow, rgba(10,132,255,0.9));
       pointer-events: none; line-height: 1;
     }
-    .chest-glass-num.num-3 { font-size: 14px; }
+    .chest-glass-num.num-3 { font-size: 10.5px; }
     .chest-plinth {
-      width: 100%; border-radius: 14px; padding: 16px 8px 7px; text-align: center;
+      width: 100%; border-radius: 12px; padding: 10px 5px 5px; text-align: center;
       background: var(--plinth-bg);
       border: 1px solid var(--sub-border);
-      transform: perspective(360px) rotateX(12deg);
+      transform: perspective(360px) rotateX(5deg);
       box-shadow: 0 6px 14px -6px rgba(15,28,56,0.16);
     }
-    .crate-name { font-size: 12.5px; font-weight: 700; }
-    .crate-kind { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+    .crate-name { font-size: 12px; font-weight: 700; }
+    .crate-kind { font-size: 11px; color: var(--muted); margin-top: 1px; }
     .scifi-drawer {
       margin: 4px 2px 2px; border-radius: 11px; padding: 8px 9px;
       font-size: 12px; color: var(--muted); text-align: start;
@@ -1126,14 +1239,19 @@
       body:not(.expert-active) .workspace { height: calc(100vh - 36px); min-height: 0; overflow-y: auto; }
       body:not(.expert-active) .top-bar { flex-shrink: 0; }
       body:not(.expert-active) #tab-overview { flex: 1; min-height: 0; }
-      body:not(.expert-active) .d2k-hero { flex: 1; min-height: 0; gap: 12px; }
-      body:not(.expert-active) .d2k-split { flex: 1; min-height: 0; }
-      body:not(.expert-active) .d2k-split > div { min-height: 0; }
-      body:not(.expert-active) .d2k-split .scroll-clip { flex: 1; height: 0; min-height: 170px; }
-      body:not(.expert-active) .searches-box { height: clamp(164px, 21vh, 258px); min-height: clamp(164px, 21vh, 258px); max-height: clamp(164px, 21vh, 258px); }
+      body:not(.expert-active) .top-trio { flex: none; }
+      body:not(.expert-active) .d2k-hero { flex: 1; min-height: 0; gap: 9px; }
+      body:not(.expert-active) .d2k-split { flex: 1 0 176px; min-height: 0; overflow: hidden; }
+      body:not(.expert-active) .d2k-split > div { min-height: 0; min-width: 0; }
+      body:not(.expert-active) .d2k-split .scroll-clip { flex: 1; height: 0; min-height: 0; }
+      body:not(.expert-active) .searches-box { height: clamp(90px, 12vh, 152px); }
+      body:not(.expert-active) .searches-box.single { height: 90px; }
+      body:not(.expert-active) .searches-box.idle { height: 70px; }
     }
-    @media (min-width: 1381px) {
-      body:not(.expert-active) .workspace { overflow: hidden; }
+    @media (min-width: 1280px) {
+      body:not(.expert-active) .top-trio .card-head .sub { white-space: nowrap; text-overflow: ellipsis; }
+      body:not(.expert-active) .top-bar { padding: 10px 18px; }
+      body:not(.expert-active) .workspace, body:not(.expert-active) #tab-overview { overflow: hidden; }
     }
     /* Preserve both dashboard scroll panes. Health is independent of the user's toggle. */
     [data-health="ok"] { --signal:var(--btn-green-fg); --tint:var(--btn-green-bg); --edge:var(--btn-green-bd); }
@@ -1196,19 +1314,29 @@
     }
 
     /* Let short displays reach the bottom of both fixed scroll panes when labels wrap. */
-    @media (min-width:1381px) {
+    @media (min-width:1280px) and (max-height:820px) {
+      body:not(.expert-active) .top-trio .card-head .sub { display: none; }
+      body:not(.expert-active) .top-trio .group-row { min-height: 28px; padding-block: 2px; }
+      body:not(.expert-active) .top-trio .group-list { gap: 3px; }
+      body:not(.expert-active) .top-trio > .sec-card { padding-block: 8px; }
+      body:not(.expert-active) .d2k-hero { padding-block: 10px; gap: 7px; }
+      body:not(.expert-active) .d2k-head .btn { font-size: 11.5px; padding-inline: 8px; }
+      body:not(.expert-active) .d2k-brand { flex-basis: 285px; }
+      body:not(.expert-active) .d2k-split { flex-basis: 150px; }
+    }
+    @media (min-width:1280px) {
       body:not(.expert-active) .d2k-hero { overflow-y:auto; }
     }
-    @media (min-width:1024px) and (max-width:1380px) {
+    @media (min-width:1024px) and (max-width: 1279px) {
       body:not(.expert-active) #tab-overview .d2k-hero,
       body:not(.expert-active) #tab-overview .d2k-split { flex:none; }
     }
 
     /* Responsive breakpoints */
-    @media (max-width: 1380px) {
+    @media (max-width: 1279px) {
       .d2k-split { grid-template-columns: 1fr; }
       body:not(.expert-active) .d2k-split .scroll-clip { flex: none; height: 300px; }
-      .fam-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      .fam-grid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
     }
     @media (max-width: 1120px) {
       .top-trio { grid-template-columns: 1fr; }
@@ -1227,16 +1355,16 @@
         border-radius: 22px; padding: 5px; justify-content: space-around; z-index: 50;
       }
       body.expert-active .shell { padding-bottom: 84px; }
-      .d2k-split .scroll-clip { height: 360px; }
-      .crates-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-      .fam-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-      .chest-stage { width: 92px; height: 96px; margin-bottom: -10px; }
-      .chest-glass-num { font-size: 13px; }
-      .chest-glass-num.num-3 { font-size: 12px; }
-      .chest-plinth { transform: none; padding: 12px 6px 6px; }
-      .fam-crystal-stage { width: 62px; height: 54px; }
-      .fam-crystal-img { width: 62px; height: 62px; }
-      .fam-crystal-glyph svg { width: 18px; height: 18px; }
+      .d2k-split .scroll-clip { height: 330px; }
+      .crates-grid { grid-template-columns: repeat(auto-fill,minmax(98px,1fr)); gap: 7px; }
+      .fam-grid { grid-template-columns: repeat(auto-fill,minmax(80px,1fr)); gap: 5px; }
+      .chest-stage { width: 60px; height: 61px; margin-bottom: -8px; }
+      .chest-glass-num { font-size: 11px; }
+      .chest-glass-num.num-3 { font-size: 10px; }
+      .chest-plinth { transform: none; padding: 9px 5px 5px; }
+      .fam-crystal-stage { width: 50px; height: 44px; }
+      .fam-crystal-img { width: 48px; height: 48px; }
+      .fam-crystal-glyph svg { width: 14px; height: 14px; }
       .lg-track-step { font-size: 9.5px; padding: 4px 1px; }
       .toast { bottom: 82px; }
       .tbl-wrap { -webkit-overflow-scrolling: touch; box-shadow: inset -12px 0 12px -12px rgba(0,0,0,0.22); }
@@ -1245,7 +1373,8 @@
       .sc-foot .btn { flex: 1; text-align: center; }
     }
     @media (max-width: 540px) {
-      .brand-row { gap: 6px; }
+      .brand-row { gap: 6px; flex-wrap: wrap; }
+      .brand-actions { margin-inline-start: auto; }
       .brand-left { gap: 6px; }
       .brand-sub { font-size: 10px; letter-spacing: 0; }
       .top-bar > :first-child { flex-wrap: wrap; }
@@ -1286,7 +1415,7 @@
               </svg>
             </div>
             <div>
-              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.4.4</span></div>
+              <div class="brand-title">FSR <span class="ver-pill sub-pill muted" id="fsrVersion" dir="ltr">v0.5.0</span></div>
               <div class="brand-sub">DPI · DNS · MASQUE</div>
             </div>
           </div>
@@ -1298,7 +1427,15 @@
               <option value="ar" lang="ar">عربي</option>
               <option value="fa" lang="fa">فارسی</option>
             </select>
-            <button class="btn btn-icon" onclick="toggleTheme()" title="Сменить тему" data-i18n-title="theme"><span id="themeIcon">☾</span></button>
+            <div id="themeSwitch" class="segments" role="group" aria-label="Сменить тему" data-i18n-aria-label="theme">
+              <button type="button" data-act="theme" data-v1="light" data-i18n-aria-label="themeLight" data-i18n-title="themeLight">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+              </button>
+              <button type="button" data-act="theme" data-v1="auto" data-i18n="themeAuto" data-i18n-title="themeAuto">Авто</button>
+              <button type="button" data-act="theme" data-v1="dark" data-i18n-aria-label="themeDark" data-i18n-title="themeDark">
+                <svg id="themeIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A9 9 0 0110 3.5 9 9 0 1020.5 14Z"/></svg>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1419,7 +1556,7 @@
             </div>
 
             <!-- D2K -->
-            <div class="flow-row" style="--row-border:rgba(99,102,241,0.46);--row-glow:rgba(99,102,241,0.34);">
+            <div id="d2kSide" class="flow-row" style="--row-border:rgba(99,102,241,0.46);--row-glow:rgba(99,102,241,0.34);">
               <div class="flow-head">
                 <div class="flow-title-wrap">
                   <span class="dpi-radar" aria-hidden="true"><i></i></span>
@@ -1535,7 +1672,7 @@
       </header>
 
       <!-- TAB 1: OVERVIEW -->
-      <main id="tab-overview" class="fade-in" style="flex:1;display:flex;flex-direction:column;gap:14px;">
+      <main id="tab-overview" class="fade-in" style="flex:1;display:flex;flex-direction:column;gap:10px;">
 
         <!-- Top 3 balanced cards -->
         <section class="top-trio">
@@ -1635,9 +1772,10 @@
         </section>
 
         <!-- Full-Width D2K Hero Workspace -->
-        <section class="glass sec-card d2k-hero" style="--sec-accent:linear-gradient(90deg,#6366f1,#8b5cf6,#0a84ff);--sec-glow:rgba(99,102,241,0.45);">
+        <section id="d2kHero" class="glass sec-card d2k-hero" style="--sec-accent:linear-gradient(90deg,#6366f1,#8b5cf6,#0a84ff);--sec-glow:rgba(99,102,241,0.45);">
+          <p class="d2k-absent muted" data-i18n="noD2k">D2K не установлен</p>
           <div class="d2k-head">
-            <div style="display:flex;align-items:center;gap:12px;">
+            <div class="d2k-brand">
               <div class="d2k-logo" aria-hidden="true">
                 <svg width="30" height="30" viewBox="0 0 32 32" fill="none">
                   <path d="M4 20h7c2 0 3-1.2 3.6-3l.8-2.4C16 12.8 17 12 18.6 12c1.6 0 2.6.8 3.2 2.6l.8 2.4c.6 1.8 1.6 3 3.6 3H28" stroke="#f1eee6" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1654,12 +1792,25 @@
                 <p id="d2kHeroSub" class="d2k-sub" data-i18n="waitingLive">Ожидание данных из /tmp/d2k/live.json...</p>
               </div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-green" onclick="checkD2kUpdate()" data-i18n="checkUpdates">Проверить обновления</button>
+            <div class="d2k-controls">
+              <button class="btn btn-green" data-act="d2k_check" data-i18n="checkUpdates">Проверить обновления</button>
               <button id="btnD2kInstallHero" class="btn btn-amber hidden" data-act="install_d2k" data-i18n="installUpdate">Установить обновление</button>
-              <button class="btn btn-blue" onclick="restartD2k()" data-i18n="restartD2k">Перезапуск D2K</button>
-              <button class="btn btn-amber" onclick="clearD2kFound()" data-i18n="clearPlans">Очистить подобранное</button>
-              <button id="btnD2kPower" class="btn btn-red" onclick="stopD2k()" data-i18n="stopD2k">Остановить D2K</button>
+              <button class="btn btn-blue" data-act="d2k_restart" data-i18n="restartD2k">Перезапуск D2K</button>
+              <button class="btn btn-amber" data-act="d2k_clear" data-i18n="clearPlans">Очистить подобранное</button>
+              <button id="btnD2kPower" class="btn btn-red" data-act="d2k_power" data-i18n="stopD2k">Остановить D2K</button>
+            </div>
+            <div class="d2k-tools">
+              <div class="segments" id="protocolSwitch" role="group" aria-label="Протокол" data-i18n-aria-label="protocol">
+                <button type="button" data-act="d2k_protocol" data-v1="all" aria-pressed="true" data-i18n="all">Все</button>
+                <button type="button" data-act="d2k_protocol" data-v1="QUIC" aria-pressed="false">QUIC</button>
+                <button type="button" data-act="d2k_protocol" data-v1="TLS" aria-pressed="false">TLS</button>
+              </div>
+              <input id="d2kSearch" class="target-search" type="search" data-act="d2k_search" autocomplete="off" spellcheck="false" maxlength="253" dir="auto"
+                data-i18n-placeholder="targetSearch" data-i18n-aria-label="targetSearch" placeholder="Домен или IP">
+              <button id="flowPill" type="button" class="btn" data-act="open_flows" aria-haspopup="dialog" aria-controls="flowsModal">
+                <span class="flow-dot" aria-hidden="true"></span><span data-i18n="liveFlows">Живые потоки</span>
+                <bdi id="flowCount" class="tabular">0</bdi><bdi id="flowRate" class="tabular">—</bdi>
+              </button>
             </div>
           </div>
           <div id="d2kHeroUpdate" class="d2k-update" role="status" hidden></div>
@@ -1705,13 +1856,14 @@
 
       <!-- TAB 2: D2K ENGINE -->
       <main id="tab-d2k" class="hidden fade-in" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="glass panel-card d2k-absent muted" data-i18n="noD2k">D2K не установлен</div>
         <div class="glass panel-card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
             <div>
               <h2>D2K — Dynamic2Keenetic</h2>
               <div id="d2kTabMeta" class="muted" style="font-size:12.5px;margin-top:3px;">—</div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <div class="d2k-controls">
               <button class="btn btn-green" onclick="checkD2kUpdate()" data-i18n="checkUpdates">Проверить обновления</button>
               <button class="btn btn-blue hidden" data-act="install_d2k" data-i18n="installUpdate">Установить обновление</button>
               <button class="btn btn-blue" onclick="restartD2k()" data-i18n="restart">Перезапуск</button>
@@ -1867,7 +2019,7 @@
             </button>
             <button type="button" id="sdMode-local" class="prof-card" onclick="selectSdnsMode('local')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="localSmartDns">Локальный SmartDNS</strong><span id="sdLocalBadge" class="pill-mini muted" style="background:var(--sub-bg);">Entware</span></div>
-              <div class="muted" style="margin-top:5px;" data-i18n="localDesc">Изолированный резолвер FSR на 127.0.0.1:5354 (~7.5 МБ RAM, DoH для ИИ и игр). Для перевода всей сети требуется opkg dns-override или редирект порта 53.</div>
+              <div class="muted" style="margin-top:5px;" data-i18n="localDesc">Изолированный резолвер FSR на 127.0.0.1:5354 (~7.5 МБ RAM, DoH для ИИ и игр). Для перевода всей сети настройте перенаправление DNS-запросов с порта 53.</div>
             </button>
             <button type="button" id="sdMode-system" class="prof-card" onclick="selectSdnsMode('system')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="systemNdm">Системный (NDM)</strong><span class="pill-mini muted" style="background:var(--sub-bg);" data-i18n="basic">Базовый</span></div>
@@ -2192,6 +2344,29 @@
     </div>
   </div>
 
+  <div id="flowsModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="flowsTitle">
+    <div class="glass sc-card">
+      <div class="sc-head">
+        <div>
+          <h2 id="flowsTitle" class="sc-title" data-i18n="liveFlows">Живые потоки</h2>
+          <div id="flowsSummary" class="sc-sub"></div>
+        </div>
+        <button id="flowsClose" type="button" class="btn btn-icon" data-act="close_flows" data-i18n-aria-label="close" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="d2k-tools">
+        <input id="flowSearch" class="target-search" type="search" data-act="d2k_search" autocomplete="off" spellcheck="false" maxlength="253" dir="auto"
+          data-i18n-placeholder="targetSearch" data-i18n-aria-label="targetSearch" placeholder="Домен или IP">
+        <select id="flowSort" class="sel-mini" data-act="flow_sort" data-i18n-aria-label="sortFlows" aria-label="Сортировка потоков">
+          <option value="speed" data-i18n="sortSpeed">По скорости</option>
+          <option value="bytes" data-i18n="sortBytes">По объёму</option>
+          <option value="name" data-i18n="sortName">По имени</option>
+        </select>
+      </div>
+      <div id="flowsEmpty" class="d2k-empty muted" hidden></div>
+      <div id="flowsList" class="sc-list"></div>
+    </div>
+  </div>
+
   <!-- Unified Updates Modal (#9) -->
   <div id="updModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="updTitle">
     <div class="glass sc-card" style="width:min(560px,100%);">
@@ -2234,6 +2409,7 @@
           <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" onclick="closeWarpProbeModal()">✕</button>
         </div>
       </div>
+      <div id="warpUdpHint" class="sc-sub warn-txt" role="status" hidden></div>
       <div id="warpProbeBest" class="sub-pill" style="padding:12px 14px;border-radius:16px;" hidden></div>
       <div class="scroll-clip sub-pill no-fade">
         <div id="warpProbeList" class="sc-list"></div>
@@ -2555,14 +2731,193 @@
       }
 
       function shortProto(proto) {
-        const p = (proto || "").toUpperCase();
+        const p = String(proto || "").toUpperCase();
         if (p.includes("QUIC")) return "QUIC";
-        if (p.includes("ECH")) return "ECH";
+        if (p.includes("ECH")) return "TLS + ECH";
         if (p.includes("1.3")) return "TLS 1.3";
         if (p.includes("1.2")) return "TLS 1.2";
         if (p.includes("ГОЛОС")) return t("voice");
         return proto || "TCP";
       }
+
+      function protocolTag(value) {
+        const name = String(value || "").toUpperCase();
+        if (name.includes("QUIC")) return "QUIC";
+        if (name.includes("TLS") || name.includes("ECH")) return "TLS";
+        return "";
+      }
+
+      function selectD2k(d2k, protocol, query) {
+        const needle = query.trim().toLowerCase();
+        const matches = value => String(value || "").toLowerCase().includes(needle);
+        const allows = p => protocol === "all" || protocolTag(p) === protocol;
+        // Keep the snapshot index used by openFamModal even when rows disappear.
+        const families = (d2k.families || []).map((f, index) => ({ f, index })).filter(({f}) =>
+          allows(f.proto) && (matches(f.suffix) || (f.targets || []).some(matches)));
+        const boxes = (d2k.boxes || []).filter(b => {
+          const bindings = b.bindings || [];
+          if (!bindings.length) return allows(b.proto) && matches(b.domains);
+          return bindings.some(item => matches(item.target) && allows(protocolTag(item.proto) || b.proto));
+        });
+        return {families, boxes};
+      }
+
+      function selectFlows(top, order, query) {
+        const needle = query.trim().toLowerCase();
+        const byName = (a,b) => String(a.target).localeCompare(String(b.target));
+        const byBytes = (a,b) => b.bytes_in - a.bytes_in || byName(a,b);
+        return top.slice(0, 15).filter(f => String(f.target).toLowerCase().includes(needle))
+          .sort(order === "name" ? byName : order === "bytes" ? byBytes :
+            (a,b) => b.in_kbps - a.in_kbps || byBytes(a,b));
+      }
+
+      function flowDomain(target) {
+        return typeof target === "string" && target.length <= 253 && !/[^a-z0-9.-]/i.test(target) &&
+          /\.[a-z][a-z0-9-]+$/i.test(target) &&
+          target.split(".").every(label => label.length > 0 && label.length <= 63 &&
+            !label.startsWith("-") && !label.endsWith("-"));
+      }
+
+      function protocolBadges(tags, fallback) {
+        const kinds = [...new Set(tags.map(protocolTag).filter(Boolean))];
+        const labels = kinds.length ? kinds : [shortProto(fallback || "—")];
+        return labels.map(label => `<bdi class="proto-tag ${protocolTag(label).toLowerCase()}">${esc(label)}</bdi>`).join("");
+      }
+
+      let d2kProtocol = "all";
+      function renderD2kOverview(d2k) {
+        const query = $("d2kSearch").value;
+        const {families, boxes} = selectD2k(d2k, d2kProtocol, query);
+        const flows = d2k.flows || {};
+        const moving = Number(flows.moving) || 0;
+        $("flowPill").classList.toggle("moving", moving > 0);
+        $("flowCount").textContent = moving;
+        $("flowRate").textContent = flowSpeed(flows.in_kbps);
+        if ($("flowsModal").classList.contains("open")) renderFlows(flows);
+
+        const filtered = !!query.trim() || d2kProtocol !== "all";
+        const empty = key => `<div class="d2k-empty muted">${esc(t(filtered ? "noMatches" : key))}</div>`;
+        $("famCountLbl").textContent = families.length;
+        const famsSig = JSON.stringify([filtered, families.map(({f, index}) =>
+          [index, f.suffix, f.proto, f.targets_count, f.active])]);
+        if (famsSig !== lastFamsSig) {
+          lastFamsSig = famsSig;
+          $("famMedallionsGrid").innerHTML = families.map(({f,index}) => `
+            <button type="button" class="fam-item${f.active ? ' is-active' : ''}" data-act="open_family" data-v1="${index}"
+              title="${esc(t("openFamily", f.suffix, f.targets_count))}">
+              ${famChipHtml(f.suffix)}
+              <bdi class="fam-name truncate">${esc(shortFamName(f.suffix))}</bdi>
+              <span class="fam-cnt">${protocolBadges([f.proto], f.proto)}<bdi>${esc(f.targets_count)}</bdi></span>
+            </button>`).join("") || empty("noFamilies");
+        }
+
+        $("boxCountLbl").textContent = boxes.length;
+        const activity = new Set((flows.top || []).filter(f => f.moving > 0).map(f => f.target));
+        const cards = boxes.map(b => {
+          const bindings = b.bindings || [];
+          const active = b.active || bindings.some(item => activity.has(item.target));
+          const tags = protocolBadges([b.proto, ...bindings.map(item => item.proto)], b.proto);
+          return {b, active, tags};
+        });
+        const boxesSig = JSON.stringify([filtered, cards.map(({b,active,tags}) =>
+          [b.id, b.kind, b.targets, b.plans_count, b.top_plan, b.domains, active, tags])]);
+        if (boxesSig !== lastBoxesSig) {
+          lastBoxesSig = boxesSig;
+          const grid = $("scifiCratesGrid");
+          grid.innerHTML = cards.map(({b,active,tags}) => {
+            const hue = hashStr(b.id) % 360;
+            const accent = "hsl(" + ((210 + hue) % 360) + ",80%,55%)";
+            const isOpen = openCrates.has(b.id) ? " open" : "";
+            const skind = boxKind(b.kind);
+            return `
+              <details class="scifi-crate${active ? ' is-active' : ''}" data-box-id="${esc(b.id)}"${isOpen}>
+                <summary title="${esc(b.id)} — ${esc(document.documentElement.lang === "ru" ? b.kind : skind)}">
+                  <span class="chest-pedestal">
+                    <span class="chest-stage">
+                      <img class="crate-3d" src="${ASSETS.crate}" alt=""
+                           style="filter:hue-rotate(${hue}deg) saturate(1.25) drop-shadow(0 6px 8px rgba(15,28,56,0.23));" />
+                      <span class="chest-glass-num${b.targets >= 100 ? ' num-3' : ''}" style="--chest-glow:${accent};">${esc(b.targets)}</span>
+                    </span>
+                    <span class="chest-plinth">
+                      <bdi class="crate-name truncate">${esc(b.id)}</bdi>
+                      <span class="crate-tags">${tags}</span>
+                      <span class="crate-kind truncate">${esc(skind)}</span>
+                    </span>
+                  </span>
+                </summary>
+                <div class="scifi-drawer">
+                  <div>${esc(document.documentElement.lang === "ru" ? b.kind : skind)}</div>
+                  <strong>${esc(b.top_plan)}</strong> · ${esc(t("plansN", b.plans_count))}
+                  <div dir="ltr">${esc(b.domains || "—")}</div>
+                </div>
+              </details>`;
+          }).join("") || empty("noBoxes");
+        }
+      }
+
+      function flowSpeed(speed) {
+        return t("flowSpeed", (Number(speed) || 0).toFixed(1));
+      }
+
+      // Reuse the same DOM rows between polls so the meters can interpolate.
+      function renderFlows(flows) {
+        const list = $("flowsList");
+        const rows = selectFlows(flows.top || [], $("flowSort").value, $("d2kSearch").value);
+        $("flowsSummary").textContent = t("flowTotals", rows.length, flows.total || 0, flows.moving || 0, flows.stalled || 0);
+        $("flowsEmpty").hidden = rows.length > 0;
+        $("flowsEmpty").textContent = t((flows.top || []).length ? "noMatches" : "noFlows");
+        const peak = Math.max(1, ...rows.map(row => row.in_kbps));
+        const old = new Map(Array.from(list.children, el => [el.dataset.key, el]));
+        const seen = new Map();
+        rows.forEach((f, index) => {
+          const id = JSON.stringify([f.target, f.proto, f.family]);
+          const n = seen.get(id) || 0;
+          seen.set(id, n + 1);
+          const key = id + n;
+          let row = old.get(key);
+          if (!row) {
+            row = document.createElement("article");
+            row.className = "traffic-row sub-pill";
+            row.dataset.key = key;
+            row.innerHTML = `<div class="traffic-data">
+              <div class="traffic-name"><bdi dir="ltr"></bdi><strong class="tabular"></strong></div>
+              <div class="traffic-track" aria-hidden="true"><i></i></div>
+              <div class="traffic-stats muted"><bdi></bdi><span></span><bdi></bdi></div>
+              </div><button class="btn btn-sm btn-blue" type="button" data-act="flow_probe"></button>`;
+          }
+          old.delete(key);
+          if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+          row.classList.toggle("stalled", f.stalled > 0 && !f.moving);
+          row.querySelector(".traffic-name bdi").textContent = f.target || "—";
+          row.querySelector("strong").textContent = flowSpeed(f.in_kbps);
+          row.querySelector("i").style.transform = "scaleX(" + Math.min(1, Math.max(0, f.in_kbps / peak)) + ")";
+          row.querySelector(".traffic-stats bdi").textContent = shortProto(f.proto) + " · " + f.family;
+          row.querySelector(".traffic-stats span").textContent = t("flowActivity", f.moving, f.flows, f.stalled);
+          row.querySelector(".traffic-stats bdi:last-child").textContent = f.bytes_in < 1048576
+            ? t("flowVolume", (f.bytes_in / 1024).toFixed(1)) : fmtBytes(f.bytes_in);
+          const probe = row.querySelector("button");
+          probe.hidden = !flowDomain(f.target);
+          probe.dataset.v1 = f.target;
+          probe.textContent = t("probeSite");
+        });
+        old.forEach(el => el.remove());
+      }
+
+      function openFlows() {
+        const d2k = lastStatus && lastStatus.d2k;
+        if (!d2k || !d2k.present) return;
+        $("flowsModal").classList.add("open");
+        renderFlows(d2k.flows || {});
+        $("flowsClose").focus();
+      }
+
+      function closeFlows() {
+        if ($("flowsModal").classList.contains("open")) {
+          $("flowsModal").classList.remove("open");
+          $("flowPill").focus({ preventScroll: true });
+        }
+      }
+
 
       let toastTimer;
       function toast(msg) {
@@ -2933,7 +3288,8 @@
         badge.className = "pill-mini " + (transparent && !routed ? "warn-txt" : op.running ? "ok-txt" :
           missing || state === "operaFailed" ? "warn-txt" : "muted");
         $("operaInstall").hidden = !missing && operaVerified !== false;
-        $("operaInstall").textContent = missing ? t("operaInstall", isOpenWrt ? "/usr/bin/opera-proxy" : "/opt/sbin/opera-proxy") : t("operaNoHash");
+        $("operaInstall").textContent = missing ? t("operaInstall", isOpenWrt ? "/usr/bin/opera-proxy" : "/opt/sbin/opera-proxy",
+          lastStatus && lastStatus.system && lastStatus.system.package_manager === "apk" ? "apk" : "opkg") : t("operaNoHash");
         $("operaInstallButton").hidden = !missing;
         $("operaInstallButton").disabled = pending || !missing;
         $("operaInstallButton").textContent = t(transportBusy === "opera_install" ? "d2kInstalling" : "operaInstallButton");
@@ -3074,7 +3430,12 @@
         renderOpera();
         if (lastSelfcheck) renderRecommendation();
         const d2k = data.d2k || {};
-        const modeName = d2k.mode === "apply" ? t("applying")
+        const hasD2k = d2k.present === true;
+        const canControlD2k = hasD2k && d2k.controllable !== false;
+        for (const id of ["d2kHero", "tab-d2k"]) $(id).classList.toggle("d2k-missing", !hasD2k);
+        $("d2kSide").classList.toggle("hidden", !hasD2k);
+        if (!hasD2k) closeFlows();
+        const modeName = !hasD2k ? t("noD2k") : d2k.mode === "apply" ? t("applying")
           : (d2k.mode === "monitor" ? t("monitoring") : (!d2k.mode || d2k.mode === "off" ? t("off") : d2k.mode));
         const pre = data.presets || {};
 
@@ -3089,8 +3450,8 @@
         if (sTgU && sTgD) {
           sTgU.classList.toggle("active", cfg.tg_backend !== "d2ktg");
           sTgD.classList.toggle("active", cfg.tg_backend === "d2ktg");
-          sTgD.disabled = isOpenWrt;
-          sTgD.title = isOpenWrt ? t("apiFsrD2K") : "";
+          sTgD.disabled = !hasD2k;
+          sTgD.title = hasD2k ? "" : t("noD2k");
         }
 
         const dnsModeLbl = cfg.smartdns_mode === "external" ? t("externalShort") : (cfg.mod_smartdns ? t("on") : t("standby"));
@@ -3173,6 +3534,11 @@
         const d2kState = age < 0 ? "fail" : (age < 60 ? "ok" : "warn");
         $("hlD2k").textContent = age >= 0 ? t("fresh", age, modeName) : t("noData");
         setHealthRow("hlD2k", "hlD2kIco", d2kState);
+        if (!hasD2k) {
+          $("hlD2k").textContent = t("noD2k");
+          $("hlD2k").className = "muted";
+          $("hlD2kIco").className = "group-ico sub-pill";
+        }
 
         // Top Trio: Card 3 (SmartDNS & AI Quick Controls)
         const sdModeLabel = cfg.smartdns_mode === "external"
@@ -3192,7 +3558,7 @@
         if (refresh && d2kView) showD2kUpdate(d2kView);
         else syncD2kUpdate(d2k.update, d2k.version);
         const m = d2k.measurements || {};
-        $("d2kHeroSub").textContent = d2k.present
+        $("d2kHeroSub").textContent = d2k.live !== false && hasD2k
           ? t("d2kSummary", d2k.queue, m.active, m.limit, m.queued, d2k.targets_count)
           : t("missingLive");
 
@@ -3219,6 +3585,8 @@
             });
           }, 1000);
         }
+        $("d2kSearchesBox").classList.toggle("single", searches.length === 1);
+        $("d2kSearchesBox").classList.toggle("idle", !searches.length);
         $("d2kSearchesBox").innerHTML = searches.length
           ? searches.map((s) => {
             const st = Math.max(0, Math.min(6, Number(s.step) || 0));
@@ -3246,62 +3614,8 @@
           }).join("")
           : `<div class="searches-empty"><div class="searches-empty-title">${t("noSearches")}</div><div class="searches-empty-sub">${t("watching")}</div></div>`;
 
-        // Families (clickable 3D chips!) — rebuild only when changed
         const fams = d2k.families || [];
-        $("famCountLbl").textContent = fams.length;
-        const famsSig = JSON.stringify(fams.map((f) => [f.suffix, f.proto, f.targets_count, f.active]));
-        if (famsSig !== lastFamsSig) {
-          lastFamsSig = famsSig;
-          $("famMedallionsGrid").innerHTML = fams.map((f, idx) => `
-            <div class="fam-item" role="button" tabindex="0" data-act="open_family" data-v1="${idx}" title="${esc(t("openFamily", f.suffix, f.targets_count))}">
-              ${famChipHtml(f.suffix)}
-              <div class="fam-name truncate">${esc(shortFamName(f.suffix))}</div>
-              <div class="fam-cnt ${f.active ? 'ok-txt' : 'muted'}">${esc(shortProto(f.proto))} · ${f.targets_count}</div>
-            </div>`).join("");
-        }
-
-        // Boxes (spotless 3D cubic chests on diagonal glass pedestals!) — preserve open state across polls
-        const boxes = d2k.boxes || [];
-        $("boxCountLbl").textContent = boxes.length;
-        const boxesSig = JSON.stringify(boxes.map((b) => [b.id, b.kind, b.targets, b.plans_count, b.top_plan, b.domains]));
-        if (boxesSig !== lastBoxesSig) {
-          lastBoxesSig = boxesSig;
-          const grid = $("scifiCratesGrid");
-          grid.innerHTML = boxes.map((b) => {
-            const hue = hashStr(b.id) % 360;
-            const accent = "hsl(" + ((210 + hue) % 360) + ",80%,55%)";
-            const isOpen = openCrates.has(b.id) ? " open" : "";
-            const skind = boxKind(b.kind);
-            return `
-              <details class="scifi-crate" data-box-id="${esc(b.id)}"${isOpen}>
-                <summary title="${esc(b.id)} — ${esc(document.documentElement.lang === "ru" ? b.kind : skind)}">
-                  <div class="chest-pedestal">
-                    <div class="chest-stage">
-                      <img class="crate-3d" src="${ASSETS.crate}" alt="${esc(b.id)}"
-                           style="filter:hue-rotate(${hue}deg) saturate(1.25) drop-shadow(0 10px 14px rgba(15,28,56,0.28));" />
-                      <span class="chest-glass-num${b.targets >= 100 ? ' num-3' : ''}" style="--chest-glow:${accent};">${b.targets}</span>
-                    </div>
-                    <div class="chest-plinth">
-                      <div class="crate-name truncate">${esc(b.id)}</div>
-                      <div class="crate-kind truncate">${esc(skind)}</div>
-                    </div>
-                  </div>
-                </summary>
-                <div class="scifi-drawer">
-                  <div style="margin-bottom:4px;">${esc(document.documentElement.lang === "ru" ? b.kind : skind)}</div>
-                  <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><strong>${esc(b.top_plan)}</strong> · ${esc(t("plansN", b.plans_count))}</div>
-                  <div style="margin-top:3px;">${esc(b.domains || "—")}</div>
-                </div>
-              </details>`;
-          }).join("");
-          grid.querySelectorAll("details.scifi-crate").forEach((el) => {
-            el.addEventListener("toggle", () => {
-              const id = el.getAttribute("data-box-id");
-              if (el.open) openCrates.add(id);
-              else openCrates.delete(id);
-            });
-          });
-        }
+        if (hasD2k) renderD2kOverview(d2k);
 
         // Expert Tab: D2K
         $("d2kTabMeta").textContent = (d2k.version || "—") + " • " + t("engineStats", d2k.queue || 2000, m.active, m.limit, m.conntrack_pct || 0);
@@ -3323,24 +3637,32 @@
         const procs = data.processes || [];
         const d2kdProc = procs.find((p) => p.name === "d2kd");
         const d2kRunning = !!(d2kdProc && d2kdProc.running);
+        document.querySelectorAll(".d2k-controls button").forEach(btn => {
+          if (btn.dataset.act !== "d2k_check") {
+            const busy = !!(d2kView && d2kView.busy);
+            btn.disabled = !canControlD2k || busy || updateBusy || !!data.rollback_armed;
+            btn.title = canControlD2k ? "" : t("apiD2kService");
+          }
+        });
         ["btnD2kPower", "btnD2kPower2"].forEach((bid) => {
           const btn = $(bid);
           if (!btn) return;
           if (d2kRunning) {
             btn.textContent = t("stopD2k");
             btn.className = "btn btn-red";
-            btn.onclick = window.stopD2k;
+            btn.dataset.running = "1";
           } else {
             btn.textContent = t("startD2k");
             btn.className = "btn btn-green";
-            btn.onclick = window.startD2k;
+            btn.dataset.running = "0";
           }
         });
         const sumRss = procs.reduce((a, p) => a + (p.running ? Number(p.rss_mb || 0) : 0), 0);
         $("procSumLbl").textContent = t("rss", t("mb", sumRss.toFixed(1)));
         const restartMap = { usque: "usque", d2kd: "d2k", uhttpd: "uhttpd", lighttpd: "lighttpd", smartdns: "smartdns" };
         $("procTable").innerHTML = procs.map((p) => {
-          const svc = p.name === "usque" && u.managed === false ? null : restartMap[p.name];
+          const svc = (p.name === "usque" && u.managed === false) ||
+            (p.name === "d2kd" && !canControlD2k) ? null : restartMap[p.name];
           const actBtn = svc
             ? `<button class="btn btn-sm btn-blue" data-act="restart_svc" data-v1="${esc(svc)}">${t("restart")}</button>`
             : `<span class="muted" style="font-size:11px;">${t("viaD2k")}</span>`;
@@ -3392,6 +3714,7 @@
         if (tgUsq && tgD2k) {
           tgUsq.classList.toggle("active", cfg.tg_backend !== "d2ktg");
           tgD2k.classList.toggle("active", cfg.tg_backend === "d2ktg");
+          tgD2k.disabled = !hasD2k;
         }
 
         // Expert Tab: Logs (#4 filtered + pause + verbose)
@@ -4102,12 +4425,12 @@
         fsr: "fsr_update_install", d2k: "d2k_update_install",
         usque: "usque_update_install", smartdns: "smartdns_update_install"
       };
-      const canUpdate = it => it.available === true &&
+      const canUpdate = it => it.available === true && it.controllable !== false &&
         Object.prototype.hasOwnProperty.call(updateActions, it.id);
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.4.4");
+        $("fsrVersion").textContent = "v" + (data.version || "0.5.0");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -4206,7 +4529,7 @@
           item.current = info.current;
           item.latest = info.version;
           item.busy = info.busy;
-          item.available = info.available && !item.failed;
+          item.available = info.available && !item.failed && item.controllable !== false;
           renderUpdates(lastUpdates);
         }
       }
@@ -4336,15 +4659,34 @@
         if (meta) meta.setAttribute("content", isDark ? "#0f141d" : "#e9e1d2");
       }
 
-      window.toggleTheme = function () {
-        const b = $("pageBody");
-        const dark = b.classList.contains("theme-light");
-        b.classList.toggle("theme-light", !dark);
-        b.classList.toggle("theme-dark", dark);
-        $("themeIcon").textContent = dark ? "☀" : "☾";
+      let themeChoice = "auto";
+      const systemTheme = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+      function applyTheme() {
+        const dark = themeChoice === "dark" || (themeChoice === "auto" && !!(systemTheme && systemTheme.matches));
+        $("pageBody").classList.toggle("theme-light", !dark);
+        $("pageBody").classList.toggle("theme-dark", dark);
+        document.querySelectorAll('[data-act="theme"]').forEach(btn =>
+          btn.setAttribute("aria-pressed", String(btn.dataset.v1 === themeChoice)));
         syncThemeMeta(dark);
-        try { localStorage.setItem("fsr_theme", dark ? "dark" : "light"); } catch (_) {}
-      };
+      }
+
+      function chooseTheme(choice) {
+        if (!["light", "auto", "dark"].includes(choice)) return;
+        themeChoice = choice;
+        applyTheme();
+        try { localStorage.setItem("fsr_theme", choice); } catch (_) {}
+      }
+
+      function initTheme() {
+        let saved;
+        try { saved = localStorage.getItem("fsr_theme"); } catch (_) {}
+        themeChoice = ["light", "auto", "dark"].includes(saved) ? saved : "auto";
+        applyTheme();
+        const sync = () => { if (themeChoice === "auto") applyTheme(); };
+        if (systemTheme && systemTheme.addEventListener) systemTheme.addEventListener("change", sync);
+        else if (systemTheme && systemTheme.addListener) systemTheme.addListener(sync);
+      }
 
       function moduleName(mod) {
         return mod === "youtube_iptv" ? t("warpTunnel") : (mod === "smartdns" ? "SmartDNS" : "Telegram");
@@ -4373,6 +4715,7 @@
         if (!m) return;
         m.classList.add("open");
         if (loading) {
+          $("warpUdpHint").hidden = true;
           $("warpProbeSub").textContent = t("checking");
           $("warpProbeBadge").textContent = t("checking");
           $("warpProbeBadge").className = "sub-pill pill-mini muted";
@@ -4382,10 +4725,18 @@
           $("warpProbeList").innerHTML = `<div class="sc-row"><div class="sc-ico">…</div><div class="sc-body"><div class="sc-what">${esc(t("checking"))}</div><div class="sc-why">${esc(t("warpProbeCount"))}</div></div></div>`;
         }
       }
+      function warpUdpHint(caps) {
+        if (caps.h3 !== false) return "";
+        return t(caps.h2 === true ? "warpOnlyH2" : "warpNeedsTools");
+      }
+
       function renderWarpProbeModal(res, errMsg) {
         const m = $("warpProbeModal");
         if (!m) return;
         $("warpProbeRetry").disabled = false;
+        const hint = res && !errMsg ? warpUdpHint(res.capabilities || {}) : "";
+        $("warpUdpHint").textContent = hint;
+        $("warpUdpHint").hidden = !hint;
         if (errMsg || !res) {
           $("warpProbeSub").textContent = errMsg || t("connectionError");
           $("warpProbeBadge").textContent = t("errorLabel");
@@ -4450,6 +4801,7 @@
 
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
+          closeFlows();
           window.closeSelfcheck();
           window.closeWarpProbeModal();
           window.closeAddRuleModal();
@@ -4498,7 +4850,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.4.4") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.5.0") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -4585,14 +4937,16 @@
           if (cdns.length) {
             actBtn += `<button class="btn btn-green" data-act="probe_warp" data-v1="${esc(r.domain)}" data-v2="${esc(dirDet)}" data-v3="${esc(d2kDet)}" data-v4="${esc(cdnStr)}">${esc(t("addCdn", cdns.length))}</button>`;
           }
-          actBtn += `<button class="btn btn-red" data-act="return_d2k" data-v1="${esc(r.domain)}">${esc(t("restoreDomain", r.domain))}</button>`;
+          if (lastStatus && lastStatus.d2k && lastStatus.d2k.present) {
+            actBtn += `<button class="btn btn-red" data-act="return_d2k" data-v1="${esc(r.domain)}">${esc(t("restoreDomain", r.domain))}</button>`;
+          }
         } else if (r.action === "warp") {
           const lbl = cdns.length ? t("routeCdn", r.domain, cdns.length) : t("routeDomain", r.domain);
           actBtn += `<button class="btn btn-green" data-act="probe_warp" data-v1="${esc(r.domain)}" data-v2="${esc(dirDet)}" data-v3="${esc(d2kDet)}" data-v4="${esc(cdnStr)}">${esc(lbl)}</button>`;
         }
         if (r.action === "dns") {
           actBtn += `<button class="btn btn-blue" data-act="probe_dns">${t("openDns")}</button>`;
-        } else if (r.action === "d2k" && !r.in_warp) {
+        } else if (r.action === "d2k" && !r.in_warp && lastStatus && lastStatus.d2k && lastStatus.d2k.present) {
           actBtn += `<button class="btn btn-amber" data-act="probe_d2k">${t("openD2k")}</button>`;
         }
         const recCls = (r.action === "ok" || r.action === "in_warp") ? "" : (r.action === "dns" ? "fail" : "warn");
@@ -4633,7 +4987,9 @@
         toast(t("addingWarp", allList.join(", ")));
         const r = await apiPost("bulk_add", { list: "custom", group: domain, text: allList.join("\n") });
         if (r.ok && (r.added > 0 || r.skipped > 0)) {
-          await apiPost("d2k_fallback_record", { domain, reason: reason || "Не открывался напрямую", boxes: boxes || "" });
+          if (lastStatus && lastStatus.d2k && lastStatus.d2k.present) {
+            await apiPost("d2k_fallback_record", { domain, reason: reason || "Не открывался напрямую", boxes: boxes || "" });
+          }
           toast(t("routed", domain + (allList.length > 1 ? " + CDN" : ""), r.added));
           window.closeProbeModal();
           window.loadPresets();
@@ -4834,14 +5190,25 @@
       };
 
       // Delegated safe click handler for dynamic data-act buttons (eliminates inline JS XSS)
-      document.addEventListener("keydown", (e) => {
-        const item = e.target.closest('[data-act="open_family"]');
-        if (item && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          item.click();
+      document.addEventListener("toggle", e => {
+        const crate = e.target;
+        if (!crate.matches || !crate.matches("details.scifi-crate") || !crate.isConnected) return;
+        if (crate.open) openCrates.add(crate.dataset.boxId);
+        else openCrates.delete(crate.dataset.boxId);
+      }, true);
+      document.addEventListener("input", e => {
+        if (e.target.dataset.act === "d2k_search") {
+          const peer = $(e.target.id === "d2kSearch" ? "flowSearch" : "d2kSearch");
+          if (peer.value !== e.target.value) peer.value = e.target.value;
+          if (lastStatus && lastStatus.d2k) renderD2kOverview(lastStatus.d2k);
         }
       });
+      document.addEventListener("change", e => {
+        if (e.target.dataset.act === "flow_sort" && lastStatus && lastStatus.d2k)
+          renderFlows(lastStatus.d2k.flows || {});
+      });
       document.addEventListener("click", (e) => {
+        if (e.target === $("flowsModal")) { closeFlows(); return; }
         const btn = e.target.closest("[data-act]");
         if (!btn) return;
         const act = btn.getAttribute("data-act");
@@ -4849,7 +5216,24 @@
         const v2 = btn.getAttribute("data-v2") || "";
         const v3 = btn.getAttribute("data-v3") || "";
         const v4 = btn.getAttribute("data-v4") || "";
-        if (["sc_opera_install", "sc_opera_enable", "sc_warp_probe"].includes(act)) {
+        if (act === "theme") chooseTheme(v1);
+        else if (act === "d2k_protocol") {
+          d2kProtocol = v1;
+          document.querySelectorAll('[data-act="d2k_protocol"]').forEach(item =>
+            item.setAttribute("aria-pressed", String(item.dataset.v1 === v1)));
+          if (lastStatus && lastStatus.d2k) renderD2kOverview(lastStatus.d2k);
+        } else if (act === "open_flows") openFlows();
+        else if (act === "close_flows") closeFlows();
+        else if (act === "flow_probe" && flowDomain(v1)) {
+          closeFlows();
+          window.openProbeModal(v1);
+          setTimeout(window.runSiteProbe, 120);
+        } else if (act === "d2k_check") window.checkD2kUpdate();
+        else if (act === "d2k_restart") window.restartD2k();
+        else if (act === "d2k_clear") window.clearD2kFound();
+        else if (act === "d2k_power") {
+          if (btn.dataset.running === "1") window.stopD2k(); else window.startD2k();
+        } else if (["sc_opera_install", "sc_opera_enable", "sc_warp_probe"].includes(act)) {
           if (!btn.disabled) runRecommendation(act);
         } else if (act === "warp_apply_pick") {
           if (!btn.disabled && v1 && v2) {
@@ -4903,6 +5287,7 @@
         if (lastPresets) renderPresetLists(lastPresets);
         if (devicesLoaded) { window.renderLanDevices(); window.renderModalDevices(); }
         if (lastProbe) renderSiteProbe(lastProbe);
+        if (nodeTest && $("warpProbeModal").classList.contains("open") && !transportBusy) renderWarpProbeModal(nodeTest);
         if (lastSelfcheck && !$("scRetry").disabled) renderSelfcheckResult(lastSelfcheck);
         if (lastFamily) renderFamily(lastFamily);
         if (lastBackups) renderBackups(lastBackups);
@@ -4914,15 +5299,7 @@
       $("langSelect").value = document.documentElement.lang;
       $("langSelect").addEventListener("change", event => changeLanguage(event.target.value));
 
-      // Init saved theme + neutral sidebar chest
-      try {
-        const isDark = localStorage.getItem("fsr_theme") === "dark";
-        if (isDark) {
-          $("pageBody").classList.replace("theme-light", "theme-dark");
-          $("themeIcon").textContent = "☀";
-        }
-        syncThemeMeta(isDark);
-      } catch (_) {}
+      initTheme();
       if (ASSETS.crate_neutral) $("sidebarNeutralChest").src = ASSETS.crate_neutral;
       if (ASSETS.chip_blank_blue) $("sidebarFamChip").src = ASSETS.chip_blank_blue;
 

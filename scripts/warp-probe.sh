@@ -103,11 +103,7 @@ fsr_probe_run() (
   fi
   _udp_tool=""
   if [ "$_curl3" = false ] && (command -v hexdump >/dev/null 2>&1 || command -v od >/dev/null 2>&1); then
-    if command -v nc >/dev/null 2>&1 && nc -h 2>&1 | grep -q -- '-u'; then
-      _udp_tool=nc
-    elif command -v socat >/dev/null 2>&1; then
-      _udp_tool=socat
-    fi
+    _udp_tool="$(fsr_probe_udp_tool)" || _udp_tool=""
   fi
   if [ -n "$_udp_tool" ]; then
     _ids="$(head -c 16 /dev/urandom 2>/dev/null | sha256sum 2>/dev/null | awk '{print substr($1,1,16)}')"

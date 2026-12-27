@@ -1,5 +1,5 @@
 #!/bin/sh
-# FSR (Free Smart Router) — Keenetic / Netcraze Entware and OpenWrt 23/24
+# FSR (Free Smart Router) — Keenetic / Netcraze Entware and OpenWrt (opkg or apk)
 # Supports:
 #   sh install.sh            (smart inventory: skip up-to-date, update outdated, install missing)
 #   sh install.sh --adopt    (use an existing tunnel, leave its binary and service alone)
@@ -62,7 +62,7 @@ echo "  FSR — $FSR_PLATFORM"
 [ "$DRY_RUN" = "1" ] && echo "  РЕЖИМ: --dry-run (только опрос, без изменений)"
 echo "=============================================="
 
-[ "$FSR_PLATFORM" != unknown ] || die "Нужен OpenWrt 23/24 или Entware (/opt/bin/opkg)."
+[ "$FSR_PLATFORM" != unknown ] || die "Нужен OpenWrt с fw4 или Entware (/opt/bin/opkg)."
 MODEL="$(fsr_detect_model)"
 ARCH="$(fsr_detect_arch)"
 RAM_MB="$(fsr_detect_ram_mb)"
@@ -75,20 +75,29 @@ EXT_DNS="$(fsr_detect_ext_dns)"
 MISSING_PKGS=""
 USQ_LATEST=""
 echo "[1/5] $MODEL | arch=$ARCH | RAM=${RAM_MB} МБ | $PROFILE (GOMEMLIMIT=${GOMEM}MiB)"
+D2K_ENABLED=0
+D2K_STATE="не установлен"
+D2K_ACTION="пропустить (устанавливается отдельно)"
+if fsr_d2k_present; then
+  D2K_ENABLED=1
+  D2K_CUR="$(head -c 80 /opt/d2k/release-id 2>/dev/null | tr -dc 'A-Za-z0-9._-')" || D2K_CUR=""
+  D2K_STATE="${D2K_CUR:-обнаружен}"
+  D2K_ACTION="подхватить без изменений"
+fi
 
 install_deps() {
   [ -n "$MISSING_PKGS" ] || return 0
   echo "[3/5] Устанавливаю:$MISSING_PKGS"
-  opkg update >/dev/null 2>&1 || true
+  fsr_pkg_update >/dev/null 2>&1 || die "Не удалось обновить список пакетов $FSR_PKG_MGR."
   for pkg in $MISSING_PKGS; do
-    opkg install "$pkg"
+    fsr_pkg_install "$pkg" || die "Не удалось установить $pkg через $FSR_PKG_MGR."
   done
 }
 
 inventory_openwrt() {
   [ -r /etc/rc.common ] && [ -r /lib/functions/procd.sh ] || die "Не найден procd."
   command -v nft >/dev/null 2>&1 || die "Не найден nft (требуется fw4)."
-  command -v opkg >/dev/null 2>&1 || die "Не найден opkg."
+  command -v "$FSR_PKG_MGR" >/dev/null 2>&1 || die "Не найден $FSR_PKG_MGR."
   fsr_valid_ipv4_or_cidr "$LAN_IP" && [ "$LAN_IP" != 0.0.0.0 ] || die "Нет LAN IPv4 на $LAN_IFACE."
   for _dest in "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE" "$FSR_ETC"; do
     [ ! -L "$_dest" ] || die "Символическая ссылка на месте установки: $_dest"
@@ -116,7 +125,8 @@ inventory_openwrt() {
     command -v unzip >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS unzip"
   fi
   echo "[2/5] LAN=$LAN_IFACE $LAN_IP ($LAN_SUB) | DNS=${EXT_DNS:-system} | procd + uhttpd + nftables"
-  echo "      --adopt=$ADOPT | Пакеты:${MISSING_PKGS:- нет недостающих}"
+  echo "      --adopt=$ADOPT | Пакеты ($FSR_PKG_MGR):${MISSING_PKGS:- нет недостающих}"
+  echo "      D2K — $D2K_STATE, $D2K_ACTION"
   # Package installation follows the read-only checks and backup.
 }
 
@@ -125,18 +135,13 @@ inventory_entware() {
   OPT_FREE_MB="$(df -k /opt 2>/dev/null | awk 'NR==2 {printf "%d", int($4/1024)}' || echo 0)"
   echo "      LAN=$LAN_IP ($LAN_SUB) | свободно в /opt: ${OPT_FREE_MB} МБ"
   for pkg in lighttpd lighttpd-mod-cgi jq curl ca-bundle; do
-    if ! opkg list-installed 2>/dev/null | grep -q "^$pkg "; then
+    if fsr_pkg_installed "$pkg"; then
+      continue
+    else
+      [ "$?" = 1 ] || die "Не удалось проверить установленные пакеты $FSR_PKG_MGR."
       MISSING_PKGS="$MISSING_PKGS $pkg"
     fi
   done
-
-  D2K_STATE="не установлен"
-  D2K_ACTION="пропустить (опционально; ставится отдельно при желании)"
-  if [ -x /opt/etc/init.d/S99d2k ]; then
-    D2K_CUR="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo 'установлен')"
-    D2K_STATE="$D2K_CUR"
-    D2K_ACTION="подхватить без изменений"
-  fi
 
   USQ_STATE="не установлен"
   USQ_ACTION="скачать $ARCH (с проверкой SHA-256) + WARP + S97usque"
@@ -161,7 +166,11 @@ inventory_entware() {
     fi
   fi
 
-  SDNS_VER="$(opkg status smartdns 2>/dev/null | awk -F': ' '/^Version:/ {print $2; exit}')"
+  if [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] &&
+     { [ ! -x "$FSR_USQUE_BIN" ] || { [ -n "$USQ_LATEST" ] && [ -n "${USQ_CUR:-}" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; }; }; then
+    command -v unzip >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS unzip"
+  fi
+  SDNS_VER="$(fsr_pkg_version smartdns)" || SDNS_VER=""
   if [ "$TAKEOVER" = 1 ]; then
     DNS_STATE="текущие настройки"
     DNS_ACTION="сохранить без изменений"
@@ -184,6 +193,9 @@ inventory_entware() {
   echo "  • usque (WARP): $USQ_STATE  -->  $USQ_ACTION"
   echo "  • DNS/SmartDNS: $DNS_STATE  -->  $DNS_ACTION"
   echo "  • Режим       : $([ "$ADOPT" = "1" ] && echo "бережный --adopt" || echo "полная установка")"
+  if ! fsr_probe_udp_tool >/dev/null; then
+    echo "  • Для проверки WARP по UDP можно установить netcat (opkg install netcat) или socat (opkg install socat)."
+  fi
   echo ""
 }
 
@@ -343,7 +355,7 @@ seed_initial() (
     fsr_set_conf LAN_IFACE "$LAN_IFACE" && fsr_set_conf LAN_SUBNET "$LAN_SUB" &&
     fsr_set_conf SMARTDNS_PORT 5354 && fsr_set_conf ROUTE_TABLE "$CHOSEN_RT" || exit 1
   if [ "$FSR_PLATFORM" = openwrt ]; then
-    fsr_set_conf MOD_D2K 0 && fsr_set_conf USQUE_TRANSPORT auto || exit 1
+    fsr_set_conf MOD_D2K "$D2K_ENABLED" && fsr_set_conf USQUE_TRANSPORT auto || exit 1
   elif [ "$PROFILE" = lite ] || [ "$PROFILE" = standard ]; then
     fsr_set_conf TG_BACKEND usque && fsr_set_conf MOD_D2K 1 || exit 1
   fi
@@ -447,9 +459,7 @@ install_usque() {
 
     case "$USQUE_NAME" in *[!A-Za-z0-9._-]*) die "Недопустимое имя файла usque." ;; esac
     if [ -n "$USQUE_URL" ] && [ -n "$USQUE_NAME" ]; then
-      if ! command -v unzip >/dev/null 2>&1; then
-        opkg install unzip >/dev/null 2>&1 || true
-      fi
+      command -v unzip >/dev/null 2>&1 || die "Для распаковки usque нужен unzip."
       fsr_ensure_run_dir
       TMP_U="$(mktemp -d "$FSR_RUN/usque-dl.XXXXXX" 2>/dev/null || printf '%s/usque-dl.%s' "$FSR_RUN" "$$")"
       mkdir -p "$TMP_U"

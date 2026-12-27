@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera, feat/v041-opera-transparent-tunnel, feat/v042-opera-diagnostics-ux, feat/v044-warp-sni-resilience ]
+    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera, feat/v041-opera-transparent-tunnel, feat/v042-opera-diagnostics-ux, feat/v044-warp-sni-resilience, feat/v050-openwrt-d2k-redesign ]
   pull_request:
     branches: [ main ]
 
@@ -47,12 +47,15 @@ jobs:
 
       - name: Run unit & security tests (POSIX sh + BusyBox sh)
         run: |
+          busybox hexdump -C /dev/null
           sh tests/run-tests.sh
           busybox sh tests/run-tests.sh
 
       - name: Offline WARP endpoints, migration, watchdog and Opera release tests
         timeout-minutes: 3
         run: sudo unshare --net --pid --fork --mount-proc sh tests/warp-integration.sh
+      - name: OpenWrt apk, D2K and site diagnostics
+        run: sudo unshare --net --pid --fork --mount-proc sh tests/openwrt-integration.sh
 
       - name: Isolated Linux network, CGI and installer tests
         timeout-minutes: 5

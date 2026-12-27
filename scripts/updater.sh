@@ -78,12 +78,7 @@ fsr_update_usque_asset() {
 }
 
 fsr_update_smartdns_version() {
-  # An opkg record can remain after package removal.
-  _status="$(opkg status smartdns 2>/dev/null)" || return 1
-  printf '%s\n' "$_status" | awk '
-    /^Status:/ {installed=($NF=="installed")}
-    /^Version:/ {version=$2}
-    END {if(installed && version!="") print version}'
+  fsr_pkg_version smartdns
 }
 
 # Package hooks may stop or start the system service. Refuse an upgrade if
@@ -108,9 +103,8 @@ fsr_update_smartdns_latest() (
   fsr_update_lock || exit 3
   trap 'fsr_update_unlock' 0
   trap 'exit 1' HUP INT TERM
-  opkg update >/dev/null 2>&1 || exit 12
-  _upgrades="$(opkg list-upgradable 2>/dev/null)" || exit 12
-  printf '%s\n' "$_upgrades" | awk '$1=="smartdns" && NF>=5 {print $NF; exit}'
+  fsr_pkg_update >/dev/null 2>&1 || exit 12
+  fsr_pkg_available smartdns || exit 12
 )
 
 # Keep a failed check distinct from "up to date" in the unified modal.
@@ -161,7 +155,7 @@ fsr_update_dns_item() {
   _installed=false
   _available=false
   _failed=false
-  _current="$(fsr_update_smartdns_version)"
+  _current="$(fsr_update_smartdns_version)" || _current=""
   _latest=""
   if [ -z "$_current" ]; then
     _note="Локальный SmartDNS не установлен (активен режим: $SMARTDNS_MODE)"
@@ -169,11 +163,11 @@ fsr_update_dns_item() {
     _installed=true
     if ! _latest="$(fsr_update_smartdns_latest)"; then
       _failed=true
-      _note="Не удалось проверить обновления opkg"
+      _note="Не удалось проверить обновления $FSR_PKG_MGR"
     elif [ -n "$_latest" ] && [ "$_latest" != "$_current" ]; then
       if fsr_update_dns_safe; then
         _available=true
-        _note="Доступно обновление через opkg"
+        _note="Доступно обновление через $FSR_PKG_MGR"
       else
         _failed=true
         _note="System SmartDNS is active. Update the package manually."
@@ -493,9 +487,9 @@ fsr_update_smartdns() {
   _before="$(fsr_update_smartdns_version)" && [ -n "$_before" ] || return 5
   fsr_update_dns_safe || return 14
   fsr_update_checkpoint "Перед обновлением SmartDNS" || return 8
-  (umask 022; opkg update) >/dev/null 2>&1 || return 15
+  (umask 022; fsr_pkg_update) >/dev/null 2>&1 || return 15
   fsr_update_dns_safe || return 14
-  (umask 022; opkg upgrade smartdns) >/dev/null 2>&1 || return 12
+  (umask 022; fsr_pkg_upgrade smartdns) >/dev/null 2>&1 || return 12
   _after="$(fsr_update_smartdns_version)" && [ -n "$_after" ] || return 18
   if [ "$_after" = "$_before" ]; then
     fsr_log "updater: SmartDNS version unchanged ($_before)"
@@ -575,16 +569,16 @@ fsr_opera_checksum() {
 # never an existing S99 or a user's separate HEV instance.
 fsr_install_hev() (
   fsr_hev_binary && exit 0
-  command -v opkg >/dev/null 2>&1 || exit 1
+  command -v "$FSR_PKG_MGR" >/dev/null 2>&1 || exit 1
   init="${FSR_INIT%/*}/S99hev-socks5-tunnel"
   fresh=0
   if [ "$FSR_PLATFORM" = keenetic_entware ]; then
     [ ! -e "$init" ] && [ ! -L "$init" ] || exit 1
-    installed="$(opkg list-installed hev-socks5-tunnel 2>/dev/null)" || exit 1
-    [ -z "$installed" ] || exit 1
+    if fsr_pkg_installed hev-socks5-tunnel; then exit 1
+    else [ "$?" = 1 ] || exit 1; fi
     fresh=1
   fi
-  opkg install hev-socks5-tunnel </dev/null >/dev/null 2>&1 || exit 1
+  fsr_pkg_install hev-socks5-tunnel </dev/null >/dev/null 2>&1 || exit 1
   if [ "$fresh" = 1 ] && [ -f "$init" ] && [ ! -L "$init" ] &&
      grep -qx 'PROCS=hev-socks5-tunnel' "$init" &&
      grep -Fqx 'ARGS="/opt/etc/$PROCS/main.yml"' "$init" &&

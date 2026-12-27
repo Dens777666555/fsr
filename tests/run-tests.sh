@@ -853,7 +853,13 @@ if (
 ); then ok "Active tunnel needs matching link, ledger and exact default metric"; else fail "Active tunnel"; fi
 
 # BusyBox builds without GNU od -An must use the real hexdump applet for both formats.
-if (
+if [ -z "$TEST_BUSYBOX$TEST_HEXDUMP" ]; then
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    fail "CI requires BusyBox or hexdump"
+  else
+    printf '[SKIP] BusyBox hexdump regression requires busybox or hexdump\n'
+  fi
+elif (
   . "$ROOT_DIR/scripts/warp-probe.sh"
   od() {
     echo called >> "$TMP_TEST/od-called"
@@ -996,6 +1002,61 @@ if (
   echo 43212 > "$FSR_RUN/usque.pid"
   ! fsr_warp_active_sni
 ); then ok "Active SNI requires an unambiguous FSR-owned running process"; else fail "WARP SNI observation"; fi
+
+# Package inventory is read-only. Never turn an empty name into a global upgrade.
+if (
+  events="$TMP_TEST/packages"
+  apk() {
+    echo "$*" >> "$events"
+    case "$*" in
+      '--print-arch') echo mipsel_24kc ;;
+      'info -e smartdns'|update|'add jq'|'upgrade smartdns') return 0 ;;
+      'list --manifest smartdns') printf 'smartdns-extra 8.0-r1\nsmartdns 1.2-r1\n' ;;
+      'list -u smartdns') printf 'smartdns-1.3-r1 aarch64_generic [upgradable from: 1.2-r1]\n' ;;
+      *) return 1 ;;
+    esac
+  }
+  opkg() { echo wrong >> "$events"; return 1; }
+  fsr_platform_init openwrt
+  [ "$FSR_PKG_MGR" = apk ] && [ "$(fsr_detect_arch)" = mipsle ] || exit 1
+  fsr_pkg_installed smartdns && [ "$(fsr_pkg_version smartdns)" = 1.2-r1 ] || exit 1
+  [ "$(fsr_pkg_available smartdns)" = 1.3-r1 ] || exit 1
+  if fsr_pkg_installed absent || fsr_pkg_upgrade '' || fsr_pkg_install '--help' ||
+     fsr_pkg_upgrade 'smartdns busybox'; then exit 1; fi
+  if grep -Eq '^(wrong|add|upgrade|update)' "$events"; then exit 1; fi
+  fsr_pkg_update && fsr_pkg_install jq && fsr_pkg_upgrade smartdns || exit 1
+  [ "$(tail -n 3 "$events")" = "$(printf 'update\nadd jq\nupgrade smartdns')" ] || exit 1
+  fsr_platform_init keenetic_entware
+  [ "$FSR_PKG_MGR" = opkg ] && [ "$(fsr_d2k_service)" = /opt/etc/init.d/S99d2k ] || exit 1
+  opkg() {
+    case "$*" in
+      'list-installed jq') echo 'jq-extra - 9' ;;
+      'status smartdns') printf 'Status: deinstall ok not-installed\nVersion: old\n' ;;
+      *) return 1 ;;
+    esac
+  }
+  if fsr_pkg_installed jq || fsr_pkg_version smartdns; then exit 1; fi
+); then ok "Package manager detection, installed versions and named upgrades"; else fail "Package adapters"; fi
+
+if (
+  fsr_platform_init openwrt
+  [ "$(fsr_d2k_service)" = /etc/init.d/d2k ] || exit 1
+  root="$TMP_TEST/openwrt-d2k"
+  mkdir -p "$root/etc/init.d" "$root/tmp/d2k" "$root/opt"
+  sed "s|/etc/init.d/d2k|$root/etc/init.d/d2k|g;s|/opt/d2k/|$root/opt/d2k/|g;s|/tmp/d2k/|$root/tmp/d2k/|g" \
+    "$ROOT_DIR/scripts/platform.sh" > "$root/platform.sh"
+  . "$root/platform.sh"
+  if fsr_d2k_present; then exit 1; fi
+  echo '{}' > "$root/tmp/d2k/live.json"
+  fsr_d2k_present || exit 1
+  rm "$root/tmp/d2k/live.json"
+  mkdir "$root/opt/d2k"
+  fsr_d2k_present || exit 1
+  rmdir "$root/opt/d2k"
+  printf '#!/bin/sh\nexit 0\n' > "$root/etc/init.d/d2k"
+  chmod 755 "$root/etc/init.d/d2k"
+  fsr_d2k_present && [ "$(fsr_d2k_controller)" = "$root/etc/init.d/d2k" ]
+); then ok "OpenWrt D2K discovery via service, live data or installation"; else fail "OpenWrt D2K discovery"; fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

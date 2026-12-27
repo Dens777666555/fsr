@@ -114,7 +114,7 @@ run_image /bin/sh /src/install.sh --adopt
 echo 'Checking procd parameters and installed settings'
 grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -p 127.0.0.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params" ||
   { echo 'bad panel command' >&2; exit 1; }
-for expected in 'LAN_IFACE="br-lan"' 'ROUTE_TABLE="198"' 'OPERA_ENABLED="0"'; do
+for expected in 'LAN_IFACE="br-lan"' 'ROUTE_TABLE="198"' 'OPERA_ENABLED="0"' 'MOD_D2K="0"'; do
   grep -q "^$expected" "$root/etc/fsr/fsr.conf" || { echo "missing $expected" >&2; exit 1; }
 done
 echo 'Checking optional binaries, CGI permissions and static assets'
@@ -148,6 +148,39 @@ done
 if [ -e "$root/tmp/unexpected" ]; then cat "$root/tmp/unexpected"; exit 1; fi
 echo 'PASS: offline OpenWrt install, procd arguments, adoption, upgrade and uninstall'
 
+# With both managers visible, 25.12 must use apk only. A missing CA bundle
+# is installed once, after the first checkpoint, never during --dry-run.
+echo '25.12' > "$root/etc/openwrt_release"
+mv "$root/etc/ssl/certs/ca-certificates.crt" "$root/tmp/bundle"
+cat > "$root/usr/bin/apk" <<'APK'
+#!/bin/sh
+case "$*" in
+  --print-arch) echo aarch64_generic; exit 0 ;;
+  update|'add ca-bundle') [ -s /etc/fsr/backup/initial/fsr.conf ] || exit 1 ;;
+  *) echo "unexpected apk: $*" >> /tmp/unexpected; exit 1 ;;
+esac
+echo "$*" >> /tmp/apk.calls
+if [ "$1" = add ]; then cp /tmp/bundle /etc/ssl/certs/ca-certificates.crt; fi
+APK
+printf '#!/bin/sh\necho unexpected >> /tmp/unexpected\nexit 1\n' > "$root/etc/init.d/d2k"
+chmod 755 "$root/usr/bin/apk" "$root/etc/init.d/d2k"
+mkdir -p "$root/opt/d2k"
+printf 'MODE=apply\n' > "$root/opt/d2k/config"
+run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/apk-plan"
+grep -Fq '(apk): ca-bundle' "$root/tmp/apk-plan"
+grep -q 'D2K .*подхватить' "$root/tmp/apk-plan"
+[ ! -e "$root/tmp/apk.calls" ] && [ ! -e "$root/etc/fsr" ] || exit 1
+run_image /bin/sh /src/install.sh --adopt
+grep -qx 'MOD_D2K="1"' "$root/etc/fsr/fsr.conf"
+run_image /bin/sh /src/install.sh --adopt
+[ "$(cat "$root/tmp/apk.calls")" = "$(printf 'update\nadd ca-bundle')" ]
+run_image /bin/sh /usr/share/fsr/uninstall.sh
+[ ! -e "$root/tmp/unexpected" ] && [ -x "$root/etc/init.d/d2k" ] || exit 1
+grep -qx 'MODE=apply' "$root/opt/d2k/config"
+rm "$root/etc/init.d/d2k" "$root/opt/d2k/config" "$root/usr/bin/apk"
+rmdir "$root/opt/d2k"
+echo 'PASS: OpenWrt apk respects inventory, dry run, backup and existing D2K'
+
 # Reuse the same BusyBox image with Entware instead. No network or real daemons.
 rm -f "$root/usr/sbin/iptables" "$root/etc/openwrt_release" "$root/usr/sbin/curl" "$root/usr/sbin/jq"
 printf '#!/bin/sh\necho "$*" >> /tmp/iptables-calls\nexit 1\n' > "$root/usr/sbin/iptables"
@@ -170,6 +203,14 @@ LIGHTTPD
 chmod 755 "$root/opt/bin/opkg" "$root/opt/sbin/lighttpd"
 busy_port
 [ ! -e "$root/opt/etc/fsr" ] && [ ! -e "$root/opt/share/fsr" ] || exit 1
+run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/udp-plan"
+grep -Fq 'opkg install netcat' "$root/tmp/udp-plan"
+grep -Fq 'opkg install socat' "$root/tmp/udp-plan"
+printf '#!/bin/sh\nexit 0\n' > "$root/opt/bin/socat"
+chmod 755 "$root/opt/bin/socat"
+run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/udp-plan"
+if grep -q 'opkg install netcat' "$root/tmp/udp-plan"; then exit 1; fi
+rm "$root/opt/bin/socat"
 run_image /bin/sh /src/install.sh --adopt
 [ -x "$root/opt/etc/init.d/S96fsr" ] && [ -x "$root/opt/bin/fsr" ] || exit 1
 grep -q '^LAN_IFACE="br0"' "$root/opt/etc/fsr/fsr.conf"
