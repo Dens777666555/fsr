@@ -58,6 +58,10 @@ nslookup() { printf 'Name: example.org\nAddress: 192.0.2.17\n'; }
 curl() (
   case "$*" in
     *'--proto =http,https --proto-redir =http,https '*'https://example.org') ;;
+    *'--proto =http,https --proto-redir =http,https '*'https://store.supercell.com/brawlstars')
+      case "$*" in *'--interface opera0 -4 --noproxy '*)
+        touch "$FSR_RUN/opera-path" ;;
+      esac ;;
     *) exit 1 ;;
   esac
   file= direct=direct
@@ -132,6 +136,13 @@ probe 403 'access denied' 451
 jq -e '.possible_geoblock and (.geoblock|not) and .warp_geoblock and (.opera_geoblock|not)
   and .checks[4].id=="opera" and .checks[4].status=="ok" and .checks[4].http_code=="200"' "$box/json" >/dev/null
 [ -e "$FSR_RUN/used-opera" ]
+for input in '{"domain":"store.supercell.com","path":"/brawlstars"}' \
+  '{"domain":"https://store.supercell.com/brawlstars?private-marker=1#frag"}'; do
+  cgi POST probe_site "$input"
+  jq -e '.ok and .domain=="store.supercell.com" and .possible_geoblock and .checks[4].status=="ok"' "$box/json" >/dev/null
+  if grep -Fq private-marker "$box/json"; then exit 1; fi
+  rm "$FSR_RUN/opera-path"
+done
 echo 'private-marker block access from your country' > "$FSR_RUN/opera.body"
 probe 451 'unavailable' 200
 jq -e '.possible_geoblock and .opera_geoblock and .checks[4].status=="warn"' "$box/json" >/dev/null

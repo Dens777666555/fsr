@@ -54,7 +54,7 @@ int main(int argc, char **argv) {
     }
 
     if (!access("endpoint", F_OK))
-        puts("MAIN : 21:12:36 main.go:1081: INFO Selected endpoint address: 45.60.12.34:443");
+        puts("MAIN    : 2026/12/27 21:12:36 main.go:1026: INFO     Selected endpoint address: 45.60.12.34:443");
     else
         puts("Selected endpoint address: private-fixture");
     fflush(stdout);

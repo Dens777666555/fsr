@@ -456,6 +456,12 @@ OBSERVE
     done
     cgi POST opera_scope '{"scope":"broken"}'
     expect_failure 400
+    for body in '{"content":"x.example/evil"}' '{"content":"10.0.0.1"}' '{"content":false}' '{"content":"evil\u0000.test"}'; do
+      cgi POST presets "$(printf '%s' "$body" | jq -c '.name="geo_exit"')"
+      expect_failure 400
+    done
+    token=wrong cgi POST presets '{"name":"geo_exit","content":""}'
+    expect_failure 403
     token=wrong cgi POST opera_geo_add '{"domains":["store.supercell.com"]}'
     expect_failure 403
     mkdir "$FSR_RUN/update.lock"
@@ -515,7 +521,7 @@ OBSERVE
     confirm_change
     [ "$(grep -cx store.supercell.com "$FSR_PRESETS/geo_exit.list")" = 1 ]
     [ "$(ip rule show | grep -c '^1495:.*93.184.216.34')" = 1 ]
-    [ "$(ip rule show | grep -c '^1485:')" = 1 ]
+    [ "$(ip rule show | grep -c '^1485:.*to .*iif lo lookup')" = 3 ]
     cgi POST opera_scope '{"scope":"all"}'
     jq -e '.opera.effective_scope=="all" and .opera.via_warp' "$box/json" >/dev/null
     confirm_change
@@ -525,6 +531,26 @@ OBSERVE
     cgi POST opera_scope '{"scope":"geo"}'
     confirm_change
     check_route usque0
+
+    # A deliberate removal through the existing editor must take effect immediately.
+    cgi GET presets
+    jq -e '.ok and (.lists.geo_exit|contains("store.supercell.com"))' "$box/json" >/dev/null
+    cgi POST presets '{"name":"geo_exit","content":""}'
+    confirm_change
+    [ "$(stat -c '%a' "$FSR_PRESETS/geo_exit.list")" = 600 ]
+    if ip rule show | grep -q '^1495:.*93.184.216.34'; then exit 1; fi
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev wan-test'
+    cgi POST presets '{"name":"geo_exit","content":"# example\nstore.supercell.com"}'
+    confirm_change
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    fsr_set_conf OPERA_VIA_WARP 0
+    "$routes" sync
+    [ ! -e "$FSR_RUN/opera-warp.applied" ]
+    ip route get 45.60.12.34 | grep -q 'dev wan-test'
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    fsr_set_conf OPERA_VIA_WARP 1
+    "$routes" sync
+    ip route get 45.60.12.34 | grep -q 'dev usque0 .*src 172.16.0.2'
 
     # A dead WARP with its link still up must not capture Opera itself.
     rm "$FSR_RUN/working"
@@ -553,6 +579,9 @@ OBSERVE
     ip route get 45.60.12.34 | grep -q 'dev usque0 .*src 172.16.0.2'
     svc="$(awk 'NR==1 {print $4}' "$FSR_RUN/opera-warp.applied")"
     ip route add 45.60.12.34/32 dev wan-test table "$svc" metric 903
+    # A peer reusing the table cannot divert unrelated router traffic.
+    ip route add default dev br-lan table "$svc" metric 972
+    ip route get 93.184.216.34 | grep -q 'dev wan-test'
     cgi POST opera_enable '{"enable":0}'
     confirm_change
     check_stopped
@@ -563,6 +592,7 @@ OBSERVE
     if ip route show table "$svc" | grep -q usque0; then exit 1; fi
     ip route show | grep -q '77.111.244.0/22 dev wan-test .*metric 947'
     ip rule del from 192.0.2.50 to 203.0.113.1 lookup 198 priority 1495
+    ip route del default dev br-lan table "$svc" metric 972
     ip route del 45.60.12.34/32 dev wan-test table "$svc" metric 903
     ip route del 77.111.244.0/22 dev wan-test metric 947
     echo "PASS: $TEST_PLATFORM geo isolation, live service sources, route recovery and peer-safe cleanup"

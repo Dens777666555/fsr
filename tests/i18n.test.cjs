@@ -125,12 +125,13 @@ test("every router check has a localized title and explanation selected by ID", 
 test("Opera Proxy, platform, CGI failures and uhttpd details in all five languages", () => {
   const raw = Array.from(read("www/cgi-bin/api.cgi").matchAll(/api_error "[^"]+" \w+ "([^"]+)"/g), m => m[1]);
   assert.ok(raw.length >= 8);
-  const region = html.match(/<select id="operaRegion"[\s\S]*?<\/select>/)[0];
+  const region = html.slice(html.indexOf('id="operaRegion"'),html.indexOf('id="operaScope"'));
   for (const lang of languages) {
     const { t, message, check } = load(lang);
     for (const code of ["EU", "AM", "AS"]) {
-      assert.ok(region.includes('value="' + code + '" data-i18n="opera' + code + '"'));
-      assert.match(t("opera" + code), new RegExp("\\(" + code + "\\)"));
+      assert.ok(region.includes('data-act="opera_region" data-v1="' + code + '"'));
+      assert.ok(region.includes('data-i18n="opera' + code + '"'));
+      assert.match(t("opera" + code), new RegExp("\\(" + {EU:"NL",AM:"US",AS:"SG"}[code] + "\\)"));
     }
     assert.match(t("platformOpenWrt"), /OpenWrt/);
     assert.match(t("platformKeenetic"), /Keenetic/);
@@ -456,14 +457,63 @@ test("WARP pills ignore stale up/colo and Opera distinguishes standby, fallback 
     Object.assign(op, { running: true, fallback_active: true, active_region: "AM" });
     renderOpera();
     assert.equal($("operaStatus").textContent, t("operaReserveLive") + " · AM");
-    assert.equal($("operaToggle").textContent, t("operaManual"));
+    assert.equal($("operaToggle")["aria-checked"],"false");
+    assert.equal($("operaToggleLabel").textContent, t("operaManual"));
     Object.assign(op, { enabled: 1, fallback_active: false });
     renderOpera();
-    assert.equal($("operaToggle").textContent, t("operaDisable"));
+    assert.equal($("operaToggle")["aria-checked"],"true");
+    assert.equal($("operaToggleLabel").textContent, t("on"));
     u.managed = false;
     renderWarpControls();
     assert.equal($("warpProbe").disabled, true);
     assert.equal($("warpProbeHint").textContent, t("apiFsrManaged"));
+  }
+});
+
+
+test("one foreign exit switch, three region buttons, geo and all preserve active scope in all five locales", async () => {
+  const card=html.slice(html.indexOf('id="operaCard"'),html.indexOf('id="procSumLbl"'));
+  assert.doesNotMatch(card, /on(?:click|change|input)=/i);
+  assert.match(card, /id="operaToggle"[^>]*role="switch"/);
+  assert.match(html, /data-act="opera_settings"/);
+  for (const lang of languages) {
+    const { $, u, op, env, actions, t, renderOpera, transportAction }=controls(lang);
+    renderOpera();
+    assert.ok($("operaToggle").hidden && !$("operaInstallButton").hidden);
+    assert.equal($("operaInstallButton").textContent,t("operaInstallButton"));
+    Object.assign(op,{installed:true,scope:"geo",geo_count:2});
+    await transportAction("opera_region","AM");
+    assert.equal($("operaRegionAM")["aria-pressed"],"true");
+    await transportAction("opera_scope","all");
+    assert.equal($("operaScopeAll")["aria-pressed"],"true");
+    assert.equal(actions.length,0);
+    const active={...op,enabled:1,active_region:"AM",region:"AM",scope:"all",effective_scope:"all",
+      running:true,mode:"transparent",tun_up:true,routes_ready:true,via_warp:true,geo_routed:2};
+    env.reply={ok:true,opera:active};
+    await transportAction("opera_toggle");
+    assert.deepEqual(actions[0],["opera_toggle",{enable:1,region:"AM",scope:"all"}]);
+    assert.equal($("operaToggle")["aria-checked"],"true");
+    assert.ok($("operaStatus").textContent.includes(t("operaAM")));
+    assert.match($("operaStatus").textContent,/WARP/);
+    assert.ok($("operaCount").textContent.includes("2"));
+    env.reply={ok:true,opera:{...active,effective_scope:"geo",scope:"geo"}};
+    await transportAction("opera_scope","geo");
+    assert.deepEqual(actions[1],["opera_scope",{scope:"geo"}]);
+    assert.equal($("operaScopeGeo")["aria-pressed"],"true");
+    env.lastStatus.active_tunnel="usque0";
+    renderOpera();
+    assert.equal($("operaMode").textContent,t("geoSplit"));
+    Object.assign(env.lastStatus.opera,{via_warp:false,effective_scope:"all"});
+    u.fail_open=true;
+    renderOpera();
+    assert.ok($("operaStatus").textContent.includes(t("geoDirect",t("operaAM"))));
+    assert.equal($("operaMode").textContent,t("geoFailOpen"));
+    assert.equal($("operaScopeGeo")["aria-pressed"],"true");
+    env.lastStatus.rollback_armed=true;
+    renderOpera();
+    await transportAction("opera_region","EU");
+    assert.equal(actions.length,2);
+    assert.ok($("operaToggle").disabled && $("operaRegionEU").disabled && $("operaScopeAll").disabled);
   }
 });
 
@@ -545,10 +595,10 @@ test("transport buttons are delegated, apply the measured result and configure O
     await transportAction("opera_install");
     assert.equal($("operaInstall").textContent, t("operaNoHash"));
     assert.equal($("operaInstallButton").hidden, true);
-    $("operaRegion").value = "AS";
+    await transportAction("opera_region","AS");
     env.reply = { ok: true, armed: true, opera: { ...p.op, installed: true, auto_fallback: 1, region: "AS" } };
     await transportAction("opera_auto_fallback");
-    assert.deepEqual(actions[4], ["opera_auto_fallback", { enable: 1, region: "AS" }]);
+    assert.deepEqual(actions[4], ["opera_auto_fallback", { enable: 1, region: "AS", scope: "geo" }]);
   }
 });
 
@@ -792,7 +842,7 @@ test("Opera shows the current step, localized cause, bounded text and the actual
       endpoints_timeout: "operaEndpointsTimeout", region_unavailable: "operaRegionUnavailable",
       port_busy: "operaPortBusy", tun_failed: "operaTunFailed", start_failed: "operaStartFailed"
     })) {
-      $("operaRegion").value = "AM";
+      await transportAction("opera_region","AM");
       env.reply = new Promise(resolve => { finish = resolve; });
       const launch = transportAction("opera_toggle");
       assert.equal($("operaStep").textContent, t("operaStarting", "AM"));
@@ -897,7 +947,7 @@ test("selfcheck only recommends applicable actions for failed probes or a zero-r
     show("warp_trace", "fail");
     env.reply = { ok: true, opera: { ...ready, enabled: 1, running: true, mode: "local_proxy" } };
     await runRecommendation("sc_opera_enable");
-    assert.deepEqual(actions[1], ["opera_toggle", { enable: 1, region: "EU" }]);
+    assert.deepEqual(actions[1], ["opera_toggle", { enable: 1, region: "EU", scope: "geo" }]);
     assert.equal($("operaStep").textContent, env.t("operaLocalStarted", "EU"));
     u.managed = true;
     show("warp", "fail");
@@ -1366,16 +1416,17 @@ test("winter snowball targets only the active cell, once per change, and keeps t
 
 
 // Run the same queue and renderer as the modal with no network or browser dependencies.
-function probeFixture(lang, post) {
+function probeFixture(lang, post, real=false) {
   const el = {};
   const $ = id => el[id] ||= {value:"", innerHTML:"", textContent:"", focus(){}, select(){},
     classList:{add(){this.open=true;},remove(){this.open=false;},contains(){return this.open;}}};
   const {t, message} = load(lang);
   let singles = [];
   const env = {window:{loadPresets(){}}, document:{activeElement:null}, $, t, message, apiPost:post,
+    lastStatus:{usque:{up:true},opera:{installed:true}}, transportBusy:"", operaVerified:null, SC_ICONS:{},
     setTimeout, clearTimeout, AbortController, toast(){}, poll(){}, requestError:()=>t("addError"),
     renderSiteProbe:r=>singles.push(r), esc:s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")};
-  vm.runInNewContext(panelPart("const siteServices =", "function renderSiteProbe"), env);
+  vm.runInNewContext(panelPart("const siteServices =", real ? "window.applyProbeWarp =" : "function renderSiteProbe"), env);
   env.window.openProbeModal();
   const run = value => { $("probeDomainInp").value=value; return env.window.runSiteProbe(); };
   return {...env, run, singles, result:()=>$("probeResultBox").innerHTML};
@@ -1420,6 +1471,101 @@ test("13 built-in service sets are searchable, while ordinary sites keep the sin
   assert.equal(p.singles.length,3);
   assert.equal(calls.length,0);
   assert.doesNotMatch(html.slice(html.indexOf('id="probeModal"'),html.indexOf('id="fsrDiagModal"')),/\son\w+=/);
+});
+
+
+test("Opera probe and geo action are scoped, deduplicated, localized and bound to the measured domain",async()=>{
+  for (const lang of languages) {
+    const calls=[];
+    const p=probeFixture(lang,async(a,b)=>{
+      if(a==="probe_site"){
+        if (b.domain==="store.supercell.com") assert.equal(b.path,"/brawlstars");
+        else assert.equal(b.path,undefined);
+        const bad=b.domain==="store.supercell.com" || b.domain.startsWith("https:");
+        const result=siteSample(bad?"store.supercell.com":b.domain,
+          {direct:bad?"warn":"ok",code:bad?"403":"200",warp:"warn",exit:"451",action:bad?"denied":"ok",
+           geoblock:false,warp_geoblock:true,possible_geoblock:bad});
+        result.checks.push({id:"opera",status:"ok",http_code:"200",detail:'<img src=x onerror=alert(1)>'});
+        return result;
+      }
+      calls.push([a,JSON.parse(JSON.stringify(b))]);
+      return {ok:true,opera:{installed:true,enabled:1,geo_count:1,via_warp:true}};
+    },true);
+    await p.run("brawl");
+    assert.ok(p.result().includes(p.t("geoOpen")),lang);
+    assert.match(p.result(),/opera0|Opera/);
+    assert.doesNotMatch(p.result(),/<img |extra\.example/);
+    assert.equal(calls.length,0);
+    await Promise.all([p.applyGeoExit(),p.applyGeoExit()]);
+    await p.applyGeoExit();
+    assert.deepEqual(calls,[["opera_geo_add",{domains:["store.supercell.com"]}]]);
+    assert.ok(p.result().includes(p.t("geoSaved",1)));
+    assert.doesNotMatch(p.result(),/data-act="probe_geo"/);
+    await p.run("https://store.supercell.com/brawlstars");
+    assert.match(p.result(),/data-act="probe_geo"/);
+    assert.ok(p.result().includes(p.t("geoOperaCheck")));
+    assert.doesNotMatch(p.result(),/data-act="probe_warp"/);
+    assert.doesNotMatch(p.result(),/<img /);
+    await p.applyGeoExit();
+    assert.deepEqual(calls.at(-1),["opera_geo_add",{domains:["store.supercell.com"]}]);
+    assert.equal(calls.length,2);
+  }
+});
+
+test("an active EU route explains the exact change and avoids duplicate routing advice",async()=>{
+  for (const lang of languages) {
+    let live=false;
+    const p=probeFixture(lang,async(a,b)=>{
+      const result=siteSample(b.domain,{direct:"warn",code:"403",in_geo:live,action:"geoblock",recommendation:"GENERIC"});
+      result.checks.push({id:"opera",status:"ok",http_code:"200"});
+      return result;
+    },true);
+    Object.assign(p.lastStatus.opera,{active_region:"EU",via_warp:true,routes_ready:true,effective_scope:"geo"});
+    await p.run("chatgpt.com");
+    assert.ok(p.result().includes(p.t("geoListHint")),lang);
+    assert.ok(!p.result().includes(p.t("geoActionHint")));
+    assert.doesNotMatch(p.result(),/GENERIC/);
+    live=true;
+    await p.run("chatgpt.com");
+    assert.ok(p.result().includes(p.t("geoAlready")));
+    assert.doesNotMatch(p.result(),/GENERIC|data-act="probe_(geo|warp)"/);
+  }
+});
+
+test("a geo click may install once, never includes siblings or CDN, and stops after an error or close",async()=>{
+  const d="store.supercell.com", posts=[];
+  const blocked=()=>siteSample(d,{direct:"warn",code:"451",action:"geoblock",geoblock:true});
+  let answer=blocked();
+  const p=probeFixture("en",async(a,b)=>{
+    if (a==="probe_site") return answer;
+    posts.push(a);
+    return a==="opera_install" ? {ok:true,verified:true,opera:{installed:true}} : {ok:false,error:"route error"};
+  },true);
+  p.lastStatus.opera.installed=false;
+  for (const opts of [{domain:"other.example"},{in_geo:true},{ok:false},{possible_geoblock:false,geoblock:false,checks:[]}]){
+    answer={...blocked(),...opts};
+    await p.run(d);
+    assert.doesNotMatch(p.result(), /data-act="probe_geo"/);
+    await p.applyGeoExit();
+  }
+  assert.deepEqual(posts,[]);
+  answer=blocked();
+  await p.run(d);
+  await p.applyGeoExit();
+  assert.deepEqual(posts,["opera_install","opera_geo_add"]);
+  assert.ok(p.result().includes(p.t("addError")));
+  let finish;
+  const q=probeFixture("en",async(a)=>{
+    if(a==="probe_site")return blocked();
+    assert.equal(a,"opera_install");
+    return new Promise(resolve=>{finish=resolve;});
+  },true);
+  q.lastStatus.opera.installed=false;
+  await q.run(d);
+  const pending=q.applyGeoExit();
+  q.window.closeProbeModal();
+  finish({ok:true,opera:{installed:true}});
+  await pending;
 });
 
 test("Fortnite is sequential, reports partial failures and only writes confirmed catalog domains once", async () => {
@@ -2023,7 +2169,7 @@ test("only successful service changes schedule a single trailing 3500 ms check w
   assert.equal(timers.size,0);
   env.reply={ok:true};
   for(const action of ["toggle","smartdns","set_tg_backend","warp_apply","set_warp_sni","set_transport",
-    "opera_toggle","opera_enable","opera_auto_fallback","opera_region","d2k_start","d2k_stop","d2k_restart"]) {
+    "opera_toggle","opera_enable","opera_auto_fallback","opera_region","opera_scope","opera_geo_add","d2k_start","d2k_stop","d2k_restart"]) {
     await env.apiPost(action);
     assert.equal(timers.size,1,action);
     advance(300);

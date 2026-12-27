@@ -1023,7 +1023,7 @@ case "$ACTION" in
     if [ "$BK" = d2ktg ]; then require_d2k; fi ;;
 esac
 case "$ACTION" in
-  backup|opera_status|opera_enable|opera_region|opera_scope|opera_geo_add|opera_auto_fallback|opera_install|\
+  backup|presets|opera_status|opera_enable|opera_region|opera_scope|opera_geo_add|opera_auto_fallback|opera_install|\
   warp_countries|warp_exit_test|warp_exit_apply|warp_donor_delete|warp_cli_install|\
   set_warp_sni|warp_probe|warp_apply|warp_migrate_test|\
   fsr_update_install|usque_update_install|smartdns_update_install) ;;
@@ -1623,6 +1623,11 @@ EOF
     # Probe simple URL paths too (notably /brawlstars). Never persist a
     # query, fragment or credentials, and never treat a path as a preset.
     PAGE="https://$DOM"
+    # The Brawl Stars catalog entry checks the same page as the game link.
+    # Keep this hint deliberately narrower than the manually pasted URL.
+    if [ "$RAW_D" = store.supercell.com ] && [ "$(printf '%s' "$BODY" | jq -r '.path // ""' 2>/dev/null)" = /brawlstars ]; then
+      PAGE="$PAGE/brawlstars"
+    fi
     _input="${RAW_D#*://}"
     case "$_input" in
       */*)
@@ -1681,8 +1686,8 @@ EOF
       DIR_CODE="000"
       DIR_DET="сейчас идёт через WARP ($IFACE) — для прямой проверки верните сайт в D2K"
     else
-      DIR_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null; printf ' rc=%d' "$?")"
-      DIR_CODE="$(printf '%s' "$DIR_OUT" | awk '{print $1}')"
+      DIR_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' -4 --noproxy '*' -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null; printf ' rc=%d' "$?")"
+      DIR_CODE="$(printf '%s\n' "$DIR_OUT" | awk '{print ($1 ~ /^[1-5][0-9][0-9]$/ ? $1 : "000"); exit}')"
       DIR_MS="$(printf '%s' "$DIR_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
       DIR_SZ="$(printf '%s' "$DIR_OUT" | awk '{print $3}')"
       DIR_RC="$(printf '%s' "$DIR_OUT" | awk -F'rc=' '{print $2}')"
@@ -1710,8 +1715,8 @@ EOF
     CDN_DOMS=""
     if ip link show "$IFACE" >/dev/null 2>&1; then
       : > "$_html_tmp"
-      W_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface "$IFACE" -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null; printf ' rc=%d' "$?")"
-      WARP_CODE="$(printf '%s' "$W_OUT" | awk '{print $1}')"
+      W_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface "$IFACE" -4 --noproxy '*' -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null; printf ' rc=%d' "$?")"
+      WARP_CODE="$(printf '%s\n' "$W_OUT" | awk '{print ($1 ~ /^[1-5][0-9][0-9]$/ ? $1 : "000"); exit}')"
       WARP_MS="$(printf '%s' "$W_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
       WARP_SZ="$(printf '%s' "$W_OUT" | awk '{print $3}')"
       WARP_RC="$(printf '%s' "$W_OUT" | awk -F'rc=' '{print $2}')"
@@ -1756,7 +1761,7 @@ EOF
         -4 --noproxy '*' -sL -o "$_html_tmp" --max-filesize 524288 \
         -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null)"
       _opera_rc=$?
-      OP_CODE="$(printf '%s' "$_opera_out" | awk '{print $1}')"
+      OP_CODE="$(printf '%s\n' "$_opera_out" | awk '{print ($1 ~ /^[1-5][0-9][0-9]$/ ? $1 : "000"); exit}')"
       OP_MS="$(printf '%s' "$_opera_out" | awk '{printf "%d", ($2+0)*1000}')"
       if [ "$OP_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then OP_GEO=1; fi
       OP_DET="HTTP ${OP_CODE:-000} · ${OP_MS:-0} мс"
@@ -2269,6 +2274,32 @@ EOF
       set -f
       BODY="$(read_post_body)"
       FILE="$(printf '%s' "$BODY" | jq -r '.name // ""' 2>/dev/null)"
+      if [ "$FILE" = geo_exit ]; then
+        TARGET="$FSR_PRESETS/geo_exit.list"
+        [ -d "$FSR_PRESETS" ] && [ ! -L "$FSR_PRESETS" ] && [ ! -L "$TARGET" ] &&
+          { [ ! -e "$TARGET" ] || [ -f "$TARGET" ]; } || config_error
+        CONTENT="$(printf '%s' "$BODY" | jq -ser '
+          select(length==1) | .[0] | select(.name=="geo_exit") | .content
+          | select(type=="string" and all(explode[]; .==9 or .==10 or .>=32))' 2>/dev/null)" ||
+          api_error "400 Bad Request" bad_input "Invalid geo domains"
+        printf '%s\n' "$CONTENT" | fsr_geo_filter >/dev/null ||
+          api_error "400 Bad Request" bad_input "Invalid geo domains"
+        [ ! -f "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
+        require_checkpoint_and_arm "Перед правкой geo_exit.list"
+        TMP="$(mktemp "$TARGET.tmp.XXXXXX")" || config_error
+        if ! { printf '%s\n' "$CONTENT" > "$TMP" && chmod 600 "$TMP" && mv -f "$TMP" "$TARGET"; }; then
+          rm -f "$TMP"
+          config_error
+        fi
+        if fsr_opera_tun_up && ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
+          api_error "502 Bad Gateway" route_failed "List saved. Applying routes failed."
+        fi
+        fsr_log "preset updated: geo_exit.list"
+        response_headers
+        printf '{"ok":true,"name":"geo_exit","armed":true,"arm_token":"%s"}\n' "$_atok"
+        exit 0
+      fi
+      DEFER_HEADERS=0; header_json
       CONTENT="$(printf '%s' "$BODY" | jq -r '.content // ""' 2>/dev/null)"
       case "$FILE" in
         custom|exclude_clients) ;;
@@ -2311,10 +2342,11 @@ EOF
       fsr_log "preset updated: $FILE.list"
       printf '{"ok":true,"name":"%s","armed":true,"arm_token":"%s"}\n' "$FILE" "$_atok"
     else
+      response_headers
       NAME="$(query_param name)"
       case "$NAME" in
-        telegram|youtube|iptv|custom|exclude_clients)
-          CONTENT="$(cat "$FSR_PRESETS/$NAME.list" 2>/dev/null || echo '')"
+        telegram|youtube|iptv|custom|exclude_clients|geo_exit)
+          CONTENT="$( [ ! -L "$FSR_PRESETS/$NAME.list" ] && cat "$FSR_PRESETS/$NAME.list" 2>/dev/null || echo '')"
           printf '{"ok":true,"name":"%s","content":%s}\n' "$NAME" "$(printf '%s' "$CONTENT" | jq -Rs .)"
           ;;
         *)
@@ -2322,10 +2354,10 @@ EOF
           E_EXCL="$(list_entries_json "$FSR_PRESETS/exclude_clients.list")"
           printf '{"ok":true,"lists":{'
           first=1
-          for n in telegram youtube iptv custom exclude_clients; do
+          for n in telegram youtube iptv custom exclude_clients geo_exit; do
             [ "$first" = 1 ] || printf ','
             first=0
-            c="$(cat "$FSR_PRESETS/$n.list" 2>/dev/null || echo '')"
+            c="$( [ ! -L "$FSR_PRESETS/$n.list" ] && cat "$FSR_PRESETS/$n.list" 2>/dev/null || echo '')"
             printf '"%s":%s' "$n" "$(printf '%s' "$c" | jq -Rs .)"
           done
           printf '},"entries":{"custom":%s,"exclude_clients":%s}}\n' "$E_CUSTOM" "$E_EXCL"

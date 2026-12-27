@@ -480,6 +480,10 @@ fsr_geo_domains() (
   [ ! -L "$_list" ] || exit 1
   [ -e "$_list" ] || exit 0
   [ -f "$_list" ] && [ -r "$_list" ] || exit 1
+  fsr_geo_filter < "$_list"
+)
+
+fsr_geo_filter() {
   LC_ALL=C awk '
     {sub(/#.*/, ""); sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, ""); host=tolower($0)}
     !length(host) || seen[host]++ {next}
@@ -490,8 +494,8 @@ fsr_geo_domains() (
         if (length(labels[i])>63 || labels[i]!~/^[a-z0-9-]+$/ || labels[i]~/^-|-$/) exit 1
       }
       print host
-    }' "$_list"
-)
+    }'
+}
 
 # A snapshot is published only after every present file has been copied.
 # Recompute the inventory locally instead of following paths in a manifest.

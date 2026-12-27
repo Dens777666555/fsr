@@ -20,7 +20,8 @@ fsr_public_v4() {
 
 fsr_opera_endpoint() (
   case "$1" in
-    *'Selected endpoint address: '*) addr="${1##*Selected endpoint address: }" ;;
+    'Selected endpoint address: '*|'MAIN '*': '*'Selected endpoint address: '*)
+      addr="${1#*Selected endpoint address: }" ;;
     *) exit 1 ;;
   esac
   port="${addr##*:}"
@@ -56,9 +57,12 @@ fsr_opera_destinations() (
 )
 
 fsr_service_rule_live() {
-  printf '%s\n' "$2" | awk -v t="$1" '
-    $1=="1485:" && $2=="from" && $3=="all" && $4=="iif" && $5=="lo" &&
-    $6=="lookup" && $7==t && NF==7 {found=1} END {exit !found}'
+  printf '%s\n' "$2" | awk -v t="$1" -v dst="$3" '
+    $1=="1485:" && $2=="from" && $3=="all" && $4=="to" &&
+    $6=="iif" && $7=="lo" && $8=="lookup" && $9==t && NF==9 {
+      sub(/\/32$/, "", $5)
+      if ($5==dst) found=1
+    } END {exit !found}'
 }
 
 # Match the entire route, including preferred source and our private metric.
@@ -82,13 +86,16 @@ fsr_opera_service_ready() (
   [ -s "$ledger" ] && [ ! -L "$ledger" ] && [ -n "$1" ] || exit 1
   read -r _ _ _ table < "$ledger" || exit 1
   case "$table" in 19[0-9]) ;; *) exit 1 ;; esac
-  targets="$(fsr_opera_destinations)" || exit 1
-  expected="$(for dest in $targets; do printf '%s %s %s %s\n' "$dest" "$USQUE_IFACE" "$1" "$table"; done
-    printf 'rule lo 1485 %s\n' "$table")"
-  rules="$(ip rule show 2>/dev/null)" || exit 1
-  [ "$(cat "$ledger")" = "$expected" ] && fsr_service_rule_live "$table" "$rules" || exit 1
-  routes="$(fsr_table_routes "$table")" || exit 1
-  for dest in $targets; do fsr_service_route_live "$routes" "$dest" "$USQUE_IFACE" "$1" || exit 1; done
+  if [ "$#" -gt 1 ]; then targets="$2"; else targets="$(fsr_opera_destinations)" || exit 1; fi
+  expected="$(for dest in $targets; do
+    printf '%s %s %s %s\nrule %s 1485 %s\n' "$dest" "$USQUE_IFACE" "$1" "$table" "$dest" "$table"
+  done)"
+  [ "$(cat "$ledger")" = "$expected" ] || exit 1
+  rules="$(ip rule show 2>/dev/null)" && routes="$(fsr_table_routes "$table")" || exit 1
+  for dest in $targets; do
+    fsr_service_rule_live "$table" "$rules" "$dest" &&
+      fsr_service_route_live "$routes" "$dest" "$USQUE_IFACE" "$1" || exit 1
+  done
 )
 
 fsr_opera_service_clear() (
@@ -98,18 +105,20 @@ fsr_opera_service_clear() (
   [ -f "$ledger" ] && [ -r "$ledger" ] || exit 1
   while read -r dest dev src table; do
     case "$table" in 19[0-9]) ;; *) exit 1 ;; esac
+    target="$dest"
+    if [ "$dest" = rule ]; then target="$dev"; fi
+    case "$target" in
+      77.111.244.0/22|185.26.182.0/24) ;;
+      *) [ -n "$target" ] && [ "$(printf '%s\n' "$target" | fsr_public_v4)" = "$target" ] || exit 1 ;;
+    esac
     if [ "$dest" = rule ]; then
-      [ "$dev $src" = "lo 1485" ] || exit 1
+      [ "$src" = 1485 ] || exit 1
       rules="$(ip rule show 2>/dev/null)" || exit 1
-      if fsr_service_rule_live "$table" "$rules"; then
-        ip rule del iif lo lookup "$table" priority 1485 || exit 1
+      if fsr_service_rule_live "$table" "$rules" "$target"; then
+        ip rule del to "$target" iif lo lookup "$table" priority 1485 || exit 1
       fi
       continue
     fi
-    case "$dest" in
-      77.111.244.0/22|185.26.182.0/24) ;;
-      *) [ -n "$dest" ] && [ "$(printf '%s\n' "$dest" | fsr_public_v4)" = "$dest" ] || exit 1 ;;
-    esac
     fsr_valid_ifname "$dev" && [ "$dev" != opera0 ] && fsr_valid_ipv4_or_cidr "$src" || exit 1
     routes="$(fsr_table_routes "$table")" || exit 1
     if fsr_service_route_live "$routes" "$dest" "$dev" "$src"; then
@@ -128,11 +137,18 @@ fsr_opera_service_sync() (
     fsr_opera_service_clear
     exit $?
   fi
-  fsr_opera_service_ready "$src" && exit 0
-  fsr_opera_service_clear || exit 1
-  table="$(fsr_choose_route_table "$ROUTE_TABLE")" || exit 1
   targets="$(fsr_opera_destinations)" || exit 1
-  (set -C; : > "$ledger") || exit 1
+  fsr_opera_service_ready "$src" "$targets" && exit 0
+  set -- $targets
+  if [ "$#" = 3 ] && fsr_opera_service_ready "$src" "$1 $2"; then
+    # Discovery just completed. Keep the two working bootstrap routes live.
+    read -r _ _ _ table < "$ledger" || exit 1
+    targets="$3"
+  else
+    fsr_opera_service_clear || exit 1
+    table="$(fsr_choose_route_table "$ROUTE_TABLE")" || exit 1
+    (set -C; : > "$ledger") || exit 1
+  fi
   trap 'fsr_opera_service_clear || fsr_log "Opera: incomplete service route cleanup"' 0
   trap 'exit 1' HUP INT TERM
   for dest in $targets; do
@@ -141,12 +157,14 @@ fsr_opera_service_sync() (
       ip route del "$dest" dev "$USQUE_IFACE" src "$src" table "$table" metric 19901
       exit 1
     }
+    # Scope each lookup to its own destination as well as the local origin.
+    # Even a peer adding a default to this table cannot capture other traffic.
+    ip rule add to "$dest" iif lo lookup "$table" priority 1485 || exit 1
+    printf 'rule %s 1485 %s\n' "$dest" "$table" >> "$ledger" || {
+      ip rule del to "$dest" iif lo lookup "$table" priority 1485
+      exit 1
+    }
   done
-  ip rule add iif lo lookup "$table" priority 1485 || exit 1
-  printf 'rule lo 1485 %s\n' "$table" >> "$ledger" || {
-    ip rule del iif lo lookup "$table" priority 1485
-    exit 1
-  }
   trap - 0 HUP INT TERM
 )
 
