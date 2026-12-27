@@ -46,29 +46,30 @@ jobs:
             export FSR_TUN_LAB=1
             exec "$1" -test.run "^TestLinux(Tun|OpenVPN|OpenVPNRSA)$" -test.timeout 120s -test.v
           ' sh "$RUNNER_TEMP/warp-net-test"
+      - name: Check out the SoftEther stable server for interoperability tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SoftEtherVPN/SoftEtherVPN_Stable
+          ref: ed17437af9719ac66acab30faa29e375d613c35f # v4.44-9807-rtm
+          persist-credentials: false
+          path: softether-lab
       - name: SoftEther OpenVPN over direct TCP and private WARP
         run: |
-          # Only the management client is installed. Extract the server without
-          # installing a service or exposing a listener on the Actions runner.
-          sudo apt-get install -y -qq --no-install-recommends softether-vpncmd
-          cd "$RUNNER_TEMP"
-          mkdir softether-lab
-          cd softether-lab
-          apt-get download softether-vpnserver
-          dpkg-deb -x ./softether-vpnserver_*.deb root
-          server="$PWD/root/usr/libexec/softether/vpnserver/vpnserver"
-          test -x "$server"
+          # Build only the server and its management client. No system service,
+          # host listener or public VPN Gate server is needed.
+          sudo apt-get install -y -qq --no-install-recommends libssl-dev libreadline-dev libncurses-dev zlib1g-dev
+          cd "$GITHUB_WORKSPACE/softether-lab"
+          mkdir -p tmp/as tmp/objs/Mayaqua tmp/objs/Cedar bin/vpnserver bin/vpncmd
+          make -s -j2 -f src/makefiles/linux_64bit.mak CC="gcc -std=gnu11" bin/vpnserver/vpnserver bin/vpncmd/vpncmd
           sudo unshare --net --mount --pid --fork --mount-proc -- sh -ec '
             umask 077
-            for dir in /run /var/lib /var/log; do
-              mount -t tmpfs -o mode=755 tmpfs "$dir"
-              mkdir "$dir/softether"
-            done
+            ulimit -c 0
             ip link set lo up
             ip address add 1.0.0.1/32 dev lo
-            export FSR_TUN_LAB=1 FSR_SOFTETHER_LAB="$1"
-            exec "$2" -test.run "^TestLinuxSoftEther$" -test.timeout 90s -test.v
-          ' sh "$server" "$RUNNER_TEMP/warp-net-test"
+            export FSR_TUN_LAB=1 FSR_SOFTETHER_LAB="$PWD/bin/vpnserver/vpnserver"
+            export PATH="$PWD/bin/vpncmd:$PATH"
+            exec "$1" -test.run "^TestLinuxSoftEther$" -test.timeout 90s -test.v
+          ' sh "$RUNNER_TEMP/warp-net-test"
       - name: Cross-compile Linux binaries
         run: |
           make all

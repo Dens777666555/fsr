@@ -26,13 +26,13 @@ func TestLinuxSoftEther(t *testing.T) {
 	if os.Geteuid() != 0 || os.Getenv("FSR_TUN_LAB") != "1" {
 		t.Fatal("requires disposable privileged namespace")
 	}
-	cmd := func(bin string, args ...string) bool {
+	cmd := func(bin string, args ...string) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 		defer cancel()
-		return exec.CommandContext(ctx, bin, args...).Run() == nil
+		return exec.CommandContext(ctx, bin, args...).Run()
 	}
-	if !cmd(server, "start") {
-		t.Fatal("SoftEther did not start")
+	if err := cmd(server, "start"); err != nil {
+		t.Fatalf("SoftEther did not start (%v)", err)
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -40,7 +40,7 @@ func TestLinuxSoftEther(t *testing.T) {
 		exec.CommandContext(ctx, server, "stop").Run()
 	})
 	const control = "127.0.0.1:5555"
-	for limit := time.Now().Add(10 * time.Second); !cmd("vpncmd", control, "/SERVER", "/CMD", "ServerInfoGet"); {
+	for limit := time.Now().Add(10 * time.Second); cmd("vpncmd", control, "/SERVER", "/CMD", "ServerInfoGet") != nil; {
 		if time.Now().After(limit) {
 			t.Fatal("SoftEther administration socket not ready")
 		}
@@ -53,11 +53,12 @@ func TestLinuxSoftEther(t *testing.T) {
 			args = append(args, "/HUB:DEFAULT")
 		}
 		args = append(args, "/CMD", command)
-		if !cmd("vpncmd", append(args, params...)...) {
-			t.Fatalf("SoftEther configuration failed at %s", command)
+		if err := cmd("vpncmd", append(args, params...)...); err != nil {
+			t.Fatalf("SoftEther configuration failed at %s (%v)", command, err)
 		}
 	}
 	configure(false, "ServerCertSet", "/LOADCERT:"+k.save("server.crt", k.cert), "/LOADKEY:"+k.save("server.key", k.key))
+	configure(false, "OpenVpnEnable", "yes", "/PORTS:1194")
 	configure(true, "UserCreate", "fsrlab", "/GROUP:none", "/REALNAME:none", "/NOTE:none")
 	configure(true, "UserCertSet", "fsrlab", "/LOADCERT:"+k.save("client.crt", k.client))
 	configure(true, "SecureNatEnable")
@@ -73,7 +74,7 @@ func TestLinuxSoftEther(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if !cmd("ip", "address", "add", "192.168.30.254/24", "dev", tap) || !cmd("ip", "link", "set", tap, "up") {
+	if cmd("ip", "address", "add", "192.168.30.254/24", "dev", tap) != nil || cmd("ip", "link", "set", tap, "up") != nil {
 		t.Fatal("isolated hub address")
 	}
 
