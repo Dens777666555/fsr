@@ -9,6 +9,9 @@ int main(int argc, char **argv) {
 #ifdef WITH_SOCKS
     if (argc == 2 && strcmp(argv[1], "-h") == 0) {
         puts("  -socks-mode");
+        puts("  -server-selection-timeout duration");
+        if (access("legacy", F_OK))
+            puts("  -server-selection string\n    selection (first, random, fastest)");
         return 0;
     }
     /* The isolated shell harness supplies the dummy kernel interface. */
@@ -17,9 +20,14 @@ int main(int argc, char **argv) {
         fprintf(stderr, "socks5 tunnel offload: private-fixture\n");
         for (;;) pause();
     }
-    if (argc == 6 && !strcmp(argv[1], "-socks-mode")) {
+    if (argc > 1 && !strcmp(argv[1], "-socks-mode")) {
         argc--;
         argv++;
+    }
+    if (access("legacy", F_OK)) {
+        if (argc != 7 || strcmp(argv[5], "-server-selection") || strcmp(argv[6], "first"))
+            return 2;
+        argc -= 2;
     }
 #endif
     if (argc != 5 || strcmp(argv[1], "-bind-address") ||
@@ -45,7 +53,10 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    puts("Selected endpoint address: private-fixture");
+    if (!access("endpoint", F_OK))
+        puts("MAIN : 21:12:36 main.go:1081: INFO Selected endpoint address: 45.60.12.34:443");
+    else
+        puts("Selected endpoint address: private-fixture");
     fflush(stdout);
     struct sockaddr_in addr = {
         .sin_family = AF_INET, .sin_port = htons(18080),

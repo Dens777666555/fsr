@@ -11,7 +11,7 @@ asset="fsr-v$version.tar.gz"
 sh scripts/build-release.sh "$box/out"
 (cd "$box/out" && sha256sum -c SHA256SUMS)
 tar -tzf "$box/out/$asset" > "$box/list"
-for path in install.sh bin/fsr etc/init.d/S97usque www/cgi-bin/api.cgi www/i18n.js scripts/updater.sh scripts/warp-probe.sh scripts/warp-country.sh; do
+for path in install.sh bin/fsr etc/init.d/S97usque www/cgi-bin/api.cgi www/i18n.js scripts/updater.sh scripts/warp-probe.sh scripts/warp-country.sh scripts/opera-routes.sh etc/presets/geo_exit.list; do
   grep -Fxq "$path" "$box/list"
 done
 if grep -Eq '(^|/)(\.git|\.github|local|dist|tests|tools)(/|$)|\.(log|tmp|swp|bak|ovpn|env|wg)$|vpngate-cache\.json$|config\.json$|/fsr\.conf$' "$box/list"; then

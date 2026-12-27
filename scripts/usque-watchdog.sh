@@ -25,7 +25,7 @@ OPEN="$FSR_RUN/usque-failopen"
 NOW="$(date +%s)" || exit 1
 CHANNEL="$(fsr_route_iface)"
 if [ "$MANAGED" = false ] && [ "$OPERA_AUTO_FALLBACK" != 1 ] &&
-   [ ! -f "$OPEN" ] && [ "$CHANNEL" != opera0 ]; then exit 0; fi
+   [ "$OPERA_ENABLED" = 0 ] && [ ! -f "$OPEN" ] && [ "$CHANNEL" != opera0 ]; then exit 0; fi
 
 opera_ready() {
   "$SCRIPT_DIR/opera-proxy.sh" status | jq -e '.tun_up==true and .running==true' >/dev/null 2>&1
@@ -33,15 +33,43 @@ opera_ready() {
 
 # Preserve a manually selected tunnel across WARP restarts and recovery.
 MANUAL=0
-if [ "$CHANNEL" = opera0 ] && [ ! -f "$FSR_RUN/opera-auto" ]; then
+if { [ "$CHANNEL" = opera0 ] || [ "$OPERA_ENABLED" = 1 ]; } && [ ! -f "$FSR_RUN/opera-auto" ]; then
   if opera_ready; then
     MANUAL=1
   elif [ "$OPERA_ENABLED" = 1 ]; then
     if "$SCRIPT_DIR/opera-proxy.sh" apply && opera_ready; then MANUAL=1
     else fsr_log "watchdog: manual Opera tunnel unavailable"; fi
   fi
-  if [ "$MANAGED" = false ] && [ "$OPERA_AUTO_FALLBACK" != 1 ] && [ ! -f "$OPEN" ]; then exit 0; fi
+  if [ "$MANAGED" = false ] && [ "$OPERA_AUTO_FALLBACK" != 1 ] && [ "$OPERA_ENABLED" != 1 ] && [ ! -f "$OPEN" ]; then exit 0; fi
 fi
+
+# Keep healthy rules intact between probes. A new address, a late endpoint
+# selection or changed DNS answers on an adopted link also need reconciliation.
+manual_current() (
+  . "$SCRIPT_DIR/opera-routes.sh"
+  src="$(fsr_opera_warp_src)" || exit 1
+  if [ "$OPERA_VIA_WARP" = 1 ]; then
+    fsr_opera_service_ready "$src" || exit 1
+  else
+    [ ! -e "$FSR_RUN/opera-warp.applied" ] || exit 1
+  fi
+  if [ "$OPERA_SCOPE" = geo ]; then
+    fsr_opera_split && fsr_route_active "$IFACE" || exit 1
+  else
+    fsr_route_active opera0 || exit 1
+  fi
+  previous="$(fsr_geo_live)" || exit 1
+  expected="$(fsr_geo_domains)" || exit 1
+  [ "$(printf '%s\n' "$previous" | sort)" = "$(printf '%s\n' "$expected" | sort)" ] || exit 1
+  [ -n "$expected" ] || exit 0
+  map="$FSR_RUN/geo-resolved"
+  read -r stamp _ < "$map" || exit 1
+  case "$stamp" in ''|*[!0-9]*) exit 1 ;; esac
+  if [ "$NOW" -lt "$stamp" ] || [ $((NOW-stamp)) -ge 300 ]; then
+    old="$(fsr_geo_addresses)" || exit 1
+    fsr_geo_refresh && [ "$old" = "$(fsr_geo_addresses)" ] || exit 1
+  fi
+)
 
 check_ok() {
   fsr_warp_link_up "$IFACE" || return 1
@@ -95,6 +123,12 @@ fi
 [ "${1:-}" != recover-exit ] || exit 0
 
 if check_ok; then
+  if [ "$MANUAL" = 1 ] && { [ -f "$OPEN" ] || ! manual_current; }; then
+    if ! FSR_WARP_RECOVER=1 "$SCRIPT_DIR/routes-sync.sh" up opera0; then
+      "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: manual Opera recovery failed"
+      exit 1
+    fi
+  fi
   if [ -f "$OPEN" ]; then
     # Keep the marker (and the fallback proxy) until routes really work.
     if [ "$MANUAL" = 0 ]; then
@@ -126,7 +160,13 @@ if [ ! -f "$OPEN" ]; then
   fsr_warp_state usque-failopen "$NOW" || exit 1
   fsr_log "watchdog: $IFACE Fail-Open"
 fi
-if [ "$MANUAL" = 0 ]; then
+if [ "$MANUAL" = 1 ]; then
+  # The operator owns this selection. Keep both processes but remove the
+  # failed service path and route all groups through the direct Opera TUN.
+  if [ "$CHANNEL" != opera0 ] || [ -e "$FSR_RUN/opera-warp.applied" ] || ! fsr_route_active opera0; then
+    "$SCRIPT_DIR/routes-sync.sh" up opera0 || exit 1
+  fi
+else
   # Remove the failing WARP path first. Subsequent failures must not tear
   # down an already working fallback or re-add every rule on each tick.
   "$SCRIPT_DIR/routes-sync.sh" down "$IFACE" >/dev/null 2>&1 || exit 1

@@ -125,9 +125,12 @@ echo 'Checking optional binaries, CGI permissions and static assets'
 [ -x "$root/usr/share/fsr/scripts/warp-country.sh" ]
 cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
 printf 'owner\n' > "$root/usr/bin/opera-proxy"
+[ -f "$root/etc/fsr/presets/geo_exit.list" ]
+echo store.supercell.com > "$root/etc/fsr/presets/geo_exit.list"
 printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
 run_image /bin/sh /src/install.sh
 grep -q '192.0.2.78' "$root/etc/fsr/presets/custom.list"
+grep -qx store.supercell.com "$root/etc/fsr/presets/geo_exit.list"
 # A panel update passes --adopt even on a managed installation. Do not change ownership.
 mkdir -p "$root/tmp/fsr-run/update.lock"
 rm "$root/etc/fsr/adopt"
@@ -444,6 +447,7 @@ cp "$root/opt/etc/fsr/fsr.conf" "$root/tmp/orig"
 if run_image /bin/sh /opt/share/fsr/scripts/rollback.sh restore-test >/dev/null 2>&1; then exit 1; fi
 mkdir "$backup/presets"
 echo 192.0.2.77 > "$backup/presets/custom.list"
+echo chatgpt.com > "$backup/presets/geo_exit.list"
 if run_image /bin/sh /opt/share/fsr/scripts/rollback.sh restore-test >/dev/null 2>&1; then exit 1; fi
 cmp "$root/tmp/orig" "$root/opt/etc/fsr/fsr.conf"
 cp "$root/opt/etc/init.d/S97usque" "$root/tmp/orig-init"
@@ -466,6 +470,7 @@ done
 cmp "$root/tmp/orig-init" "$root/opt/etc/init.d/S97usque"
 [ ! -e "$root/tmp/restored-init" ]
 cmp "$backup/presets/custom.list" "$root/opt/etc/fsr/presets/custom.list"
+cmp "$backup/presets/geo_exit.list" "$root/opt/etc/fsr/presets/geo_exit.list"
 [ ! -e "$root/opt/etc/fsr/presets/later.list" ]
 grep -qx keep "$root/opt/etc/fsr/presets/keep.txt"
 echo 'PASS: rollback validates snapshots, restores only saved lists and leaves adopted services alone'

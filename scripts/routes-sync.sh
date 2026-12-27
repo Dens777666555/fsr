@@ -35,14 +35,41 @@ TABLE="${ROUTE_TABLE:-199}"
 WARP="${USQUE_IFACE:-usque0}"
 CURRENT="$(fsr_route_iface)"
 IFACE="${2:-$CURRENT}"
-# A WARP hook (also a delayed one) cannot revoke a live Opera selection.
+# An explicit WARP target restores just the ordinary path on stop/recovery.
+# Hooks and unqualified reloads must preserve a manual selection, even when
+# S96fsr started Opera before S97usque acquired an address.
 case "$EVENT" in
-  connect|disconnect|reconcile)
-    [ "$CURRENT" != opera0 ] || exit 0
-    IFACE="$WARP" ;;
+  connect|disconnect|reconcile) IFACE="$WARP" ;;
 esac
 case "$IFACE" in "$WARP"|opera0) ;; *) exit 1 ;; esac
 [ "$WARP" != opera0 ] && [ "$#" -le 2 ] || exit 1
+. "$SCRIPT_DIR/opera-proxy.sh"
+case "${FSR_OPERA_WARP:-}" in 0|1) OPERA_VIA_WARP="$FSR_OPERA_WARP" ;; esac
+DUAL=0
+USE_OPERA=0
+if [ "$EVENT" != down ]; then
+  if [ "$IFACE" = opera0 ] || { [ "$#" -lt 2 ] && { [ "$CURRENT" = opera0 ] || [ "$OPERA_ENABLED" = 1 ] || fsr_opera_split; }; }; then
+    if fsr_opera_tun_up; then
+      USE_OPERA=1
+      IFACE=opera0
+      if [ "$EVENT" = disconnect ]; then
+        fsr_opera_service_clear || exit 1
+      else
+        case "${FSR_OPERA_SCOPE:-$OPERA_SCOPE}" in
+          geo) if fsr_opera_warp_src >/dev/null; then DUAL=1; IFACE="$WARP"; fi ;;
+          all) ;;
+          *) exit 1 ;;
+        esac
+        fsr_opera_service_sync || exit 1
+      fi
+      case "$EVENT" in connect|disconnect|reconcile) set -- up ;; esac
+    elif [ "$IFACE" = opera0 ]; then
+      # Never claim an unrelated or HTTP-only process as a TUN.
+      [ "$#" -lt 2 ] || exit 1
+      IFACE="$WARP"
+    fi
+  fi
+fi
 LAN="${LAN_IFACE:-$FSR_LAN_DEFAULT}"
 LAN_NET="${LAN_SUBNET:-$(fsr_detect_lan_subnet "$LAN")}"
 
@@ -66,16 +93,21 @@ nft_up() {
     fsr_log "nft: cannot verify ownership of inet fsr_masque"
     return 1
   fi
-  nft -f - <<EOF
-$_delete
-create table inet fsr_masque
-add chain inet fsr_masque fsr_forward { type filter hook forward priority -5; policy accept; }
-add rule inet fsr_masque fsr_forward meta nfproto ipv4 oifname "$IFACE" tcp flags & (syn | rst) == syn tcp option maxseg size set 1240
-add rule inet fsr_masque fsr_forward meta nfproto ipv4 iifname "$LAN" oifname "$IFACE" counter accept comment "fsr-masque-forward"
-add rule inet fsr_masque fsr_forward meta nfproto ipv4 iifname "$IFACE" oifname "$LAN" ct state established,related counter accept comment "fsr-masque-return"
-add chain inet fsr_masque fsr_nat { type nat hook postrouting priority srcnat - 1; policy accept; }
-add rule inet fsr_masque fsr_nat meta nfproto ipv4 oifname "$IFACE" counter masquerade comment "fsr-masque-nat"
+  {
+    printf '%s\n' "$_delete" 'create table inet fsr_masque'
+    echo 'add chain inet fsr_masque fsr_forward { type filter hook forward priority -5; policy accept; }'
+    echo 'add chain inet fsr_masque fsr_nat { type nat hook postrouting priority srcnat - 1; policy accept; }'
+    set -- "$IFACE"
+    if [ "$DUAL" = 1 ]; then set -- "$@" opera0; fi
+    for _fw_iface do
+      cat <<EOF
+add rule inet fsr_masque fsr_forward meta nfproto ipv4 oifname "$_fw_iface" tcp flags & (syn | rst) == syn tcp option maxseg size set 1240
+add rule inet fsr_masque fsr_forward meta nfproto ipv4 iifname "$LAN" oifname "$_fw_iface" counter accept comment "fsr-masque-forward"
+add rule inet fsr_masque fsr_forward meta nfproto ipv4 iifname "$_fw_iface" oifname "$LAN" ct state established,related counter accept comment "fsr-masque-return"
+add rule inet fsr_masque fsr_nat meta nfproto ipv4 oifname "$_fw_iface" counter masquerade comment "fsr-masque-nat"
 EOF
+    done
+  } | nft -f -
 }
 
 nft_down() {
@@ -88,7 +120,6 @@ nft_down() {
 
 iface_is_up() {
   if [ "$IFACE" = opera0 ]; then
-    . "$FSR_SCRIPTS/opera-proxy.sh" || return 1
     fsr_opera_tun_up
   else
     fsr_warp_link_up "$IFACE"
@@ -103,6 +134,11 @@ fw_has_usque_forward() {
 
 fw_up() {
   if [ "$FSR_PLATFORM" = openwrt ]; then nft_up; return $?; fi
+  fw_up_iptables || return 1
+  if [ "$DUAL" = 1 ]; then (IFACE=opera0; fw_up_iptables); fi
+}
+
+fw_up_iptables() {
   _fwe=0
   if ! fw_has_usque_forward; then
     iptables -I FORWARD 1 -i "$LAN" -o "$IFACE" -m comment --comment "fsr-masque" -j ACCEPT 2>/dev/null || _fwe=1
@@ -158,8 +194,19 @@ rule_present() {
 
 delete_rule() {
   case "$1:$4" in
+    1489:19[0-9])
+      # SO_BINDTODEVICE in probe_site, never an unbound local connection.
+      [ "$2 $3" = "opera0 all" ] || return 1
+      if printf '%s\n' "$RULES" | awk -v t="$4" '
+        $1=="1489:" && $2=="from" && $3=="all" && $4=="oif" && $5=="opera0" {
+          if (NF==7 && $6=="lookup" && $7==t) found=1
+          if (NF==8 && $6=="[detached]" && $7=="lookup" && $8==t) found=1
+        } END {exit !found}'; then
+        ip rule del oif opera0 lookup "$4" priority 1489 || return 1
+      fi
+      return 0 ;;
     1490:main) [ "$3" = all ] || return 1 ;;
-    1500:19[0-9]|1510:19[0-9]) fsr_valid_ipv4_or_cidr "$3" || return 1 ;;
+    1495:19[0-9]|1500:19[0-9]|1510:19[0-9]) fsr_valid_ipv4_or_cidr "$3" || return 1 ;;
     *) return 1 ;;
   esac
   fsr_valid_ipv4_or_cidr "$2" || return 1
@@ -209,7 +256,7 @@ add_rule_if_missing() {
     set -- 1490 "$2" all main
     rule_present "$@" && return 0
   else
-    set -- "$1" "$LAN_NET" "$2" "$TABLE"
+    set -- "$1" "$LAN_NET" "$2" "${3:-$TABLE}"
   fi
   grep -Fqx "$*" "$APPLIED" && return 0
   if [ "$1" = 1490 ]; then
@@ -223,7 +270,37 @@ add_rule_if_missing() {
   fi
 }
 
+# Record only successful creations. The first line stays the primary path.
+add_default() {
+  fsr_table_free "$2" "$RULES" || return 1
+  ip route add default dev "$1" table "$2" metric "$METRIC" || return 1
+  if ! printf 'default %s %s %s\n' "$1" "$METRIC" "$2" >> "$APPLIED"; then
+    ip route del default dev "$1" table "$2" metric "$METRIC"
+    return 1
+  fi
+}
+
+opera_rules() {
+  _geo_table="$TABLE"
+  if [ "$DUAL" = 1 ]; then
+    _geo_table="$(fsr_choose_route_table "$TABLE")" || return 1
+    add_default opera0 "$_geo_table" || return 1
+  fi
+  ip rule add oif opera0 lookup "$_geo_table" priority 1489 || return 1
+  if ! printf '1489 opera0 all %s\n' "$_geo_table" >> "$APPLIED"; then
+    ip rule del oif opera0 lookup "$_geo_table" priority 1489
+    return 1
+  fi
+  # More specific than ordinary groups but below explicit LAN exclusions.
+  for _geo_ip in $GEO_ADDRESSES; do
+    add_rule_if_missing 1495 "$_geo_ip" "$_geo_table" || return 1
+  done
+}
+
 sync_down() {
+  if [ "$FSR_PLATFORM" != openwrt ] && fsr_opera_split; then
+    (IFACE=opera0; fw_down_fsr_only) || return 1
+  fi
   rules_flush_table && fw_down_fsr_only && rm -f "$FSR_RUN/active-tunnel"
 }
 
@@ -240,25 +317,31 @@ sync_up() {
   fi
 
   fsr_ensure_run_dir || return 1
-  if [ "$CURRENT" != "$IFACE" ]; then
+  GEO_ADDRESSES=""
+  if [ "$USE_OPERA" = 1 ]; then
+    fsr_geo_refresh || return 1
+    GEO_ADDRESSES="$(fsr_geo_addresses)" || return 1
+  fi
+  if [ "$CURRENT" != "$IFACE" ] || { [ "$DUAL" = 0 ] && fsr_opera_split; }; then
     # Use the old interface to delete only our own exact firewall entries.
     (IFACE="$CURRENT"; sync_down) || return 1
   else
     rules_flush_table && rm -f "$FSR_RUN/active-tunnel" || return 1
   fi
   RULES="$(ip rule show 2>/dev/null)" || return 1
-  if ! fsr_table_free "$TABLE" "$RULES"; then
-    fsr_log "routes-sync: table $TABLE is reserved or not readable"
-    return 1
-  fi
   (umask 077; : > "$APPLIED") || return 1
-  ip route add default dev "$IFACE" table "$TABLE" metric "$METRIC" || return 1
-  if ! printf 'default %s %s %s\n' "$IFACE" "$METRIC" "$TABLE" >> "$APPLIED"; then
-    ip route del default dev "$IFACE" table "$TABLE" metric "$METRIC"
+  if ! add_default "$IFACE" "$TABLE"; then
+    fsr_log "routes-sync: table $TABLE is reserved or unavailable"
+    rm -f "$APPLIED"
     return 1
   fi
 
   RULE_ERR=0
+  if [ "$USE_OPERA" = 1 ] && ! opera_rules; then
+    fsr_log "routes-sync: cannot install Opera policy"
+    sync_down || fsr_log "routes-sync: incomplete cleanup"
+    return 1
+  fi
   for cip in $(fsr_clean_list "$FSR_PRESETS/exclude_clients.list"); do
     add_rule_if_missing 1490 "$cip" || RULE_ERR=1
   done

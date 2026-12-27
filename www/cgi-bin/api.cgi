@@ -154,7 +154,7 @@ api_error() {
   response_headers "$1"
   # These writes reach api_error only after method and CSRF validation.
   case "$ACTION" in
-    opera_enable|opera_region|opera_auto_fallback|opera_install)
+    opera_enable|opera_region|opera_scope|opera_geo_add|opera_auto_fallback|opera_install)
       jq -cn --arg code "$2" --arg error "$3" --argjson opera "$(fsr_opera_status)" \
         '{ok:false,code:$code,error:$error,opera:$opera}' ;;
     *) jq -cn --arg code "$2" --arg error "$3" '{ok:false,code:$code,error:$error}' ;;
@@ -1023,7 +1023,7 @@ case "$ACTION" in
     if [ "$BK" = d2ktg ]; then require_d2k; fi ;;
 esac
 case "$ACTION" in
-  backup|opera_status|opera_enable|opera_region|opera_auto_fallback|opera_install|\
+  backup|opera_status|opera_enable|opera_region|opera_scope|opera_geo_add|opera_auto_fallback|opera_install|\
   warp_countries|warp_exit_test|warp_exit_apply|warp_donor_delete|warp_cli_install|\
   set_warp_sni|warp_probe|warp_apply|warp_migrate_test|\
   fsr_update_install|usque_update_install|smartdns_update_install) ;;
@@ -1196,24 +1196,45 @@ EOF
     response_headers
     printf '{"ok":true,"opera":%s}\n' "$(fsr_opera_status)"
     ;;
-  opera_enable|opera_region|opera_auto_fallback)
+  opera_enable|opera_region|opera_scope|opera_auto_fallback|opera_geo_add)
+    _names=""
+    if [ "$ACTION" = opera_geo_add ]; then
+      # Bound the batch to one catalog entry. Check raw code points before
+      # converting to a line protocol (no jq regular expressions on Entware).
+      _names="$(read_post_body | jq -ser '
+        select(length==1) | .[0].domains
+        | select(type=="array" and length>=1 and length<=4)
+        | select(all(.[]; type=="string" and length>0 and length<=253 and
+            all(explode[]; (.>=97 and .<=122) or (.>=48 and .<=57) or .==45 or .==46)))
+        | unique | .[]' 2>/dev/null)" || api_error "400 Bad Request" bad_input "Invalid geo domains"
+      while IFS= read -r _name; do
+        fsr_valid_sni "$_name" || api_error "400 Bad Request" bad_input "Invalid geo domains"
+      done <<EOF
+$_names
+EOF
+      fsr_opera_warp_src >/dev/null || api_error "409 Conflict" warp_required "A working WARP link is required"
+      _want=1; _region=EU; _scope=geo; _auto="$OPERA_AUTO_FALLBACK"
+    else
     # Slurp to reject empty input and multiple JSON documents. Only emit
     # allowlisted values so shell parsing never normalises arbitrary user input.
     _change="$(read_post_body | jq -ser --arg action "$ACTION" \
-        --arg region "$OPERA_REGION" --arg enabled "$OPERA_ENABLED" --arg auto "$OPERA_AUTO_FALLBACK" '
+        --arg region "$OPERA_REGION" --arg enabled "$OPERA_ENABLED" --arg auto "$OPERA_AUTO_FALLBACK" --arg scope "$OPERA_SCOPE" '
       if length != 1 or (.[0] | type) != "object" then empty else .[0] end
-      | (if $action == "opera_region" then $enabled
+      | (if $action == "opera_region" or $action=="opera_scope" then $enabled
          elif .enable == true or .enable == 1 then "1"
          elif .enable == false or .enable == 0 then "0"
          else empty end) as $inputFlag
       | (if $action=="opera_region" or has("region") then .region else $region end) as $r
       | select($r=="EU" or $r=="AM" or $r=="AS")
-      | if $action=="opera_auto_fallback" then $enabled+" "+$r+" "+$inputFlag
-        else $inputFlag+" "+$r+" "+$auto end
+      | (if $action=="opera_scope" or has("scope") then .scope else $scope end) as $s
+      | select($s=="geo" or $s=="all")
+      | (if $action=="opera_auto_fallback" then $enabled+" "+$r+" "+$inputFlag
+         else $inputFlag+" "+$r+" "+$auto end)+" "+$s
     ' 2>/dev/null)" || api_error "400 Bad Request" bad_input "Invalid Opera Proxy settings"
-    read -r _want _region _auto <<EOF
+    read -r _want _region _auto _scope <<EOF
 $_change
 EOF
+    fi
     if [ "$ACTION" = opera_auto_fallback ] && [ "$_auto" = 1 ]; then
       # Monitoring an adopted WARP link grants no control over its process.
       [ "$WARP_WATCHDOG" = 1 ] || api_error "409 Conflict" watchdog_disabled "Enable the WARP watchdog first"
@@ -1227,11 +1248,15 @@ EOF
     fi
     require_checkpoint_and_arm "Opera Proxy ($_region)"
     _rc=0
-    "$FSR_SCRIPTS/opera-proxy.sh" configure "$_want" "$_region" "$_auto" >/dev/null 2>&1 || _rc=$?
+    if [ "$ACTION" = opera_geo_add ]; then
+      "$FSR_SCRIPTS/opera-proxy.sh" geo-add "$_names" >/dev/null 2>&1 || _rc=$?
+    else
+      "$FSR_SCRIPTS/opera-proxy.sh" configure "$_want" "$_region" "$_auto" "$_scope" >/dev/null 2>&1 || _rc=$?
+    fi
     if [ "$_rc" != 0 ]; then
       # For these failures the manager has already preserved the old state.
       case "$_rc" in
-        2|3|4|5|7|8) "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
+        2|3|4|5|7|8|9|10|11) "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
       esac
       case "$_rc" in
         2) api_error "400 Bad Request" bad_input "Invalid Opera Proxy settings" ;;
@@ -1241,6 +1266,9 @@ EOF
         6) api_error "500 Internal Server Error" stop_failed "Opera Proxy could not stop or recover" ;;
         7) api_error "500 Internal Server Error" save_failed "Cannot save Opera Proxy settings" ;;
         8) api_error "409 Conflict" busy "Network change pending" ;;
+        9) api_error "422 Unprocessable Entity" geo_unresolved "Could not route all requested domains" ;;
+        10) api_error "409 Conflict" warp_required "A working WARP link is required" ;;
+        11) api_error "503 Service Unavailable" tun_required "Opera requires a working transparent tunnel" ;;
         *) api_error "500 Internal Server Error" manager_failed "Opera Proxy manager failed" ;;
       esac
     fi
@@ -1592,6 +1620,18 @@ EOF
       exit 0
     fi
 
+    # Probe simple URL paths too (notably /brawlstars). Never persist a
+    # query, fragment or credentials, and never treat a path as a preset.
+    PAGE="https://$DOM"
+    _input="${RAW_D#*://}"
+    case "$_input" in
+      */*)
+        _path="/${_input#*/}"; _path="${_path%%\?*}"; _path="${_path%%\#*}"
+        case "$_path" in *[!a-zA-Z0-9/._~-]*|*..*|//*) ;;
+          *) if [ "${#_path}" -le 256 ]; then PAGE="$PAGE$_path"; fi ;;
+        esac ;;
+    esac
+
     # 1. DNS check
     DNS_SRV="127.0.0.1"
     [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
@@ -1641,7 +1681,7 @@ EOF
       DIR_CODE="000"
       DIR_DET="сейчас идёт через WARP ($IFACE) — для прямой проверки верните сайт в D2K"
     else
-      DIR_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+      DIR_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null; printf ' rc=%d' "$?")"
       DIR_CODE="$(printf '%s' "$DIR_OUT" | awk '{print $1}')"
       DIR_MS="$(printf '%s' "$DIR_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
       DIR_SZ="$(printf '%s' "$DIR_OUT" | awk '{print $3}')"
@@ -1670,7 +1710,7 @@ EOF
     CDN_DOMS=""
     if ip link show "$IFACE" >/dev/null 2>&1; then
       : > "$_html_tmp"
-      W_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface "$IFACE" -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "https://$DOM" 2>/dev/null; printf ' rc=%d' "$?")"
+      W_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface "$IFACE" -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null; printf ' rc=%d' "$?")"
       WARP_CODE="$(printf '%s' "$W_OUT" | awk '{print $1}')"
       WARP_MS="$(printf '%s' "$W_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
       WARP_SZ="$(printf '%s' "$W_OUT" | awk '{print $3}')"
@@ -1695,6 +1735,34 @@ EOF
         fi
       fi
 
+    fi
+    # A 403 also occurs with bot checks or login walls. Keep it separate
+    # from an explicit country message or HTTP 451. A healthy direct site
+    # should not get a CTA solely because a different route was denied.
+    POSSIBLE_GEO=0
+    if [ "$DNS_ST" = ok ]; then
+      if [ "$DIR_GEO" = 1 ] || [ "$DIR_CODE" = 403 ]; then
+        POSSIBLE_GEO=1
+      elif { [ "$DIR_ST" != ok ] || [ "$IN_WARP" = 1 ]; } &&
+           { [ "$WARP_GEO" = 1 ] || [ "$WARP_CODE" = 403 ]; }; then
+        POSSIBLE_GEO=1
+      fi
+    fi
+    OP_CODE=000; OP_ST=skip; OP_DET=""; OP_GEO=0; IN_GEO=0
+    if fsr_opera_tun_up; then
+      if fsr_geo_live | grep -Fxq "$DOM"; then IN_GEO=1; fi
+      : > "$_html_tmp"
+      _opera_out="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface opera0 \
+        -4 --noproxy '*' -sL -o "$_html_tmp" --max-filesize 524288 \
+        -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null)"
+      _opera_rc=$?
+      OP_CODE="$(printf '%s' "$_opera_out" | awk '{print $1}')"
+      OP_MS="$(printf '%s' "$_opera_out" | awk '{printf "%d", ($2+0)*1000}')"
+      if [ "$OP_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then OP_GEO=1; fi
+      OP_DET="HTTP ${OP_CODE:-000} · ${OP_MS:-0} мс"
+      if [ "${OP_CODE:-000}" = 000 ] || [ "$_opera_rc" != 0 ]; then OP_ST=fail
+      elif [ "$OP_GEO" = 1 ] || [ "$OP_CODE" -ge 400 ]; then OP_ST=warn
+      else OP_ST=ok; fi
     fi
     # Add known companion CDN domains for popular JS-heavy sites
     case "$DOM" in
@@ -1778,7 +1846,9 @@ EOF
     jq -cn \
       --arg dom "$DOM" \
       --argjson in_warp "$IN_WARP" \
-      --argjson geo "$DIR_GEO" --argjson warp_geo "$WARP_GEO" \
+      --argjson geo "$DIR_GEO" --argjson warp_geo "$WARP_GEO" --argjson possible "$POSSIBLE_GEO" \
+      --argjson in_geo "$IN_GEO" --argjson op_geo "$OP_GEO" \
+      --arg op "$OP_ST" --arg op_det "$OP_DET" --arg op_code "${OP_CODE:-000}" \
       --arg dir_code "${DIR_CODE:-000}" --arg warp_code "${WARP_CODE:-000}" \
       --argjson cdn "$CDN_JSON" \
       --arg dns_st "$DNS_ST" --arg dns_det "$DNS_DET" \
@@ -1792,16 +1862,20 @@ EOF
         in_warp: ($in_warp == 1),
         geoblock: ($geo == 1),
         warp_geoblock: ($warp_geo == 1),
+        possible_geoblock: ($possible == 1),
+        in_geo: ($in_geo == 1),
+        opera_geoblock: ($op_geo == 1),
         cdn_domains: $cdn,
         action: $rec_act,
         title: $rec_title,
         recommendation: $rec_text,
-        checks: [
+        checks: ([
           {id:"dns", title:"DNS-резолв", status:$dns_st, detail:$dns_det},
           {id:"direct", title:"Напрямую (WAN + D2K)", status:$dir_st, detail:$dir_det, http_code:$dir_code},
           {id:"warp", title:"Через WARP (usque0)", status:$warp_st, detail:$warp_det, http_code:$warp_code},
           {id:"d2k", title:"Состояние в D2K", status:$d2k_st, detail:$d2k_det}
-        ]
+        ] + (if $op=="skip" then [] else
+          [{id:"opera", title:"Opera (opera0)", status:$op, detail:$op_det, http_code:$op_code}] end))
       }'
     ;;
   d2k_fallback_record)

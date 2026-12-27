@@ -298,12 +298,16 @@ fsr_exit_wait() {
 }
 
 fsr_exit_routes() {
-  if [ "$(fsr_route_iface)" = opera0 ] && [ "$OPERA_ENABLED" = 1 ]; then return 0; fi
   if [ -f "$FSR_RUN/usque-failopen" ] && [ "$WARP_EXIT_MODE" = auto ]; then
     fsr_warp_trace "$USQUE_IFACE" | tr -d '\r' | grep -Eq '^warp=(on|plus)$' || return 1
   fi
-  FSR_WARP_RECOVER=1 "$FSR_SCRIPTS/routes-sync.sh" up "$USQUE_IFACE" >/dev/null 2>&1 &&
-    fsr_route_active "$USQUE_IFACE" && rm -f "$FSR_RUN/usque-failopen" || return 1
+  _exit_iface="$USQUE_IFACE"
+  if [ "$OPERA_ENABLED" = 1 ] &&
+     "$FSR_SCRIPTS/opera-proxy.sh" status | jq -e '.tun_up and .running' >/dev/null 2>&1; then
+    _exit_iface=opera0
+  fi
+  FSR_WARP_RECOVER=1 "$FSR_SCRIPTS/routes-sync.sh" up "$_exit_iface" >/dev/null 2>&1 &&
+    fsr_route_active "$(fsr_route_iface)" && rm -f "$FSR_RUN/usque-failopen" || return 1
   [ ! -f "$FSR_RUN/opera-auto" ] || "$FSR_SCRIPTS/opera-proxy.sh" recover >/dev/null 2>&1
 }
 

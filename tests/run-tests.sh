@@ -915,6 +915,42 @@ elif (
   [ ! -e "$TMP_TEST/od-called" ] && [ "$(wc -l < "$TMP_TEST/hex-called")" -eq 2 ]
 ); then ok "BusyBox hexdump validates Opera ELF and QUIC without GNU od -An"; else fail "BusyBox hexdump"; fi
 
+if (
+  FSR_CONF="$TMP_TEST/geo.conf"
+  printf 'OPERA_SCOPE="a?ll"\nOPERA_VIA_WARP="0!"\n' > "$FSR_CONF"
+  fsr_load_conf
+  [ "$OPERA_SCOPE:$OPERA_VIA_WARP" = geo:1 ] || exit 1
+  fsr_set_conf OPERA_SCOPE all && fsr_set_conf OPERA_VIA_WARP 0 || exit 1
+  if fsr_set_conf OPERA_SCOPE both || fsr_set_conf OPERA_VIA_WARP 2; then exit 1; fi
+  fsr_load_conf
+  [ "$OPERA_SCOPE:$OPERA_VIA_WARP" = all:0 ] || exit 1
+  list="$TMP_TEST/geo.list"
+  printf '# comment\nStore.Supercell.com # name\nstore.supercell.com\n' > "$list"
+  [ "$(fsr_geo_domains "$list")" = store.supercell.com ] || exit 1
+  for bad in 127.0.0.1 foo..bar -x.test example.com:80 '1.2.3.4/8' 'two names.test'; do
+    echo "$bad" > "$list"
+    if fsr_geo_domains "$list"; then exit 1; fi
+  done
+  echo chatgpt.com > "$list"
+  fsr_geo_domains "$list" | grep -qx chatgpt.com
+); then ok "Opera geo scope, strict settings and host lists"; else fail "Opera geo settings"; fi
+
+if (
+  . "$ROOT_DIR/scripts/opera-proxy.sh"
+  FSR_RUN="$TMP_TEST/opera-endpoints"
+  mkdir "$FSR_RUN" || exit 1
+  for addr in '127.0.0.1:443' '172.16.0.3:80' '10.1.2.3:443' '169.254.169.254:80' \
+              '45.60.12.34:443 extra' '045.60.12.34:443' '45.60.12.34:99999' '0.0.0.0/0' '45.60.12.999:443'; do
+    if fsr_opera_endpoint "Selected endpoint address: $addr"; then exit 1; fi
+  done
+  if fsr_opera_endpoint "Discovered endpoints: 45.60.12.34:443"; then exit 1; fi
+  [ "$(fsr_opera_endpoint 'MAIN : INFO Selected endpoint address: 45.60.12.34:443')" = 45.60.12.34 ] || exit 1
+  printf '%s\n' 'MAIN : INFO Selected endpoint address: 45.60.12.34:443' | fsr_opera_capture >/dev/null
+  grep -qx '45.60.12.34' "$FSR_RUN/opera-endpoint" &&
+    grep -qx 'Selected endpoint' "$FSR_RUN/opera-last.log" &&
+    ! grep -Fq 45.60.12.34 "$FSR_RUN/opera-last.log"
+); then ok "Opera endpoint allowlist and private capture"; else fail "Opera endpoint safety"; fi
+
 # Test the same stream filter and failure classification used by the daemon.
 if (
   . "$ROOT_DIR/scripts/opera-proxy.sh"
