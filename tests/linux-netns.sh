@@ -364,9 +364,14 @@ OBSERVE
   check_tun
   cgi GET status
   jq -e '.active_tunnel=="opera0" and .opera.rules_count==4 and .usque.rules_count==0 and .usque.health!="ok"' "$box/json" >/dev/null
+  jq -e '.routed=={youtube:1,iptv:1,telegram:1,custom:1} and .presets.excluded==1' "$box/json" >/dev/null
+  ip rule del from 192.0.2.0/24 to 198.51.101.0/24 lookup 199 priority 1500
+  cgi GET status
+  jq -e '.active_tunnel=="opera0" and .presets.youtube==1 and .routed.youtube==0 and .routed.telegram==1' "$box/json" >/dev/null
+  ip rule add from 192.0.2.0/24 to 198.51.101.0/24 lookup 199 priority 1500
   ip route del default dev opera0 metric 19900 table 199
   cgi GET status
-  jq -e '.active_tunnel=="none" and .opera.tun_up and .usque.rules_count==0' "$box/json" >/dev/null
+  jq -e '.active_tunnel=="none" and .opera.tun_up and .usque.rules_count==0 and .routed.iptv==0' "$box/json" >/dev/null
   for action in up fw connect disconnect reconcile; do "$routes" "$action"; done
   "$routes" down usque0
   touch "$FSR_RUN/usque-failopen" "$FSR_RUN/working"

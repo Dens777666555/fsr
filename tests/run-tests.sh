@@ -559,6 +559,42 @@ if (
   [ "$_tg_rules" = 2 ]
 ); then ok "Telegram selfcheck counts only rule 1510 and prints a single zero"; else fail "Rule 1510"; fi
 
+# Group KPIs must not mistake a Telegram-only route or foreign policy for YouTube.
+if (
+  TABLE=199
+  FSR_RUN="$TMP_TEST/coverage"
+  FSR_PRESETS="$FSR_RUN/presets"
+  mkdir -p "$FSR_PRESETS"
+  sed -n '/^route_summary() {$/,/^}$/p' "$ROOT_DIR/www/cgi-bin/api.cgi" > "$FSR_RUN/summary.sh"
+  . "$FSR_RUN/summary.sh"
+  printf '# header\n198.51.100.2/32  # video\n198.51.100.3\n' > "$FSR_PRESETS/youtube.list"
+  printf '198.51.101.0/24\n' > "$FSR_PRESETS/telegram.list"
+  printf '198.51.102.0/24\n' > "$FSR_PRESETS/iptv.list"
+  printf '198.51.103.0/24\n' > "$FSR_PRESETS/custom.list"
+  printf '192.0.2.4\n' > "$FSR_PRESETS/exclude_clients.list"
+  cat > "$FSR_RUN/routes.applied" <<'LEDGER'
+default usque0 19900 199
+1500 192.0.2.0/24 198.51.100.2/32 199
+1500 192.0.2.0/24 198.51.100.3 199
+1510 192.0.2.0/24 198.51.101.0/24 199
+1500 192.0.2.0/24 198.51.102.0/24 199
+LEDGER
+  ip() {
+    cat <<'RULES'
+1500: from 192.0.2.0/24 to 198.51.100.2 lookup 199
+1500: from 192.0.2.0/24 to 198.51.100.3 lookup 1990
+1510: from 192.0.2.0/24 to 198.51.101.0/24 table 199
+1500: from 192.0.3.0/24 to 198.51.102.0/24 lookup 199
+1500: from 192.0.2.0/24 to 198.51.103.0/24 lookup 199
+RULES
+  }
+  [ "$(route_summary)" = "4 2 1 1 1 1 1 1 0 0" ] || exit 1
+  : > "$FSR_RUN/routes.applied"
+  [ "$(route_summary)" = "4 2 1 1 1 1 0 0 0 0" ] || exit 1
+  ip() { :; }
+  [ "$(route_summary)" = "0 2 1 1 1 1 0 0 0 0" ]
+); then ok "Dashboard counts only live owned rules for each group"; else fail "Group rule status"; fi
+
 # 30. Interrupt the final rename. A partial copy must not replace a live file.
 if (
   FSR_RUN="$TMP_TEST/restore"

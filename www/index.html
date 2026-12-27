@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=10"></script>
+  <script src="/i18n.js?v=11"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -116,10 +116,10 @@
     [hidden], .hidden { display: none !important; }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .muted, .kpi-caption { color: var(--muted); }
-    .ok-txt, .health-txt, .health-kpi-ok, [data-health="ok"] { --signal: var(--ok); }
+    .ok-txt, .health-txt, [data-health="ok"] { --signal: var(--ok); }
     .warn-txt, [data-health="degraded"] { --signal: var(--warn); }
     .bad-txt, [data-health="down"] { --signal: var(--danger); }
-    .ok-txt, .health-txt, .health-kpi-ok, .warn-txt, .bad-txt, #hlYt[data-health], #flRules, #flColoBadge { color: var(--signal); }
+    .ok-txt, .health-txt, .warn-txt, .bad-txt, #hlYt[data-health], #flRules, #flColoBadge { color: var(--signal); }
     .truncate { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .nowrap { white-space: nowrap; }
     .tabular { font-variant-numeric: tabular-nums; }
@@ -283,7 +283,7 @@
     /* The live row can grow, while the bottom row follows its content. */
     #tab-overview { min-width: 0; display: grid; gap: var(--gap); align-content: start; }
     #d2kHero { display: grid; min-width: 0; min-height: 0; }
-    .kpi-strip { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1.05fr; gap: var(--gap); }
+    .kpi-strip { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.08fr); gap: var(--gap); }
     .kpi {
       display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
       padding: 12px var(--pad) 15px; text-align: start; line-height: 1.25;
@@ -296,25 +296,91 @@
     .kpi-label .icon-btn { background: var(--sub-bg); color: var(--text); width: 25px; min-height: 25px; border-radius: 7px; }
     .kpi-label .icon-btn:hover { background: var(--text); color: var(--surface); }
     [dir="rtl"] :is(.next, .jump, .meter-row svg, .throughput) { transform: scaleX(-1); }
-    .kpi-value, .group-counts > span > bdi {
-      font-size: clamp(22px, 1.76vw, 30px); font-weight: 635; letter-spacing: -.032em; line-height: 1.2;
+    .kpi-value {
+      font-size: clamp(21px, 1.65vw, 28px); font-weight: 635; letter-spacing: -.032em; line-height: 1.2;
+      margin-block: 8px; overflow-wrap: anywhere;
     }
-    .kpi-value { display: flex; gap: 9px; align-items: center; margin-block: 10px 5px; }
-    #channelValue { color: var(--signal, var(--text)); }
-    #warpKpi[data-health="ok"] #channelValue { color: var(--text); }
-    #channelValue, #sdCardSub, #healthKpi { overflow-wrap: anywhere; }
-    .kpi-caption { font-size: 12.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; margin-top: auto; }
-    .kpi-caption[data-health] { color: var(--signal, var(--muted)); }
-    .health-kpi { color: var(--text); }
-    .health-kpi.btn-red { color: var(--danger); }
-    .health-kpi.btn-amber { color: var(--warn); }
-    #healthMark { color: var(--ok); width: 20px; height: 20px; stroke-width: 2.3; }
-    .health-kpi.btn-amber + #healthMark { color: var(--warn); }
-    .health-kpi.btn-red + #healthMark { color: var(--danger); }
-    .group-counts { margin-top: 10px; display: flex; gap: 5px; align-items: stretch; justify-content: space-between; flex: 1; }
-    .group-counts > span { display: flex; flex-direction: column; justify-content: space-between; gap: 5px; font-size: 12px; color: var(--muted); }
-    .group-counts > span > bdi { color: var(--text); }
-    .group-counts > span:not(:first-child) { text-align: center; }
+    .status-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .status-line::before {
+      content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--signal, var(--outline));
+    }
+    .status-line:is([data-health="degraded"], [data-health="down"]),
+    #warpKpi:is([data-health="degraded"], [data-health="down"]) #channelValue { color: var(--signal); }
+    .bypass-kpi { position: relative; }
+    .bypass-kpi .icon-btn { position: relative; z-index: 1; }
+    .group-counts::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+    .group-counts {
+      flex: 1; display: grid; grid-template-columns: auto auto minmax(12px,1fr) auto; align-items: center;
+      text-align: start; font-weight: 500; column-gap: 10px; row-gap: 4px; margin-top: 5px;
+    }
+    .route-row { display: contents; }
+    .route-row > bdi[id] { position: relative; z-index: 1; }
+    .route-row > bdi[id^="grp"] { text-align: end; font-size: 16px; font-weight: 640; }
+    :where(.route-row) .status-line { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+    .route-track { border-radius: 4px; height: 4px; background: var(--divider); }
+    .route-track i { display: block; height: 100%; border-radius: inherit; background: var(--muted); width: 0; }
+    .kpi, .group-counts { font-variant-numeric: tabular-nums; }
+    .health-summary { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-block: 8px; }
+    .health-summary .kpi-value { margin: 0; }
+    #healthSub { color: var(--muted); margin-inline-start: auto; font-size: 12px; font-weight: 450; }
+    #healthSub[data-busy="true"] { color: var(--text); }
+    #healthMark { width: 18px; height: 18px; stroke-width: 2.3; }
+    .health-summary[data-health="ok"] #healthMark { color: var(--ok); }
+    .health-summary:is([data-health="down"],[data-health="degraded"]) { color: var(--signal); }
+    .kpi-stack, .health-nodes {
+      display: flex; flex-direction: column; flex: 1; justify-content: space-between; gap: 4px;
+      font-size: 12.5px; min-width: 0; overflow-wrap: anywhere;
+    }
+    .health-nodes .status-line { font-weight: 500; }
+    .health-nodes bdi:last-child { margin-inline-start: auto; text-align: end; }
+    #channelRate { white-space: pre-wrap; }
+    [dir="rtl"] .kpi :is(#channelValue, #channelSni, #sdAddress, .health-nodes bdi:first-child) { text-align: right; }
+    [dir="rtl"] :is(.kpi-pair > :last-child, .health-nodes bdi:last-child) {
+      margin-left: 0; margin-right: auto; text-align: left;
+    }
+    [dir="rtl"] .route-row .status-line { direction: rtl; }
+    [dir="rtl"] .route-row > bdi[id^="grp"] { text-align: left; }
+    .health-nodes [data-health="ok"] bdi:last-child, .health-nodes [data-health=""] { color: var(--muted); }
+    .kpi-caption { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #channelSni {
+      white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+    }
+    .kpi-pair { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+    .kpi-pair > :first-child { color: var(--muted); }
+    .kpi-pair > :last-child { margin-inline-start: auto; text-align: end; font-weight: 550; }
+    #sdCardSub { font-size: clamp(17px, 1.24vw, 22px); line-height: 1.35; }
+    .dns-flags { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .dns-flags > :not(#sdScope) {
+      display: inline-block; padding: 2px 7px; font-size: 12px; font-weight: 570;
+      border-radius: 5px; background: var(--sub-bg);
+    }
+    #sdScope { color: var(--muted); }
+    @media (min-width: 1024px) and (max-height: 855px) {
+      .health-nodes, .kpi-stack { gap: 2px; font-size: 12px; }
+      .health-summary, .kpi-value { margin-block: 5px; }
+    }
+    @media (min-width: 900px) and (max-width: 1260px), (max-width: 600px) {
+      .group-counts { column-gap: 6px; font-size: 12px; }
+      .route-row > bdi[id^="grp"] { font-size: 14px; }
+      .status-line { gap: 5px; }
+      .kpi-stack, .health-nodes { font-size: 12px; }
+      .kpi-pair { column-gap: 4px; }
+      .health-summary { gap: 4px; }
+      #healthSub { font-size: 11.5px; }
+    }
+    @media (min-width: 900px) and (max-width: 1150px), (max-width: 540px) {
+      .route-track { display: none; }
+      .group-counts { grid-template-columns: minmax(0,1fr); }
+      .route-row { display: flex; align-items: center; flex-wrap: wrap; gap: 1px 5px; }
+      .route-row > :first-child { flex: 1 0 auto; }
+      [dir="rtl"] .route-row > :first-child { text-align: right; }
+      .route-row .status-line { flex: none; margin-inline-start: auto; min-width: 3.9em; }
+      .health-summary { flex-wrap: wrap; }
+      .health-nodes .status-line { flex-wrap: wrap; row-gap: 1px; }
+      .health-nodes .status-line > :first-child { max-width: calc(100% - 11px); }
+      #sdCardSub { font-size: 16px; }
+    }
     :is(#d2kHero, #tab-d2k):not(.d2k-missing) > .d2k-absent { display: none; }
     .d2k-missing > .d2k-absent { display: block; align-self: start; padding: var(--pad); }
     .d2k-missing > :not(.d2k-absent) { display: none !important; }
@@ -649,7 +715,7 @@
       .protocol-count { font-size: 11px; }
       .catalog-count { gap: 4px; }
     }
-    @media (min-width: 1024px) and (max-height: 815px) {
+    @media (min-width: 1024px) and (max-height: 920px) {
       .overview-services > section { padding-block: 11px; gap: 8px; }
       .dns-foot { padding-block-start: 7px; }
       .catalog-open { min-height: 33px; }
@@ -916,13 +982,12 @@
     .warp-sni bdi { display:inline-block; max-width:100%; font-weight:600; vertical-align:bottom; }
     #warpSniCustom { flex:1 1 12em; width:15em; min-width:0; max-width:100%; }
     #warpSniCustom[aria-invalid="true"] { border-color:var(--btn-red-fg); }
-    #warpDonor { width:13em; max-width:100%; font-variant-numeric:tabular-nums; }
-    #warpDoc a { color:var(--accent); text-decoration:underline; }
+
     .opera-auto { display:flex; gap:8px; align-items:center; max-width:100%; }
     .opera-auto .toggle-btn:disabled { opacity:.5; cursor:not-allowed; }
     @media (max-width:600px) {
       #tab-expert .opera-controls { width:100%; }
-      #warpDonor, #warpSniCustom { flex:1 1 100%; font-size:16px; }
+      #warpSniCustom { flex:1 1 100%; font-size:16px; }
       #warpSniPreset { flex:1 1 auto; min-width:0; font-size:16px; }
     }
     .expert-active main, .panel-card > *, .panel-card .btn { min-width: 0; max-width: 100%; }
@@ -932,7 +997,7 @@
 
     @media (min-width:1024px) {
       #tab-overview {
-        --live-height: clamp(272px, 38vh, 410px); flex: auto; max-height: 1080px;
+        --live-height: clamp(278px, min(38vh, 100vh - 582px), 410px); flex: auto; max-height: 1080px;
         grid-template-rows: max-content var(--live-height) minmax(min-content, 1fr);
       }
       #tab-overview:has(#d2kHeroUpdate:not([hidden]), #btnD2kInstallHero:not(.hidden)) {
@@ -949,6 +1014,7 @@
       .searches-box { scrollbar-gutter: stable; }
       .searches-box:has(.search-row):not(:has(.search-row:nth-child(4))) { display: grid; grid-auto-rows: minmax(max-content, 1fr); }
       .search-row { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; padding-block: 5px; }
+      .searches-box:not(:has(.search-row:nth-child(4))) .search-row { padding-block: 0; }
     }
 
     @media (min-width: 1600px) {
@@ -978,8 +1044,7 @@
       .kpi-label { gap: 6px; font-size: 12px; }
       .kpi-label > .ico:first-child { display: none; }
       .kpi-caption { font-size: 12px; }
-      .group-counts span { font-size: 11px; }
-      .group-counts > span > bdi, .kpi-value { font-size: 20px; }
+      .kpi-value { font-size: 20px; }
       .d2k-identity { gap: 5px; }
       .top-actions .action span { display: none; }
       #btnD2kPower { margin-inline-start: 2px; }
@@ -990,6 +1055,7 @@
     }
     @media (min-width:1024px) and (max-height:855px) {
       body { --gap: 12px; --pad: 15px; --inset: 18px; }
+      #tab-overview { --live-height: clamp(264px, 100vh - 527px, 318px); }
       .top-bar { padding-block: 9px; min-height: 64px; }
       .sidebar { gap: 15px; padding-bottom: 14px; }
       .brand { height: 64px; margin-bottom: -8px; }
@@ -997,8 +1063,7 @@
       .rail-links { padding-top: 9px; }
       .meter-row { min-height: 30px; }
       .kpi { padding-block: 10px 12px; }
-      .kpi-value, .group-counts { margin-top: 7px; }
-      .kpi-value, .group-counts > span > bdi { font-size: 22px; }
+      .kpi-value { font-size: 22px; }
       .live-panels > section { padding-block: 11px; }
       .search-row { padding-block: 3px; }
       .search-progress { margin-top: 2px; }
@@ -1014,9 +1079,18 @@
       .fam-grid, .crates-grid { row-gap: 4px; }
     }
     @media (min-width:1024px) and (max-height:775px) {
-      #tab-overview { --live-height: clamp(258px, 100vh - 467px, 295px); }
+      #tab-overview { --live-height: 263px; }
+      .kpi { padding-block: 8px; }
+      .overview-services > section { padding-block: 9px; gap: 6px; }
+      .dns-quick { gap: 4px; }
+      .dns-foot { padding-block-start: 5px; }
+      #dnsChart { gap: 2px; }
+      .engine-readings dd { font-size: 17px; }
+      .search-progress { margin-top: 1px; }
+      .engine-summary { padding-block-start: 4px; }
       .live-panels > section { padding-block: 9px; }
       .search-row { padding-block: 2px; }
+      .searches-box { margin-top: 2px; }
       .live-toolbar { margin-top: 2px; }
       .top-bar { min-height: 58px; }
       .d2k-split h3 { padding-block: 5px 2px; }
@@ -1026,24 +1100,12 @@
       .module { padding-block: 9px; }
       .rail-link { padding-block: 6px; min-height: 34px; }
     }
-    @media (min-width:1024px) and (max-height:740px) {
-      #tab-overview { --live-height: 272px; }
-      .overview-services > section { padding-block: 9px; gap: 6px; }
-      .dns-quick { gap: 4px; }
-      .dns-foot { padding-block-start: 5px; }
-      #dnsChart { gap: 2px; }
-      .kpi { padding-block: 8px; }
-      .engine-readings dd { font-size: 17px; }
-      .live-panels > section { padding-block: 8px; }
-      .search-progress { margin-top: 1px; }
-      .engine-summary { padding-block-start: 4px; }
-    }
     @media (min-width:1024px) and (max-height:704px) {
       body { --gap: 9px; --inset: 12px; }
       .top-bar { min-height: 52px; padding-block: 7px; }
       .kpi { padding-block: 6px; }
       .kpi-label { min-height: 21px; }
-      .kpi-value, .group-counts { margin-top: 4px; }
+      .kpi-value, .health-summary, .group-counts { margin-top: 4px; }
       #tab-overview { --live-height: 245px; }
       .stream-map { --lane-height: 26px; --orb: 148px; }
       .engine-stages { margin-top: 2px; }
@@ -1105,7 +1167,7 @@
       .kpi { padding-inline: 12px; }
       .kpi-label { gap: 5px; font-size: 12px; }
       .kpi-label > .ico:first-child { display: none; }
-      .group-counts > span { font-size: 11px; }
+      .kpi-value { font-size: 19px; }
     }
     @media (max-width:899px) {
       .kpi-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
@@ -1155,10 +1217,8 @@
       .kpi-label .icon-btn { width: 22px; min-height: 22px; }
       .kpi-label > .ico:first-child { display: none; }
       .kpi-caption { font-size: 11.5px; }
-      .kpi-value, .group-counts > span > bdi { font-size: 19px; }
-      .kpi-value { margin-block: 8px 5px; }
-      .group-counts { margin-top: 8px; gap: 3px; }
-      .group-counts > span { font-size: 10px; }
+      .kpi-value { font-size: 19px; }
+      .group-counts { margin-top: 8px; gap: 4px; }
       .scene-head h2 { font-size: 15px; gap: 6px; }
       .scene-head .ico { width: 16px; height: 16px; }
       #flowPill, #searchCountLbl { font-size: 12px; }
@@ -1185,8 +1245,8 @@
     @media (max-width:374px) {
       body { --pad: 11px; --inset: 9px; --gap: 8px; }
       .kpi { padding-inline: 8px; }
-      .group-counts > span { font-size: 9.5px; }
-      .kpi-value, .group-counts > span > bdi { font-size: 17px; }
+      .kpi-strip { grid-template-columns: minmax(0,1fr); }
+      .route-row { min-height: 20px; }
       #themeSwitch button { padding-inline: 4px; }
       #themeSwitch { padding: 2px; }
       .preferences { gap: 2px; }
@@ -1257,7 +1317,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.5.2</span>
+        <span id="fsrVersion" dir="ltr">v0.5.3</span>
       </div>
       <div class="rail-head">
         <div class="mode-switch">
@@ -1385,30 +1445,67 @@
               <svg aria-hidden="true" class="ico"><use href="#ic-layers"/></svg><span data-i18n="bypassGroups">Группы обхода</span>
               <button type="button" class="icon-btn" data-act="add_group" data-i18n-title="addPlus" data-i18n-aria-label="addPlus"><svg aria-hidden="true" class="ico"><use href="#ic-plus"/></svg></button>
             </div>
-            <button class="group-counts" data-act="open_groups" data-i18n-title="groupsRoutes">
-              <span><bdi id="grpYt">—</bdi>YouTube</span>
-              <span><bdi id="grpTg">—</bdi>TG</span>
-              <span><bdi id="grpIptv">—</bdi>IPTV</span>
-              <span><bdi id="grpCustom">—</bdi><span data-i18n="customGroup">Свои</span></span>
+            <button type="button" class="group-counts" data-act="open_groups" data-i18n-title="groupsRoutes">
+              <span class="route-row">
+                <bdi>YouTube</bdi><bdi id="grpYt">—</bdi>
+                <span class="route-track" aria-hidden="true"><i id="barYt"></i></span>
+                <bdi class="status-line" id="routeYt">—</bdi>
+              </span>
+              <span class="route-row">
+                <bdi>Telegram</bdi><bdi id="grpTg">—</bdi>
+                <span class="route-track" aria-hidden="true"><i id="barTg"></i></span>
+                <bdi class="status-line" id="routeTg">—</bdi>
+              </span>
+              <span class="route-row">
+                <bdi>IPTV</bdi><bdi id="grpIptv">—</bdi>
+                <span class="route-track" aria-hidden="true"><i id="barIptv"></i></span>
+                <bdi class="status-line" id="routeIptv">—</bdi>
+              </span>
+              <span class="route-row">
+                <span data-i18n="customGroup">Свои</span><bdi id="grpCustom">—</bdi>
+                <span class="route-track" aria-hidden="true"><i id="barCustom"></i></span>
+                <bdi class="status-line" id="routeCustom">—</bdi>
+              </span>
             </button>
           </div>
           <button class="kpi health-tile" data-act="health_report" data-i18n-title="openCheckHint">
             <span class="kpi-label"><svg aria-hidden="true" class="ico"><use href="#ic-pulse"/></svg><span data-i18n="health">Здоровье сети</span><svg aria-hidden="true" class="ico jump"><use href="#ic-northeast"/></svg></span>
-            <span class="kpi-value">
-              <span id="healthKpi" dir="ltr" class="health-kpi">—</span>
+            <span class="health-summary">
+              <span id="healthKpi" dir="ltr" class="kpi-value health-kpi">—</span>
               <svg id="healthMark" class="ico" aria-hidden="true" hidden><use href="#ic-tick"/></svg>
+              <span id="healthSub" aria-live="polite" data-i18n="clickCheck">Нажмите для проверки</span>
             </span>
-            <span id="healthSub" class="kpi-caption" data-i18n="clickCheck">Нажмите для проверки</span>
+            <span class="health-nodes">
+              <span class="status-line" id="nodeWarp"><bdi>WARP / YouTube</bdi><bdi>—</bdi></span>
+              <span class="status-line" id="nodeWan"><span data-i18n="directWan">Прямой WAN</span><bdi>—</bdi></span>
+              <span class="status-line" id="nodeDns"><bdi>DNS</bdi><bdi>—</bdi></span>
+              <span class="status-line" id="nodeD2k"><bdi>D2K</bdi><bdi>—</bdi></span>
+              <span class="status-line" id="nodeTelegram"><bdi>Telegram</bdi><bdi>—</bdi></span>
+              <span class="status-line" id="nodeOther" hidden></span>
+            </span>
           </button>
           <button class="kpi" id="warpKpi" data-act="warp_settings" data-i18n-title="transport">
             <span class="kpi-label"><svg aria-hidden="true" class="ico"><use href="#ic-shield"/></svg><bdi id="channelTitle">WARP MASQUE</bdi><svg aria-hidden="true" class="ico jump"><use href="#ic-northeast"/></svg></span>
-            <span class="kpi-value" id="channelValue">—</span>
-            <span class="kpi-caption"><bdi id="channelSni">—</bdi></span>
+            <bdi class="kpi-value" id="channelValue">—</bdi>
+            <span class="kpi-stack">
+              <bdi id="channelSni" class="kpi-caption">—</bdi>
+              <span class="kpi-pair"><span data-i18n="kpiChannel">Канал</span><bdi class="status-line" id="channelIface">—</bdi></span>
+              <span class="kpi-pair"><span data-i18n="kpiMbps">Мбит/с</span><bdi dir="ltr" id="channelRate">—</bdi></span>
+              <span class="kpi-pair"><span data-i18n="kpiTraffic">За сеанс</span><bdi id="channelTraffic">—</bdi></span>
+            </span>
           </button>
           <button class="kpi" id="dnsKpi" data-act="dns_settings" data-i18n-title="configure">
             <span class="kpi-label"><svg aria-hidden="true" class="ico"><use href="#ic-server"/></svg><bdi>SmartDNS / Opera</bdi><svg aria-hidden="true" class="ico jump"><use href="#ic-northeast"/></svg></span>
-            <span class="kpi-value" id="sdCardSub">—</span>
-            <span id="reserveStatus" class="kpi-caption">—</span>
+            <span class="status-line kpi-value" id="sdCardSub">—</span>
+            <span class="kpi-stack">
+              <bdi id="sdAddress" class="kpi-caption">—</bdi>
+              <span class="kpi-pair"><span data-i18n="kpiProvider">Провайдер ИИ</span><bdi id="sdProvider">—</bdi></span>
+              <span class="dns-flags">
+                <span id="sdAi" hidden data-i18n="kpiAi">ИИ</span><bdi id="sdDoh" hidden>DoH</bdi><span id="sdGames" hidden data-i18n="kpiGames">Игры</span>
+                <span id="sdScope" hidden></span>
+              </span>
+              <span class="kpi-pair"><bdi>Opera Proxy</bdi><bdi id="reserveStatus" class="status-line">—</bdi></span>
+            </span>
           </button>
         </section>
 
@@ -1943,21 +2040,7 @@
               </div>
             </div>
           </section>
-          <section class="sub-pill opera-card" aria-labelledby="warpExitHeading">
-            <div class="opera-copy">
-              <h3 id="warpExitHeading" data-i18n="warpExitHeading">Выбор страны выхода WARP (экспериментально)</h3>
-              <div class="muted" id="warpExitHint" data-i18n="warpExitHint">Укажите временный SOCKS5 с UDP или оставьте поле пустым для прямого теста. Основной туннель не изменится.</div>
-              <div id="warpDoc" hidden><span data-i18n="warpCliMissing">Для проверки нужен warp-cli.</span>
-                <a href="https://github.com/Dens777666555/fsr/blob/main/tools/warp-cli/README.md" target="_blank" rel="noopener noreferrer" data-i18n="warpCliDocs">Инструкция по установке</a>
-              </div>
-              <div id="warpExitResult" class="warp-result" role="status"></div>
-            </div>
-            <div class="opera-controls">
-              <label for="warpDonor" data-i18n="warpDonor">SOCKS5-донор</label>
-              <input id="warpDonor" type="text" class="inp" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="21" dir="ltr" placeholder="127.0.0.1:1080" aria-describedby="warpExitHint" disabled>
-              <button type="button" id="warpTest" class="btn btn-blue" data-act="warp_migrate_test" disabled data-i18n="warpTest">Проверить выход / миграцию</button>
-            </div>
-          </section>
+
           <section id="operaCard" tabindex="-1" class="sub-pill opera-card" aria-labelledby="operaHeading">
             <div class="opera-copy">
               <div class="chip-bar">
@@ -2427,7 +2510,7 @@
       let isOpenWrt = false;
       let transportBusy = "";
       let nodeTest = null;
-      let exitTest = null;
+
       let operaVerified = null;
       let operaChoice = "";
       let activeTab = "overview";
@@ -2828,6 +2911,7 @@
           body: bodyObj ? JSON.stringify(bodyObj) : "{}"
         });
         const j = await r.json();
+        if (r.ok && j?.ok === true && healthChanges.has(action)) scheduleHealthRefresh();
         if (j && j.ok && j.armed && j.arm_token && action !== "confirm_net") {
           cancelNetConfirm();
           // A port change must be confirmed by the new origin, never by this one.
@@ -2839,6 +2923,26 @@
           } else scheduleNetConfirm(j.arm_token);
         }
         return j;
+      }
+
+      // Reuse a running manual/quiet request. Edits during the request still
+      // get one fresh check after the most recent service change has settled.
+      let healthTimer = null, healthFlight = null, healthQueued = false;
+      let healthError = false, healthRevision = 0;
+      const healthChanges = new Set([
+        "toggle", "set_tg_backend", "smartdns", "set_warp_sni", "warp_apply", "set_transport",
+        "warp_reconnect", "opera_toggle", "opera_enable", "opera_region", "opera_auto_fallback",
+        "d2k_start", "d2k_restart", "d2k_stop", "service_restart"
+      ]);
+
+      function scheduleHealthRefresh() {
+        clearTimeout(healthTimer);
+        healthQueued = false;
+        healthTimer = setTimeout(() => {
+          healthTimer = null;
+          if (healthFlight) healthQueued = true;
+          else return requestHealth();
+        }, 3500);
       }
 
       function cancelNetConfirm() {
@@ -2961,35 +3065,208 @@
         $("flowGlobe").style.setProperty("--digits", Math.max(3, rate.length));
       }
 
+      function renderGroups(data, viaOpera) {
+        const pre = data.presets || {}, cfg = data.config || {}, u = data.usque || {};
+        const d2ktg = (data.processes || []).find(p => p.name === "d2ktg");
+        const warp = data.active_tunnel === "usque0" && u.up !== false && !u.fail_open;
+        const groups = [["Yt", "youtube"], ["Tg", "telegram"], ["Iptv", "iptv"], ["Custom", "custom"]];
+        const largest = Math.max(1, ...groups.map(([, key]) => Number(pre[key]) || 0));
+        for (const [id, key] of groups) {
+          const count = pre[key], matched = data.routed && data.routed[key];
+          const tg = key === "telegram";
+          const enabled = Number(tg ? cfg.mod_telegram : cfg.mod_youtube_iptv);
+          const state = $("route" + id);
+          let label = "—", health = "", hint = "";
+          if (enabled === 0) label = t("off");
+          else if (enabled === 1 && tg && cfg.tg_backend === "d2ktg") {
+            label = "D2K";
+            const running = d2ktg ? d2ktg.running : data.d2k?.present === false ? false : null;
+            health = running == null ? "" : running ? "ok" : "down";
+            if (running === false) label = t("off");
+            hint = "D2K · " + t(running == null ? "unknown" : running ? "running" : "notRunning");
+          } else if (enabled === 1 && Number.isInteger(count)) {
+            if (count === 0) label = t("off");
+            else if (!(warp || viaOpera) || matched === 0) {
+              label = t("off");
+              health = u.fail_open || matched === 0 ? "degraded" : "down";
+              hint = t("kpiNoRoute");
+            } else if (Number.isInteger(matched) && matched > 0) {
+              label = viaOpera ? "Opera" : "WARP";
+              health = matched < count || (!viaOpera && u.health !== "ok") ? "degraded" : "ok";
+              hint = label + " · " + t("kpiMatched", matched, count);
+            }
+          }
+          const partial = health === "degraded" && matched > 0 && matched < count;
+          const value = $("grp" + id);
+          value.textContent = partial ? matched + "/" + count : Number.isInteger(count) ? count : "—";
+          $("bar" + id).style.width = (Number.isInteger(count) ? count / largest * 100 : 0) + "%";
+          if (key === "custom" && pre.excluded > 0) {
+            hint = (hint || label) + " · " + t("kpiExcludedFull", pre.excluded);
+            label = t("kpiExcluded", pre.excluded);
+          }
+          state.textContent = label;
+          state.dataset.health = health;
+          value.title = state.title = hint || label;
+        }
+      }
+
       function renderChannel(data, viaOpera) {
         const u = data.usque || {}, op = data.opera || {};
         const region = op.active_region || op.region || "";
-        const live = u.health === "ok";
+        const warp = data.active_tunnel === "usque0" && !u.fail_open && u.up !== false;
+        const live = viaOpera || warp;
+        const flow = viaOpera ? op : u;
         const protocol = u.transport === "h2" ? "H2" : u.transport === "h3" ? "H3" : "";
-        const exit = [u.colo || u.loc, protocol].filter(Boolean).join(" · ");
+        const exit = [u.loc, u.colo, protocol].filter(Boolean).join(" · ");
+        const off = !data.config?.mod_youtube_iptv &&
+          !(data.config?.mod_telegram && data.config.tg_backend === "usque");
+        const health = viaOpera || (warp && u.health === "ok") ? "ok" :
+          u.fail_open || (warp && u.health === "degraded") ? "degraded" : off ? "" : "down";
         $("channelTitle").textContent = viaOpera ? t("operaTitle") : "WARP MASQUE";
-        $("warpKpi").dataset.health = viaOpera || live ? "ok" :
-          u.fail_open || u.health === "degraded" ? "degraded" : "down";
+        $("warpKpi").dataset.health = health;
         $("channelValue").textContent = viaOpera ? ["opera0", region].filter(Boolean).join(" · ") :
-          live ? exit || t("warpLive") : u.fail_open ? t("failOpen") : t("disconnected");
-        const sni = u.active_sni === "consumer-masque.cloudflareclient.com" ? t("warpSniDefault") : u.active_sni;
-        $("channelSni").textContent = viaOpera ? "SOCKS5 · TCP" :
-          live ? "SNI · " + (sni || t("unknown")) : u.endpoint || t("warpDown");
+          warp ? exit || u.iface || "WARP" : u.fail_open ? t("failOpen") : t(off ? "off" : "disconnected");
+        const iface = $("channelIface");
+        iface.textContent = viaOpera ? "opera0" : warp ? u.iface || "usque0" : u.fail_open ? t("failOpen") : "—";
+        iface.dataset.health = health;
+        const sni = $("channelSni");
+        const caption = viaOpera ? "SOCKS5 · TCP" : warp ? "SNI · " + (u.active_sni || "—") :
+          u.fail_open ? t("directWan") : "—";
+        if (sni.textContent !== caption) {
+          // Prefer domain boundaries when wrapping. Copying the name preserves the exact SNI.
+          const parts = caption.split(".");
+          sni.textContent = parts.shift();
+          for (const part of parts) sni.append(".", document.createElement("wbr"), part);
+          sni.title = caption;
+        }
         $("warpKpi").title = viaOpera ? t("operaTunnel") :
-          [t("transport"), u.endpoint, live && u.active_sni].filter(Boolean).join(" · ");
+          [t("transport"), warp && u.endpoint, warp && u.active_sni].filter(Boolean).join(" · ");
+        const valid = n => live && Number.isFinite(n) && n >= 0;
+        const rate = n => valid(n) ? String(Number(n.toFixed(2))) : "—";
+        $("channelRate").textContent = live ? "↓ " + rate(flow.dl_mbps) + "   ↑ " + rate(flow.ul_mbps) : "—";
+        const traffic = valid(flow.rx_bytes) && valid(flow.tx_bytes) ? flow.rx_bytes + flow.tx_bytes : null;
+        $("channelTraffic").textContent = traffic == null ? "—" :
+          traffic < 1048576 ? t("flowVolume", (traffic / 1024).toFixed(1)) : fmtBytes(traffic);
 
-        const reserve = $("reserveStatus");
         const auto = !!Number(op.auto_fallback);
         const failed = !op.running && (Number(op.enabled) || (auto && u.fail_open));
+        const ready = op.installed && auto && !failed && !op.running && op.tun_installed === true;
         const state = !op.installed ? t("operaMissing") : viaOpera ? "opera0" :
           op.running ? (op.tun_up ? t("noOperaRoute") : t("localProxyShort")) :
           failed ? t("reserveStopped") : auto ? t("standbyShort") : t("reserveOff");
-        for (const badge of [reserve, $("dnsReserve")]) {
-          badge.textContent = [state, op.installed && region].filter(Boolean).join(" · ");
-          badge.title = op.installed && auto && !op.running && !failed ? t("operaStandby") : badge.textContent;
-          badge.dataset.health = !op.installed ? "" : viaOpera ? "ok" :
-            failed ? "down" : op.running && op.tun_up ? "degraded" : "";
+        const reserve = $("reserveStatus"), badge = $("dnsReserve");
+        badge.textContent = [state, op.installed && region].filter(Boolean).join(" · ");
+        reserve.textContent = viaOpera ? t("kpiOperaLive") :
+          !op.installed || !(op.running || auto || failed) ? t("off") :
+          ready ? [t("kpiReady"), region].filter(Boolean).join(" · ") : badge.textContent;
+        reserve.title = badge.title = ready ? t("operaStandby") : badge.textContent;
+        reserve.dataset.health = badge.dataset.health = !op.installed ? "" : viaOpera || ready ? "ok" :
+          failed ? "down" : op.running || auto ? "degraded" : "";
+      }
+
+      function renderDnsKpi(data) {
+        const cfg = data.config || {}, mode = cfg.smartdns_mode;
+        const local = mode === "local" && Number(cfg.mod_smartdns) === 1;
+        const external = mode === "external";
+        const label = $("sdCardSub");
+        label.textContent = local ? t("localSmartDns") : external ? t("externalDns") :
+          mode === "system" ? t("systemDns") : mode === "local" ? t("localDnsOff") : "—";
+        const address = $("sdAddress");
+        address.textContent = external ? cfg.external_dns_ip || "—" :
+          local && cfg.smartdns_port ? "127.0.0.1:" + cfg.smartdns_port :
+          mode === "system" ? t("kpiRouterResolver") : "—";
+        $("dnsKpi").title = [t("configure"), label.textContent, address.textContent].join(" · ");
+        const option = Array.from($("qtProvider").options).find(o => o.value === cfg.smartdns_ai_provider);
+        $("sdProvider").textContent = local && cfg.smartdns_ai_enabled ? option?.textContent || "—" :
+          mode ? t("off") : "—";
+        $("sdAi").hidden = !(local && cfg.smartdns_ai_enabled);
+        $("sdDoh").hidden = !(local && cfg.smartdns_doh_enabled);
+        $("sdGames").hidden = !(local && cfg.smartdns_gaming_enabled);
+        $("sdScope").hidden = !$("sdAi").hidden || !$("sdDoh").hidden || !$("sdGames").hidden;
+        $("sdScope").textContent = !mode ? "—" : t(local ? "kpiNoOptions" : "kpiLocalOff");
+      }
+
+      // The router reports 15 individual checks. Group the related checks by
+      // severity, keeping a skipped check distinct from a successful one.
+      const healthNodes = {
+        Warp: ["warp_trace", "warp", "youtube", "usque_proc", "usque_iface", "routes", "firewall"],
+        Wan: ["wan_direct"], Dns: ["dns"], D2k: ["d2k_proc", "d2k_live"], Telegram: ["telegram"]
+      };
+      const checkSignal = { ok: "ok", fail: "down", warn: "degraded", skip: "" };
+
+      function validHealthReport(r) {
+        return Array.isArray(r?.checks) && r.checks.length > 0 && r.total === r.checks.length &&
+          r.checks.every(c => typeof c?.id === "string" && c.id && Object.prototype.hasOwnProperty.call(checkSignal, c.status)) &&
+          r.passed === r.checks.filter(c => c.status === "ok").length;
+      }
+
+      function shortCheck(c) {
+        if (!c) return "—";
+        if (c.status === "skip") return t("skip");
+        const http = /^HTTP (\d{3})\b/.exec(c.detail || "");
+        if (c.status === "ok") return http ? "HTTP " + http[1] : "OK";
+        if (c.id === "youtube" || c.id === "wan_direct") {
+          if (c.status === "warn") return t("kpiSlow");
+          return http && http[1] !== "000" ? "HTTP " + http[1] : t("noReply");
         }
+        if (c.id === "warp_trace" || c.id === "warp") return t(c.status === "warn" ? "kpiNotWarp" : "noReply");
+        if (c.id === "dns") {
+          if (c.status === "warn") return t("dnsWarning");
+          if (/^не отвечает на /.test(c.detail)) return t("noReply");
+          return t(c.detail === "ошибка резолва" ? "resolveError" : "dnsFailed");
+        }
+        if (c.id === "routes") return t("kpiNoRoute");
+        if (c.id === "firewall") return "FORWARD / NAT";
+        if (c.id === "usque_iface") return t("kpiNoIface");
+        if (c.id === "telegram" && c.status === "warn") return t("kpiNoRoute");
+        if (c.id === "d2k_live") return t(/live\.json/.test(c.detail) ? "noData" : "kpiStale");
+        return t("notRunning");
+      }
+
+      function renderHealth(report) {
+        const checks = Array.isArray(report?.checks) ? report.checks : [];
+        const byId = Object.create(null);
+        checks.forEach(c => { byId[c.id] = c; });
+        const score = $("healthKpi"), sub = $("healthSub"), mark = $("healthMark");
+        const known = report?.total > 0 && Number.isInteger(report.passed);
+        const failed = report?.failed > 0 || checks.some(c => c.status === "fail");
+        const warned = report?.warned > 0 || checks.some(c => c.status === "warn");
+        const passed = known && report.passed === report.total && !failed && !warned;
+        score.textContent = known ? report.passed + " / " + report.total : disconnected ? "—" : t("test");
+        score.parentElement.dataset.health = failed ? "down" : warned ? "degraded" : passed ? "ok" : "";
+        mark.toggleAttribute("hidden", !known || !(failed || warned || passed));
+        mark.querySelector("use").setAttribute("href", passed ? "#ic-tick" : "#ic-issue");
+        const stamp = report?.ts ? dnsNumber(report.ts) : "";
+        sub.dataset.busy = String(!!healthFlight);
+        const caption = disconnected ? t("disconnected") : healthFlight ? t("kpiRefreshing") :
+          healthError ? [t("checkError"), stamp].filter(Boolean).join(" · ") : stamp || t("fullCheck");
+        if (sub.textContent !== caption) sub.textContent = caption;
+        sub.title = stamp ? t("lastReportAt", report.ts) : caption;
+
+        for (const [name, ids] of Object.entries(healthNodes)) {
+          const group = ids.map(id => byId[id]).filter(Boolean);
+          const issue = group.find(c => c.status === "fail") || group.find(c => c.status === "warn");
+          const node = $("node" + name);
+          const primary = issue || group.find(c => c.status === "skip") ||
+            (name === "Warp" && byId.youtube) || group[0];
+          if (name === "Warp") node.firstElementChild.textContent =
+            !issue ? "WARP / YouTube" : issue.id === "youtube" ? "YouTube" : "WARP";
+          node.dataset.health = checkSignal[primary?.status] || "";
+          node.lastElementChild.textContent = shortCheck(primary);
+          node.title = group.map(c => {
+            const item = check(c);
+            return [item.title, item.detail || shortCheck(c)].filter(Boolean).join(" · ");
+          }).join("\n");
+        }
+        const other = checks.filter(c => ["panel","memory","conntrack","temp"].includes(c.id) &&
+          (c.status === "fail" || c.status === "warn"));
+        const row = $("nodeOther");
+        row.hidden = !other.length;
+        row.dataset.health = other.some(c => c.status === "fail") ? "down" : "degraded";
+        row.textContent = other.map(c => check(c).title).join(" · ");
+        row.title = other.map(c => check(c).detail).join("\n");
+        $("sdCardSub").dataset.health = checkSignal[byId.dns?.status] || "";
+        return byId;
       }
 
       let searchTimer = null;
@@ -3120,18 +3397,18 @@
         for (const id of ["d2kHero", "tab-d2k"]) $(id).dataset.live = "false";
         $("d2kModeBadge").dataset.health = "";
         $("d2kModeBadge").textContent = t("disconnected");
-        $("reserveStatus").dataset.health = "";
+        renderGroups({}, false);
+        renderChannel({}, false);
+        renderDnsKpi({});
+        renderHealth(null);
         $("reserveStatus").title = $("warpKpi").title = $("dnsKpi").title = t("disconnected");
         $("pollBadge").textContent = t("disconnected");
         const data = lastStatus || {};
         renderWarpHealth({}, data.config || {}, data.presets || {}, true);
-        for (const id of ["flCpu", "flRam", "flTemp", "flowRate", "healthKpi", "reserveStatus", "channelSni", "sdCardSub"]) {
+        for (const id of ["flCpu", "flRam", "flTemp", "flowRate", "reserveStatus"]) {
           $(id).textContent = "—";
         }
-        $("healthMark").setAttribute("hidden", "");
-        $("healthKpi").className = "health-kpi";
-        $("healthSub").textContent = t("disconnected");
-        $("warpKpi").dataset.health = "down";
+        $("warpKpi").dataset.health = "";
         $("channelValue").textContent = t("disconnected");
         renderDnsOverview(data);
         renderCatalogPreview(data.d2k || {});
@@ -3237,7 +3514,7 @@
         const u = lastStatus.usque || {};
         const locked = !!transportBusy || !!lastStatus.rollback_armed;
         const external = u.managed !== true;
-        const missing = u.warp_cli === false;
+
         const best = nodeTest && nodeTest.best;
         const applied = nodeTest && nodeTest.applied;
         const choice = best || applied;
@@ -3245,8 +3522,7 @@
         const caps = nodeTest && nodeTest.capabilities;
         let note = "";
         if (external) {
-          nodeTest = exitTest = null;
-          $("warpDonor").value = "";
+          nodeTest = null;
         } else if (transportBusy === "warp_probe") {
           note = t("checking");
         } else if (choice) {
@@ -3261,18 +3537,7 @@
         $("warpApply").hidden = external || !best;
         $("warpApply").disabled = external || !best || locked;
         renderWarpSni(u, external, locked);
-        $("warpDoc").hidden = !missing;
-        $("warpExitHint").textContent = t(u.donor_configured ? "warpDefault" : "warpExitHint");
-        $("warpTest").disabled = $("warpDonor").disabled = !!missing || external || locked;
-        let trace = "";
-        if (!external && !missing) {
-          if (transportBusy === "warp_migrate_test") trace = t("checking");
-          else if (exitTest) {
-            trace = t(exitTest.migrated ? "warpMigrated" : "warpDirect") + " · " +
-              [exitTest.transport.toUpperCase(), "loc=" + exitTest.loc, "colo=" + exitTest.colo, "warp=" + exitTest.warp].join(" · ");
-          }
-        }
-        $("warpExitResult").textContent = trace;
+
       }
 
       // Keep the operation so polls and locale changes can redraw it in the current language.
@@ -3457,13 +3722,7 @@
             if (!nodeTest || !nodeTest.best) return;
             body = nodeTest.best;
             break;
-          case "warp_migrate_test": {
-            const donor = $("warpDonor").value.trim();
-            $("warpDonor").value = "";
-            exitTest = null;
-            if (donor || !u.donor_configured) body.donor = donor;
-            break;
-          }
+
           case "opera_install": if (op.installed) return; break;
           case "opera_toggle": body = { enable: enabled ? 0 : 1, region }; break;
           case "opera_auto_fallback": body = { enable: auto ? 0 : 1, region }; break;
@@ -3511,9 +3770,7 @@
           } else if (action === "warp_apply") {
             nodeTest = { applied: body };
             if (typeof closeWarpProbeModal === "function") closeWarpProbeModal();
-          } else if (action === "warp_migrate_test") {
-            exitTest = result.installed ? result : null;
-            if (lastStatus.usque) lastStatus.usque.warp_cli = result.installed;
+
           } else {
             operaChoice = "";
             lastStatus.opera = result.opera;
@@ -3559,7 +3816,6 @@
         if (!hasD2k) closeFlows();
         const modeName = !hasD2k ? t("noD2k") : d2k.mode === "apply" ? t("applying")
           : (d2k.mode === "monitor" ? t("monitoring") : (!d2k.mode || d2k.mode === "off" ? t("off") : d2k.mode));
-        const pre = data.presets || {};
 
         renderFsrStatus(data);
         if (!refresh) $("pollBadge").textContent = new Date().toTimeString().slice(0, 8);
@@ -3607,30 +3863,9 @@
         $("diagArch").textContent = (sys.arch || "").toUpperCase();
         $("sideUptime").textContent = t("uptime", fmtUptime(sys.uptime_sec), sys.load1 || "0.00");
 
-        // Keep the four group counts comparable even when a different backend is selected.
-        $("grpYt").textContent = pre.youtube || 0;
-        $("grpTg").textContent = cfg.tg_backend === "d2ktg" ? "D2K" : pre.telegram || 0;
-        $("grpIptv").textContent = pre.iptv || 0;
-        $("grpCustom").textContent = pre.custom || 0;
-        $("grpCustom").title = t("customShort") + " · " + (pre.custom || 0) + " / " + (pre.excluded || 0);
-
-        // A green report requires an actual completed check.
-        const sc = data.last_selfcheck;
-        const scMap = {};
-        if (sc && Array.isArray(sc.checks)) sc.checks.forEach((c) => { scMap[c.id] = c; });
-        const kpi = $("healthKpi");
-        $("healthMark").toggleAttribute("hidden", !(sc && sc.total));
-        if (sc && sc.total) {
-          kpi.textContent = (sc.passed || 0) + " / " + sc.total;
-          const issues = sc.failed > 0 || sc.warned > 0;
-          kpi.className = "health-kpi" + (sc.failed > 0 ? " btn-red" : (sc.warned > 0 ? " btn-amber" : ""));
-          $("healthMark").querySelector("use").setAttribute("href", issues ? "#ic-issue" : "#ic-tick");
-          $("healthSub").textContent = sc.ts ? t("lastReportAt", sc.ts) : t("fullCheck");
-        } else {
-          kpi.textContent = t("test");
-          kpi.className = "health-kpi";
-          $("healthSub").textContent = t("fullCheck");
-        }
+        renderGroups(data, viaOpera);
+        renderDnsKpi(data);
+        const scMap = renderHealth(data.last_selfcheck);
         const setHealthRow = (txtId, icoId, state) => {
           const txtEl = $(txtId), icoEl = $(icoId);
           if (txtEl) txtEl.className = state === "fail" ? "bad-txt" : (state === "warn" ? "warn-txt" : "health-txt");
@@ -3655,8 +3890,6 @@
           $("hlD2kIco").className = "group-ico sub-pill";
         }
 
-        $("sdCardSub").textContent = cfg.smartdns_mode === "local" ? t("localDnsShort") : dnsName(cfg.smartdns_mode) || t("unknown");
-        $("dnsKpi").title = t("configure") + " · " + dnsModeLbl;
 
         // D2K Hero
         $("d2kModeBadge").textContent = modeName;
@@ -3828,11 +4061,19 @@
 
       async function poll() {
         if (winterChoice === null) applyWinter();
+        const revision = healthRevision;
         try {
           const qs = activeTab === "logs" ? "action=status" : "action=status&lite=1";
           const r = await fetch("/cgi-bin/api.cgi?" + qs, { cache: "no-store" });
           const data = await r.json();
           if (!r.ok || !data || !data.ok) throw new Error();
+          // An in-flight status poll may still carry the previous cached report.
+          const cached = lastStatus?.last_selfcheck || lastSelfcheck;
+          if (revision !== healthRevision || (data.last_selfcheck && !validHealthReport(data.last_selfcheck))) {
+            data.last_selfcheck = cached;
+          } else if (data.last_selfcheck?.ts && data.last_selfcheck.ts !== cached?.ts) {
+            healthError = false;
+          }
           disconnected = false;
           $("pageBody").classList.remove("offline");
           collectSamples(samples, statusSample(data));
@@ -4021,6 +4262,7 @@
       }
 
       window.openHealthReport = function () {
+        if (healthFlight) return window.runSelfcheck();
         const cached = (lastStatus && lastStatus.last_selfcheck) || lastSelfcheck;
         if (cached && Array.isArray(cached.checks) && cached.checks.length) {
           $("scModal").classList.add("open");
@@ -4610,7 +4852,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.5.2");
+        $("fsrVersion").textContent = "v" + (data.version || "0.5.3");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -5056,7 +5298,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.5.2") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.5.3") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -5228,37 +5470,55 @@
         document.body.removeChild(ta);
       }
 
-      window.runSelfcheck = async function () {
-        const modal = $("scModal");
-        const list = $("scList");
-        const badge = $("scBadge");
-        lastSelfcheck = null;
-        renderRecommendation();
-        modal.classList.add("open");
+      function requestHealth() {
+        if (healthFlight) return healthFlight;
+        clearTimeout(healthTimer);
+        healthTimer = null;
+        healthError = false;
+        healthFlight = apiPost("selfcheck").then(r => {
+          // ok=false with checks is a genuine report about a broken network.
+          if (!validHealthReport(r)) throw new Error("bad report");
+          healthRevision++;
+          if (lastStatus) lastStatus.last_selfcheck = r;
+          lastSelfcheck = r;
+          if (!disconnected) renderDnsCheck(r);
+          if ($("scModal").classList.contains("open")) renderSelfcheckResult(r);
+        }).catch(() => {
+          healthError = true;
+          if (!$("scModal").classList.contains("open")) return;
+          $("scSummary").textContent = t("requestError");
+          const badge = $("scBadge");
+          badge.textContent = t("errorLabel");
+          badge.style.background = "rgba(239,68,68,0.16)";
+          badge.style.color = "var(--danger)";
+          $("scList").innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">${t("unreachable")}</div><div class="sc-what">${t("retryHint")}</div></div></div>`;
+          $("scCopy").disabled = true;
+          $("scRetry").disabled = false;
+        }).finally(() => {
+          healthFlight = null;
+          renderHealth(disconnected ? null : lastStatus?.last_selfcheck || lastSelfcheck);
+          if (healthQueued) {
+            healthQueued = false;
+            requestHealth();
+          }
+        });
+        renderHealth(disconnected ? null : lastStatus?.last_selfcheck || lastSelfcheck);
+        return healthFlight;
+      }
+
+      window.runSelfcheck = function () {
+        $("scModal").classList.add("open");
+        $("scRecommendation").hidden = true;
         $("scSummary").textContent = t("readOnly");
+        const badge = $("scBadge");
         badge.textContent = t("checking");
         badge.className = "sub-pill pill-mini muted";
         badge.style.background = "";
         badge.style.color = "";
         $("scRetry").disabled = true;
         $("scCopy").disabled = true;
-        list.innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>${t("checking15")}</div></div>`;
-        try {
-          const r = await apiPost("selfcheck");
-          if (!r || !Array.isArray(r.checks)) throw new Error("bad response");
-          renderSelfcheckResult(r);
-          renderDnsCheck(r);
-          poll();
-        } catch (_) {
-          lastSelfcheck = null;
-          $("scSummary").textContent = t("requestError");
-          badge.textContent = t("errorLabel");
-          badge.style.background = "rgba(239,68,68,0.16)";
-          badge.style.color = "var(--danger)";
-          list.innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">${t("unreachable")}</div><div class="sc-what">${t("retryHint")}</div></div></div>`;
-        } finally {
-          $("scRetry").disabled = false;
-        }
+        $("scList").innerHTML = `<div class="sc-loading"><div class="sc-spinner"></div><div>${t("checking15")}</div></div>`;
+        return requestHealth();
       };
 
       window.doBackup = async function () {
@@ -5486,7 +5746,7 @@
             nodeTest = Object.assign({}, nodeTest || {}, { best: { endpoint: v1, port: Number(v2), transport: v3 || "h3", latency_ms: Number(v4) || 1 } });
             transportAction("warp_apply");
           }
-        } else if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_sni_apply", "warp_migrate_test"].includes(act)) {
+        } else if (["opera_toggle", "opera_install", "opera_auto_fallback", "warp_probe", "warp_apply", "warp_sni_apply"].includes(act)) {
           if (!btn.disabled) transportAction(act);
         }
         else if (act === "restart_svc") window.restartService(v1);

@@ -415,10 +415,10 @@ function controls(lang) {
     setAttribute(key, value) { this[key] = value; }, value: ""
   };
   const actions = [], api = load(lang);
-  const u = { iface: "usque0", managed: true, up: true, warp_cli: false, loc: "FI", colo: "HEL", rules_count: 5 };
+  const u = { iface: "usque0", managed: true, up: true, loc: "FI", colo: "HEL", rules_count: 5 };
   const op = { installed: false, enabled: 0, auto_fallback: 0, region: "EU", running: false };
   const env = { $, t: api.t, isOpenWrt: false, operaVerified: null, operaChoice: "", transportBusy: "",
-    nodeTest: null, exitTest: null, lastStatus: { usque: u, opera: op, config: {} },
+    nodeTest: null, lastStatus: { usque: u, opera: op, config: {} },
     lastSelfcheck: null, lastExpertTab: "d2k", activeTab: "expert", check: api.check, SC_ICONS: {}, esc: String,
     window: { closeSelfcheck() { env.open = false; }, setMode(mode) { env.mode = mode; } },
     poll() {}, toast(message) { env.toastText = message; }, requestError: r => api.t("error", api.message(r.error)), apiPost: async (action, body) => {
@@ -446,8 +446,7 @@ test("WARP pills ignore stale up/colo and Opera distinguishes standby, fallback 
     }
     renderOpera();
     renderWarpControls();
-    assert.equal($("warpDoc").hidden, false);
-    assert.equal($("warpTest").disabled, true);
+
     assert.equal($("operaInstallButton").hidden, false);
     assert.equal($("operaAuto").disabled, true);
     Object.assign(op, { installed: true, auto_fallback: 1, region: "AM" });
@@ -517,13 +516,13 @@ test("transparent manual and automatic Opera use the routed channel in all five 
   }
 });
 
-test("transport buttons are delegated, apply the measured result and clear the temporary donor", async () => {
-  for (const action of ["warp_probe", "warp_apply", "warp_sni_apply", "warp_migrate_test", "opera_install", "opera_auto_fallback"]) {
+test("transport buttons are delegated, apply the measured result and configure Opera", async () => {
+  for (const action of ["warp_probe", "warp_apply", "warp_sni_apply", "opera_install", "opera_auto_fallback"]) {
     const button = html.match(new RegExp('<button [^>]*data-act="' + action + '"[^>]*>'));
     assert.ok(button, action);
     assert.doesNotMatch(button[0], /\bonclick=/);
   }
-  assert.match(html, /href="https:\/\/github\.com\/Dens777666555\/fsr\/blob\/main\/tools\/warp-cli\/README\.md"/);
+
   for (const lang of languages) {
     const p = controls(lang);
     const { $, t, env, u, actions, transportAction } = p;
@@ -541,13 +540,7 @@ test("transport buttons are delegated, apply the measured result and clear the t
     assert.deepEqual(actions[2], ["warp_apply", best]);
     assert.equal($("warpApply").hidden, true);
     env.lastStatus.rollback_armed = false;
-    u.warp_cli = true;
-    $("warpDonor").value = "192.0.2.10:1080";
-    env.reply = { ok: true, installed: true, transport: "h3", migrated: true, loc: "FI", colo: "HEL", warp: "on" };
-    await transportAction("warp_migrate_test");
-    assert.deepEqual(actions[3], ["warp_migrate_test", { donor: "192.0.2.10:1080" }]);
-    assert.equal($("warpDonor").value, "");
-    assert.match($("warpExitResult").textContent, /loc=FI · colo=HEL · warp=on/);
+
     env.reply = { ok: true, verified: false, opera: { ...p.op, installed: true } };
     await transportAction("opera_install");
     assert.equal($("operaInstall").textContent, t("operaNoHash"));
@@ -555,12 +548,12 @@ test("transport buttons are delegated, apply the measured result and clear the t
     $("operaRegion").value = "AS";
     env.reply = { ok: true, armed: true, opera: { ...p.op, installed: true, auto_fallback: 1, region: "AS" } };
     await transportAction("opera_auto_fallback");
-    assert.deepEqual(actions[5], ["opera_auto_fallback", { enable: 1, region: "AS" }]);
+    assert.deepEqual(actions[4], ["opera_auto_fallback", { enable: 1, region: "AS" }]);
   }
 });
 
 test("WARP SNI presets, drafts, validation and observed state in all five languages", async () => {
-  const card = html.slice(html.indexOf('id="warpProbeCard"'), html.indexOf('aria-labelledby="warpExitHeading"'));
+  const card = html.slice(html.indexOf('id="warpProbeCard"'), html.indexOf('id="operaCard"'));
   assert.match(card, /id="warpSniPreset"/);
   assert.match(card, /id="warpSniCustom"[^>]*dir="ltr"/);
   assert.match(card, /<bdi id="warpSniActive"/);
@@ -1036,21 +1029,21 @@ test("the paired scene keeps seven search steps and reserves the target table fo
 
 test("dashboard channel and reserve reflect WARP, Fail-Open and routed Opera in every locale", () => {
   for (const lang of languages) {
-    const {t} = load(lang);
-    const fields = {};
-    const $ = id => fields[id] ||= {dataset:{}};
-    const env = {$, t};
-    vm.runInNewContext(panelPart("function renderChannel", "function tickSearches"), env);
-    const usque = {health:"ok", colo:"HEL", active_sni:"example.org", transport:"h3"};
+    const {env, t, fields} = overview(lang);
+    const usque = {health:"ok", iface:"usque0", colo:"HEL", active_sni:"example.org", transport:"h3"};
     const opera = {installed:true, auto_fallback:1, running:false, region:"EU"};
-    const render = active => env.renderChannel({usque, opera}, active);
+    const render = active => env.renderChannel({
+      usque, opera, config:{mod_youtube_iptv:1},
+      active_tunnel:active ? "opera0" : usque.fail_open ? "none" : "usque0"
+    }, active);
     render(false);
     assert.equal(fields.channelValue.textContent, "HEL · H3");
     assert.equal(fields.channelSni.textContent, "SNI · example.org");
     assert.equal(fields.reserveStatus.textContent, t("standbyShort") + " · EU");
     usque.active_sni = "consumer-masque.cloudflareclient.com";
     render(false);
-    assert.equal(fields.channelSni.textContent, "SNI · " + t("warpSniDefault"));
+    assert.equal(fields.channelSni.textContent, "SNI · " + usque.active_sni);
+    assert.equal(fields.channelSni.title, fields.channelSni.textContent);
     assert.ok(fields.warpKpi.title.includes(usque.active_sni));
     Object.assign(usque, {health:"degraded", fail_open:true});
     render(false);
@@ -1069,7 +1062,8 @@ test("dashboard channel and reserve reflect WARP, Fail-Open and routed Opera in 
     assert.equal(fields.channelValue.textContent, "opera0 · AS");
     assert.equal(fields.reserveStatus.dataset.health, "ok");
     assert.equal(fields.dnsReserve.dataset.health, fields.reserveStatus.dataset.health);
-    assert.equal(fields.dnsReserve.textContent, fields.reserveStatus.textContent);
+    assert.equal(fields.reserveStatus.textContent, t("kpiOperaLive"));
+    assert.equal(fields.dnsReserve.textContent, "opera0 · AS");
     assert.equal(fields.channelTitle.textContent, t("operaTitle"));
   }
 });
@@ -1443,4 +1437,340 @@ test("hidden expert grids do no work on overview polls and use the current snaps
   env.window.openTab("d2k", true);
   assert.equal(env.activeTab,"d2k");
   assert.deepEqual(catalog,[data]);
+});
+
+test("overview has four detailed offline cards and hides the unfinished country workflow only in the UI", () => {
+  const strip = html.slice(html.indexOf('<section class="kpi-strip">'), html.indexOf('<section id="d2kHero"'));
+  assert.equal((strip.match(/class="kpi(?: |")/g) || []).length, 4);
+  for (const action of ["add_group", "open_groups", "health_report", "warp_settings", "dns_settings"]) {
+    assert.ok(strip.includes('data-act="' + action + '"'));
+  }
+  assert.doesNotMatch(strip, /onclick=/i);
+  for (const id of ["grpYt", "grpTg", "grpIptv", "grpCustom", "nodeWarp", "nodeWan", "nodeDns",
+    "nodeD2k", "nodeTelegram", "channelIface", "channelRate", "channelTraffic", "sdProvider",
+    "sdAi", "sdDoh", "sdGames", "reserveStatus"]) {
+    assert.ok(strip.includes('id="' + id + '"'), id);
+  }
+  assert.doesNotMatch(html + source, /warpExitHeading|warpExitHint|warpDonor|warp_migrate_test|warpCliMissing|Выбор страны выхода WARP/);
+  assert.match(read("www/cgi-bin/api.cgi"), /warp_migrate_test\)/);
+  assert.match(read("tools/warp-cli/README.md"), /warp-cli/);
+});
+
+function report(overrides = {}) {
+  const checks = ["panel", "usque_proc", "usque_iface", "routes", "firewall", "warp_trace", "youtube",
+    "wan_direct", "dns", "d2k_proc", "d2k_live", "telegram", "memory", "conntrack", "temp"].map(id => ({
+      id, status: overrides[id] || "ok", detail: id === "wan_direct" ? "HTTP 200" : ""
+    }));
+  const count = state => checks.filter(c => c.status === state).length;
+  return {ok: count("fail") === 0, ts: "10:30:20", passed: count("ok"), total: checks.length,
+    warned: count("warn"), failed: count("fail"), checks};
+}
+
+function overview(lang) {
+  const locale = load(lang);
+  const fields = {}, calls = [], timers = new Map();
+  const $ = id => fields[id] ||= {
+    style: {}, dataset: {}, parentElement: {dataset:{}}, firstElementChild: {}, lastElementChild: {},
+    append(dot, boundary, value) {
+      assert.equal(boundary.tagName, "wbr");
+      this.textContent += dot + value;
+    },
+    querySelector() { return {setAttribute() {}}; },
+    toggleAttribute(key, value) { this[key] = value; },
+    classList: {add(name) { this[name] = true; }, remove(name) { this[name] = false; },
+      contains(name) { return !!this[name]; }}
+  };
+  $("qtProvider").options = [{value:"comss", textContent:"Comss.one"}, {value:"dns-ai", textContent:"DNS-AI"}];
+  let clock = 0, token = 0;
+  const env = {
+    $, t:locale.t, check:locale.check, document:{documentElement:locale.root, createElement:tagName=>({tagName})}, window:{addEventListener(){}},
+    disconnected:false, lastStatus:{last_selfcheck:report()}, lastSelfcheck:null, csrfToken:"token",
+    isOpenWrt:false, winterChoice:false, activeTab:"overview", samples:{}, statusSample(){}, collectSamples(){},
+    render(value) { env.lastStatus = value; }, showDisconnected(){ env.offline = true; },
+    renderDnsCheck(value) { env.dns = value; }, renderSelfcheckResult(value) { env.modal = value; },
+    toast(){ throw new Error("unexpected toast"); }, reply:{ok:true},
+    setTimeout(fn, ms) { timers.set(++token,{fn, time:clock+ms}); return token; },
+    clearTimeout(id) { timers.delete(id); },
+    async fetch(url, opts) {
+      if (opts.method !== "POST") return {ok:true, json:()=>env.status};
+      assert.equal(opts.headers["X-FSR-Token"], "token");
+      const action = url.split("action=")[1];
+      calls.push(action);
+      return {ok:true, json:() => action === "selfcheck" ? env.next() : env.reply};
+    }
+  };
+  const code = confirmCode + panelPart("function fmtBytes", "function fmtUptime") +
+    panelPart("function renderGroups", "let searchTimer") + panelPart("function dnsNumber", "function renderDnsOverview") +
+    panelPart("function requestHealth()", "window.doBackup") + panelPart("async function poll()", "function schedulePoll()");
+  vm.runInNewContext(code,env);
+  function advance(ms) {
+    clock += ms;
+    for (const [id, pending] of timers) if (pending.time <= clock) {
+      timers.delete(id);
+      pending.fn();
+    }
+  }
+  return {env, $, fields, calls, timers, advance, t:locale.t};
+}
+
+test("group rows distinguish preset counts, real coverage, d2ktg and excluded clients in all locales", () => {
+  for (const lang of languages) {
+    const {env, $, t} = overview(lang);
+    const data = {config:{mod_telegram:1,mod_youtube_iptv:1,tg_backend:"usque"},
+      presets:{telegram:7, youtube:8, iptv:2, custom:4, excluded:3},
+      routed:{telegram:0, youtube:8, iptv:1, custom:4},
+      active_tunnel:"usque0", usque:{health:"ok", up:true}};
+    env.renderGroups(data,false);
+    assert.equal($("routeYt").textContent, "WARP");
+    assert.equal($("routeYt").dataset.health, "ok");
+    assert.equal($("grpTg").textContent, 7);
+    assert.equal($("routeTg").textContent, t("off"));
+    assert.equal($("routeIptv").dataset.health, "degraded");
+    assert.equal($("grpIptv").textContent, "1/2");
+    assert.equal($("barIptv").style.width, "25%");
+    assert.equal($("routeCustom").textContent, t("kpiExcluded", 3));
+    data.active_tunnel = "opera0";
+    data.usque.fail_open = true;
+    data.config.tg_backend = "d2ktg";
+    data.processes = [{name:"d2ktg",running:true}];
+    env.renderGroups(data,true);
+    assert.equal($("routeYt").textContent, "Opera");
+    assert.equal($("routeTg").textContent, "D2K");
+    assert.equal($("grpTg").textContent, 7);
+    data.processes[0].running = false;
+    data.config.mod_youtube_iptv = 0;
+    env.renderGroups(data,false);
+    assert.equal($("routeTg").dataset.health, "down");
+    assert.equal($("routeYt").dataset.health, "");
+    assert.equal($("routeYt").textContent, t("off"));
+    env.renderGroups({},false);
+    assert.equal($("grpIptv").textContent,"—");
+    assert.equal($("routeCustom").textContent,"—");
+    assert.equal($("barYt").style.width,"0%");
+  }
+});
+
+test("active tunnel telemetry never mixes Opera, WARP and missing samples", () => {
+  for (const lang of languages) {
+    const {env, $, t} = overview(lang);
+    const data = {config:{mod_youtube_iptv:1}, active_tunnel:"usque0",
+      usque:{loc:"FI",colo:"HEL",health:"ok",iface:"usque0",transport:"h3",active_sni:"ya.ru",
+        dl_mbps:12.56,ul_mbps:0,rx_bytes:1048576,tx_bytes:1048576},
+      opera:{installed:true,tun_installed:true,region:"EU",auto_fallback:1}};
+    env.renderChannel(data,false);
+    assert.equal($("channelValue").textContent,"FI · HEL · H3");
+    assert.equal($("channelIface").textContent,"usque0");
+    assert.match($("channelRate").textContent,/↓ 12\.56\s+↑ 0$/);
+    assert.equal($("channelTraffic").textContent,t("mb","2.0"));
+    assert.equal($("reserveStatus").textContent,t("kpiReady")+" · EU");
+    data.usque.loc = "";
+    data.usque.transport = "h2";
+    delete data.usque.rx_bytes;
+    env.renderChannel(data,false);
+    assert.equal($("channelValue").textContent,"HEL · H2");
+    assert.equal($("channelTraffic").textContent,"—");
+    data.active_tunnel = "opera0";
+    data.usque.fail_open = true;
+    Object.assign(data.opera,{running:true,tun_up:true,rx_bytes:512,tx_bytes:512,dl_mbps:0,ul_mbps:0.05});
+    env.renderChannel(data,true);
+    assert.equal($("channelIface").textContent,"opera0");
+    assert.match($("channelRate").textContent,/↓ 0\s+↑ 0\.05/);
+    assert.equal($("channelTraffic").textContent,t("flowVolume","1.0"));
+    assert.doesNotMatch($("channelSni").textContent,/ya\.ru/);
+    data.active_tunnel = "none";
+    env.renderChannel(data,false);
+    assert.equal($("channelIface").textContent,t("failOpen"));
+    assert.equal($("channelRate").textContent,"—");
+    assert.equal($("channelTraffic").textContent,"—");
+  }
+});
+
+test("DNS KPI shows actual mode, active AI options and last check, not dormant saved flags", () => {
+  for (const lang of languages) {
+    const {env,$,t} = overview(lang);
+    const config = {smartdns_mode:"local",mod_smartdns:1,smartdns_port:5454,
+      smartdns_ai_enabled:1, smartdns_ai_provider:"dns-ai",smartdns_doh_enabled:0,smartdns_gaming_enabled:1};
+    env.renderDnsKpi({config});
+    assert.equal($("sdCardSub").textContent,t("localSmartDns"));
+    assert.equal($("sdAddress").textContent,"127.0.0.1:5454");
+    assert.equal($("sdProvider").textContent,"DNS-AI");
+    assert.deepEqual(["sdAi","sdDoh","sdGames"].map(id=>$(id).hidden),[false,true,false]);
+    config.smartdns_mode="external";
+    config.external_dns_ip="192.0.2.1";
+    env.renderDnsKpi({config});
+    assert.equal($("sdAddress").textContent,config.external_dns_ip);
+    assert.equal($("sdProvider").textContent,t("off"));
+    assert.ok(["sdAi","sdDoh","sdGames"].every(id=>$(id).hidden));
+    config.smartdns_mode="system";
+    env.renderDnsKpi({config});
+    assert.equal($("sdCardSub").textContent,t("systemDns"));
+    assert.equal($("sdAddress").textContent,t("kpiRouterResolver"));
+  }
+});
+
+test("12/15 names the failed component and reason, skips and missing data stay neutral in five languages", () => {
+  for (const lang of languages) {
+    const {env,$,t}=overview(lang);
+    const broken = report({warp_trace:"fail", dns:"fail", telegram:"warn"});
+    broken.checks.find(c=>c.id==="dns").detail = "не отвечает на 127.0.0.1:5354";
+    env.renderHealth(broken);
+    assert.equal($("healthKpi").textContent,"12 / 15");
+    assert.equal($("healthKpi").parentElement.dataset.health,"down");
+    assert.equal($("nodeWarp").firstElementChild.textContent,"WARP");
+    assert.equal($("nodeWarp").lastElementChild.textContent,t("noReply"));
+    assert.equal($("nodeDns").dataset.health,"down");
+    assert.equal($("nodeDns").lastElementChild.textContent,t("noReply"));
+    assert.equal($("sdCardSub").dataset.health,"down");
+    assert.equal($("nodeTelegram").dataset.health,"degraded");
+    assert.equal($("nodeTelegram").lastElementChild.textContent,t("kpiNoRoute"));
+    assert.equal($("nodeWan").lastElementChild.textContent,"HTTP 200");
+    assert.equal($("nodeD2k").dataset.health,"ok");
+    const warning=report({youtube:"fail",d2k_live:"warn",memory:"warn",wan_direct:"skip"});
+    warning.checks.find(c=>c.id==="youtube").detail = "HTTP 403 (870 мс)";
+    env.renderHealth(warning);
+    assert.equal($("nodeWarp").lastElementChild.textContent,"HTTP 403");
+    assert.equal($("nodeWarp").firstElementChild.textContent,"YouTube");
+    assert.equal($("nodeWan").dataset.health,"");
+    assert.equal($("nodeOther").textContent,t("check_memory"));
+    assert.equal($("nodeD2k").lastElementChild.textContent,t("kpiStale"));
+    env.renderHealth(report({temp:"skip"}));
+    assert.equal($("healthMark").hidden,true);
+    assert.equal($("nodeOther").hidden,true);
+    env.renderHealth(null);
+    for(const id of ["Warp","Dns","Wan","Telegram","D2k"]) assert.equal($("node"+id).lastElementChild.textContent,"—");
+    assert.equal($("sdCardSub").dataset.health,"");
+  }
+});
+
+test("only successful service changes schedule a single trailing 3500 ms check with no modal", async () => {
+  const {env, $, advance, timers, calls, t} = overview("ru");
+  for(const action of ["test_ai_providers","warp_probe","confirm_net","check_all_updates","probe_site"]) {
+    await env.apiPost(action);
+  }
+  env.reply={ok:false};
+  await env.apiPost("set_warp_sni");
+  assert.equal(timers.size,0);
+  env.reply={ok:true};
+  for(const action of ["toggle","smartdns","set_tg_backend","warp_apply","set_warp_sni","set_transport",
+    "opera_toggle","opera_enable","opera_auto_fallback","opera_region","d2k_start","d2k_stop","d2k_restart"]) {
+    await env.apiPost(action);
+    assert.equal(timers.size,1,action);
+    advance(300);
+  }
+  let resolve;
+  const pending = new Promise(done => { resolve = done; });
+  env.next = () => pending;
+  advance(3199);
+  assert.ok(!calls.includes("selfcheck"));
+  advance(1);
+  assert.equal($("healthSub").textContent,t("kpiRefreshing"));
+  assert.equal($("scModal").classList.contains("open"),false);
+  const current=env.requestHealth();
+  resolve(report({warp_trace:"fail",telegram:"warn",dns:"fail"}));
+  await current;
+  assert.equal(calls.filter(a=>a==="selfcheck").length,1);
+  assert.equal(env.lastStatus.last_selfcheck.ok,false);
+  assert.equal($("healthKpi").textContent,"12 / 15");
+  assert.equal($("healthSub").textContent,"10:30:20");
+  assert.equal(env.dns,env.lastStatus.last_selfcheck);
+  assert.equal(env.modal,undefined);
+  assert.equal(timers.size,0);
+});
+
+test("manual and quiet checks join, further edits queue just one check and old status cannot overwrite it", async () => {
+  const {env,calls,advance,timers} = overview("en");
+  let release, old;
+  env.status = new Promise(done=>{old=done;});
+  const poll = env.poll();
+  env.next = () => new Promise(done=>{release=done;});
+  await env.apiPost("toggle");
+  advance(3500);
+  const first = env.window.runSelfcheck();
+  assert.equal(first,env.window.runSelfcheck());
+  await env.apiPost("warp_apply");
+  advance(3500);
+  await env.apiPost("d2k_restart");
+  advance(3400);
+  assert.equal(calls.filter(a=>a==="selfcheck").length,1);
+  const result = report({youtube:"fail"});
+  release(result);
+  await first;
+  assert.equal(env.modal,result);
+  assert.equal(calls.filter(a=>a==="selfcheck").length,1);
+  env.next = () => report({dns:"fail",youtube:"warn"});
+  advance(100);
+  await env.requestHealth();
+  assert.equal(calls.filter(a=>a==="selfcheck").length,2);
+  old({ok:true,last_selfcheck:report()});
+  await poll;
+  assert.equal(env.offline,undefined);
+  assert.equal(env.lastStatus.last_selfcheck.passed,13);
+  assert.equal(timers.size,0);
+});
+
+test("an expired debounce waits for the previous request, and invalid replies keep the previous time", async () => {
+  const {env,$,calls,advance,t} = overview("fa");
+  let done;
+  env.next=()=>new Promise(resolve=>{done=resolve;});
+  const first=env.requestHealth();
+  await env.apiPost("toggle");
+  advance(3500);
+  assert.equal(calls.filter(x=>x==="selfcheck").length,1);
+  env.next=()=>({ok:false,error:"busy"});
+  done(report({wan_direct:"fail"}));
+  await first;
+  assert.equal(calls.filter(x=>x==="selfcheck").length,2);
+  await env.requestHealth();
+  assert.equal($("healthKpi").textContent,"14 / 15");
+  assert.ok($("healthSub").textContent.includes("10:30:20"));
+  assert.ok($("healthSub").textContent.includes(t("checkError")));
+  assert.equal($("scModal").classList.contains("open"),false);
+  env.next=()=>report();
+  await env.requestHealth();
+  assert.equal($("healthKpi").textContent,"15 / 15");
+  assert.equal($("healthKpi").parentElement.dataset.health,"ok");
+  assert.ok(!$("healthSub").textContent.includes(t("checkError")));
+});
+
+test("inconsistent diagnostics cannot turn the previous report green or break the next poll", async () => {
+  const {env, $, t} = overview("ru");
+  const previous = report({dns:"fail"});
+  previous.checks.find(c=>c.id==="dns").detail = "ошибка резолва";
+  env.lastStatus.last_selfcheck = previous;
+  env.next = () => ({...previous, passed:15});
+  await env.requestHealth();
+  assert.equal($("healthKpi").textContent, "14 / 15");
+  assert.equal($("nodeDns").lastElementChild.textContent, t("resolveError"));
+  assert.ok($("healthSub").textContent.includes(t("checkError")));
+  env.status = {ok:true, last_selfcheck:{checks:[null], passed:1, total:1}};
+  await env.poll();
+  assert.equal(env.offline, undefined);
+  assert.equal(env.lastStatus.last_selfcheck, previous);
+  env.status = {ok:true, last_selfcheck:{...report(), ts:"11:00:00"}};
+  await env.poll();
+  env.renderHealth(env.lastStatus.last_selfcheck);
+  assert.equal($("healthKpi").textContent, "15 / 15");
+  assert.equal($("healthSub").textContent, "11:00:00");
+});
+
+test("all five guides use the packaged version, the same installation commands and local screenshots", () => {
+  const version = read("scripts/lib.sh").match(/^FSR_VERSION=([0-9.]+)$/m)[1];
+  const guides = languages.map(lang => lang === "ru" ? "README.md" : "README." + lang + ".md");
+  const commands = text => text.match(/```sh\n[\s\S]*?\n```/g);
+  const reference = commands(read(guides[0]));
+  for (const file of guides) {
+    const guide = read(file);
+    const intro = guide.split("<details>")[0];
+    assert.ok(intro.includes("# FSR v" + version), file);
+    assert.ok(intro.includes("fsr-v" + version + ".tar.gz"), file);
+    for (const link of guides) {
+      if (link !== file) assert.ok(intro.includes('href="' + link + '"'), file + " -> " + link);
+    }
+    assert.deepEqual(commands(guide), reference, file);
+    assert.doesNotMatch(intro, /--takeover-usque|opera-last\.log|GOMEMLIMIT|scripts\/build-release\.sh/);
+    for (const name of ["autopilot-dark", "autopilot-light", "expert-d2k", "health-issues"]) {
+      const shot = "docs/screenshots/" + name + ".png";
+      assert.ok(guide.includes(shot) && fs.existsSync(path.join(__dirname, "..", shot)), file + " -> " + shot);
+    }
+  }
 });
