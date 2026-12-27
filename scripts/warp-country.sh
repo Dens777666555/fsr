@@ -1,10 +1,12 @@
 #!/bin/sh
 # Temporary WARP paths. Only the verified CONNECT-IP session owns a host TUN.
 
+FSR_GATE_LIMIT=6
+
 # The API is a bounded, unquoted VPN Gate CSV. Never interpolate host labels or
-# country names from it. Keep four candidates per ISO code, count every server.
+# country names from it. Rank a bounded set per ISO code, count every server.
 fsr_gate_parse() {
-  LC_ALL=C awk -F, -v now="$(date +%s)" '
+  LC_ALL=C awk -F, -v now="$(date +%s)" -v limit="$FSR_GATE_LIMIT" '
     function ipv4(ip,oct,i) {
       if (split(ip,oct,".")!=4 || oct[1]==0 || oct[1]>=224) return 0
       for (i=1;i<=4;i++) if (oct[i]!~/^(0|[1-9][0-9]*)$/ || length(oct[i])>3 || oct[i]>255) return 0
@@ -24,9 +26,9 @@ fsr_gate_parse() {
         $8~/^[0-9]+$/ && length($8)<=9 && ipv4($2) && $15~/^[a-zA-Z0-9+\/]+=?=?$/ &&
         length($15)>=4 && length($15)<=87000 && length($15)%4==0 {
       cc=$7; count[cc]++; total++
-      for (k=1;k<=4;k++) {
+      for (k=1;k<=limit;k++) {
         if (!cfg[cc,k] || $5+0>speed[cc,k] || ($5+0==speed[cc,k] && $8+0<sessions[cc,k])) {
-          for (j=4;j>k;j--) {
+          for (j=limit;j>k;j--) {
             cfg[cc,j]=cfg[cc,j-1]; speed[cc,j]=speed[cc,j-1]; sessions[cc,j]=sessions[cc,j-1]
           }
           cfg[cc,k]="{\"ip\":\"" $2 "\",\"profile\":\"" $15 "\"}"
@@ -40,7 +42,7 @@ fsr_gate_parse() {
       printf "{\"time\":%s,\"countries\":[",now
       for (cc in count) {
         printf "%s{\"cc\":\"%s\",\"count\":%d,\"servers\":[",sep,cc,count[cc]
-        for (k=1;k<=4 && cfg[cc,k];k++) printf "%s%s",(k==1 ? "" : ","),cfg[cc,k]
+        for (k=1;k<=limit && cfg[cc,k];k++) printf "%s%s",(k==1 ? "" : ","),cfg[cc,k]
         printf "]}"; sep=","
       }
       print "]}"
@@ -96,23 +98,29 @@ fsr_exit_prepare_boot() {
 }
 
 fsr_gate_clear() {
-  for _n in 0 1 2 3; do rm -f "$1/warp-gate-$_n.ovpn" || return 1; done
+  _n=0
+  while [ "$_n" -lt "$FSR_GATE_LIMIT" ]; do
+    rm -f "$1/warp-gate-$_n.ovpn" || return 1
+    _n=$((_n+1))
+  done
 }
 
 fsr_gate_files() (
   umask 077
   case "$WARP_EXIT_COUNTRY" in [A-Z][A-Z]) ;; *) exit 1 ;; esac
   fsr_gate_cached && fsr_gate_clear "$1" || exit 1
-  for n in 0 1 2 3; do
+  n=0
+  while [ "$n" -lt "$FSR_GATE_LIMIT" ]; do
     dest="$1/warp-gate-$n.ovpn"
     tmp="$(mktemp "$1/.ovpn.XXXXXX")" || exit 1
-    if ! jq -er --arg cc "$WARP_EXIT_COUNTRY" --argjson n "$n" '
+    if jq -er --arg cc "$WARP_EXIT_COUNTRY" --argjson n "$n" '
       .countries[] | select(.cc==$cc) | .servers[$n] | select(type=="object") |
       "# FSR-VPNGate " + .ip + "\n" + (.profile|@base64d)' "$FSR_RUN/vpngate-cache.json" > "$tmp" 2>/dev/null; then
-      rm -f "$tmp"
-      continue
+      chmod 600 "$tmp" && mv -f "$tmp" "$dest" || { rm -f "$tmp"; exit 1; }
+    else
+      rm -f "$tmp" || exit 1
     fi
-    chmod 600 "$tmp" && mv -f "$tmp" "$dest" || { rm -f "$tmp"; exit 1; }
+    n=$((n+1))
   done
 )
 
@@ -163,8 +171,10 @@ fsr_exit_launch() {
       fi
       set -- "$@" -expect "$WARP_EXIT_COUNTRY" -ovpn-route auto
       _count=0
-      for _n in 0 1 2 3; do
+      _n=0
+      while [ "$_n" -lt "$FSR_GATE_LIMIT" ]; do
         _profile="$_work/warp-gate-$_n.ovpn"
+        _n=$((_n+1))
         fsr_exit_saved "$_profile" || continue
         set -- "$@" -ovpn "$_profile"
         _count=$((_count+1))
@@ -188,9 +198,9 @@ fsr_exit_launch() {
     exec "$@" </dev/null >/dev/null 2>&1
   fi
   [ "$_kind" = test ] || return 1
-  # Preview has no network mutation or rollback timer. Allow four attempts.
+  # Only preview can use the full per-profile budget plus cleanup time.
   _limit=32
-  if [ "$WARP_EXIT_MODE" = vpngate ]; then _limit=84; fi
+  if [ "$WARP_EXIT_MODE" = vpngate ]; then _limit=$((FSR_GATE_LIMIT*20+4)); fi
   if command -v timeout >/dev/null 2>&1; then set -- timeout "$_limit" "$@"; fi
   exec "$@" </dev/null
 }

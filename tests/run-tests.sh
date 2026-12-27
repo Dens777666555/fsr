@@ -1074,7 +1074,7 @@ if (
   {
     echo '*vpn_servers'
     echo '#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64'
-    for entry in 1:30:4 2:10:0 3:50:4 4:40:1 5:50:2 6:20:1; do
+    for entry in 1:30:4 2:10:0 3:50:4 4:40:1 5:50:2 6:20:1 7:20:0; do
       index="${entry%%:*}"; rest="${entry#*:}"
       printf 'a,8.8.8.%s,9,1,%s,Japan,JP,%s,0,0,0,0,0,0,Y2xpZW50Cg==\r\n' "$index" "${rest%:*}" "${rest#*:}"
     done
@@ -1089,14 +1089,17 @@ if (
   [ "$(grep -c -- '--connect-timeout 8 -m 30 --max-filesize 4194304' "$FSR_RUN/calls")" -eq 2 ] &&
     grep -q -- "--interface $USQUE_IFACE" "$FSR_RUN/calls" &&
     [ "$(wc -l < "$FSR_RUN/calls")" -eq 2 ] || exit 1
-  fsr_gate_countries | jq -e '.time>0 and .countries==[{"cc":"JP","count":6},{"cc":"US","count":1}]' >/dev/null || exit 1
-  jq -e '.countries[] | select(.cc=="JP") | [.servers[].ip]==["8.8.8.5","8.8.8.3","8.8.8.4","8.8.8.1"]' \
+  fsr_gate_countries | jq -e '.time>0 and .countries==[{"cc":"JP","count":7},{"cc":"US","count":1}]' >/dev/null || exit 1
+  jq -e '.countries[] | select(.cc=="JP") | [.servers[].ip]==["8.8.8.5","8.8.8.3","8.8.8.4","8.8.8.1","8.8.8.7","8.8.8.6"]' \
     "$FSR_RUN/vpngate-cache.json" >/dev/null || exit 1
   WARP_EXIT_COUNTRY=JP
   WARP_EXIT_MODE=vpngate
   fsr_warp_cli_installed() { return 0; }
   fsr_exit_prepare_boot && [ "$FSR_GATE_READY" = 1 ] && grep -q '^# FSR-VPNGate 8.8.8.5' "$FSR_RUN/warp-gate-0.ovpn" &&
-    grep -q '^client' "$FSR_RUN/warp-gate-3.ovpn" || exit 1
+    grep -q '^client' "$FSR_RUN/warp-gate-5.ovpn" && [ ! -e "$FSR_RUN/warp-gate-6.ovpn" ] || exit 1
+  WARP_EXIT_COUNTRY=US
+  fsr_gate_files "$FSR_RUN" && grep -Fqx '# FSR-VPNGate 8.8.4.4' "$FSR_RUN/warp-gate-0.ovpn" || exit 1
+  for n in 1 2 3 4 5; do [ ! -e "$FSR_RUN/warp-gate-$n.ovpn" ] || exit 1; done
   fsr_gate_clear "$FSR_RUN" && [ ! -e "$FSR_RUN/warp-gate-0.ovpn" ] || exit 1
   prev="$(cat "$FSR_RUN/vpngate-cache.json")"
   sed '$d' "$FSR_RUN/fixture" > "$FSR_RUN/partial"
@@ -1109,7 +1112,7 @@ if (
   mv "$FSR_RUN/partial" "$FSR_RUN/fixture"
   if fsr_gate_refresh; then exit 1; fi
   [ "$prev" = "$(cat "$FSR_RUN/vpngate-cache.json")" ]
-); then ok "VPN Gate transfer limits, ranking, four profiles and intact cache on size/truncation errors"; else fail "VPN Gate cache"; fi
+); then ok "VPN Gate transfer limits, ranking, six profiles, cleanup and intact cache on size/truncation errors"; else fail "VPN Gate cache"; fi
 
 if (
   FSR_RUN="$TMP_TEST/exit-pid"; FSR_PLATFORM=openwrt

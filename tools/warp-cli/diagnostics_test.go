@@ -25,7 +25,7 @@ import (
 // Tests report only the index of an unexpected line, never its contents.
 func checkEvents(t *testing.T, log string, want ...string) {
 	t.Helper()
-	pattern := regexp.MustCompile(`^stage=(ovpn_parse|ovpn_dial|ovpn_tls|ovpn_push|ovpn_flow|quic_dial|quic_migrate|trace) type=[a-z][a-z0-9_]* attempt=[1-4] elapsed_ms=[0-9]+\n$`)
+	pattern := regexp.MustCompile(`^stage=(ovpn_parse|ovpn_dial|ovpn_tls|ovpn_push|ovpn_flow|quic_dial|quic_migrate|trace) type=[a-z][a-z0-9_]* attempt=[1-6] elapsed_ms=[0-9]+\n$`)
 	var i int
 	for line := range strings.Lines(log) {
 		i++
@@ -102,7 +102,11 @@ func TestOpenVPNDiagnostics(t *testing.T) {
 	}
 	p, _ := testProfile(t)
 	for _, verbose := range []bool{false, true} {
-		args := []string{"-ovpn", file + ".missing", "-ovpn", file, "-ovpn-route", "warp"}
+		args := []string{"-ovpn-route", "warp"}
+		for range 5 {
+			args = append(args, "-ovpn", file+".missing")
+		}
+		args = append(args, "-ovpn", file)
 		if verbose {
 			args = append(args, "-v", "-ovpn-tls12-rsa")
 		}
@@ -116,7 +120,7 @@ func TestOpenVPNDiagnostics(t *testing.T) {
 			t.Fatal("changed public result")
 		}
 		if verbose {
-			checkEvents(t, log.String(), "ovpn_parse type=profile_read attempt=1", "ovpn_parse type=invalid_profile attempt=2")
+			checkEvents(t, log.String(), "ovpn_parse type=profile_read attempt=1", "ovpn_parse type=profile_read attempt=5", "ovpn_parse type=invalid_profile attempt=6")
 		} else if log.Len() != 0 {
 			t.Fatal("unexpected logging")
 		}
@@ -188,7 +192,7 @@ func TestVerboseTrace(t *testing.T) {
 	if !errors.Is(err, errMismatch) || out.String() != "transport=h3 migrated=true loc=NL colo=AMS warp=on\n" {
 		t.Fatal("verbose changed trace result")
 	}
-	checkEvents(t, log.String(), "quic_dial type=ok", "quic_migrate type=ok", "trace type=country_mismatch")
+	checkEvents(t, log.String(), "quic_dial type=ok", "quic_migrate type=add_path_ok", "quic_migrate type=probe_ok", "quic_migrate type=ok", "trace type=country_mismatch")
 	l.p.tls.VerifyConnection = func(tls.ConnectionState) error { return errPeer }
 	o.donor = netip.AddrPort{}
 	out.Reset()

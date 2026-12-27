@@ -163,7 +163,7 @@ Two consecutive failures remove the FSR WARP routes. If configured, `opera0` tak
 
 By default, `usque` uses the nearest endpoint. For an FSR-managed tunnel, click **Install warp-cli** to enable country selection. This optional download requires a published FSR release with a binary for your architecture and its SHA-256 checksum. External tunnels added with `--adopt` remain under their owner's control.
 
-1. In **VPN Gate**, click **Refresh country list**. No account is required. The count shows how many servers were listed at the last refresh. For `JP`, FSR tries up to four Japanese servers in order of speed, preferring fewer sessions in a tie. It accepts only `loc=JP`.
+1. In **VPN Gate**, click **Refresh country list**. No account is required. The count shows how many servers were listed at the last refresh. For `JP`, FSR tries up to six Japanese servers in order of speed, preferring fewer sessions in a tie. It accepts only `loc=JP`.
 2. You can also paste a single-peer **WireGuard** `.conf` with an IPv4 address, for example from Proton VPN Free, or enter a **SOCKS5** `IPv4:port` that supports UDP ASSOCIATE. Username and password are optional.
 3. **Test exit** shows the country (`loc`) and data center (`colo`) without changing routes. **Apply to tunnel** takes a checkpoint. If the panel does not confirm connectivity within 60 seconds, FSR restores the previous settings.
 

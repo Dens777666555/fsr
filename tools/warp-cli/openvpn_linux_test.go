@@ -173,15 +173,20 @@ func TestLinuxOpenVPN(t *testing.T) {
 			// Exercise the real inline profile reader, CBC/SHA1 OpenVPN server,
 			// PUSH_REPLY, userspace UDP, QUIC migration and direct HTTPS trace.
 			path := k.profile(scenario, port)
-			o, err := parseFlags([]string{"-ovpn", bad, "-ovpn", bad, "-ovpn", bad, "-ovpn", path,
-				"-ovpn-route", route, "-expect", "NL", "-timeout", "20s"}, io.Discard)
+			args := []string{"-v", "-ovpn-route", route, "-expect", "NL", "-timeout", "20s"}
+			for range 5 {
+				args = append(args, "-ovpn", bad)
+			}
+			o, err := parseFlags(append(args, "-ovpn", path), io.Discard)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var out bytes.Buffer
-			if err = run(t.Context(), l.p, o, &out, io.Discard); err != nil {
+			var out, log bytes.Buffer
+			if err = run(t.Context(), l.p, o, &out, &log); err != nil {
 				t.Fatal(reason(err))
 			}
+			checkEvents(t, log.String(), "quic_dial type=ok attempt=6", "quic_migrate type=add_path_ok attempt=6",
+				"quic_migrate type=probe_ok attempt=6", "quic_migrate type=ok attempt=6")
 			initial, _ := l.initial.Load().(string)
 			if !strings.HasPrefix(initial, "10.29.41.") || strings.HasPrefix(initial, "10.29.41.1:") || !l.directSeen.Load() || l.earlyData.Load() ||
 				l.traces.Load() != 1 || l.h3.Load() != wantH3 || out.String() != "transport=h3 migrated=true loc=NL colo=AMS warp=on\n" {

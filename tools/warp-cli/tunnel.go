@@ -74,9 +74,8 @@ func (p profile) checkH3(ctx context.Context, a *attempt) (observation, error) {
 			return observation{}, err
 		}
 		s.next = &quic.Transport{Conn: direct, ConnectionIDLength: 20}
-		if err := migrate(ctx, s.conn, s.next); err != nil {
-			a.diag.failed(ctx, quicMigrate, err, "switch_failed")
-			return observation{}, errMigration
+		if err := migrate(ctx, s.conn, s.next, a.diag); err != nil {
+			return observation{}, err
 		}
 		inTime := a.donorTimer.Stop()
 		relay.retire()
@@ -178,17 +177,71 @@ func (p profile) openH3(ctx context.Context, relay *association) (*h3Session, er
 	return s, nil
 }
 
-func migrate(ctx context.Context, conn *quic.Conn, next *quic.Transport) error {
-	path, err := conn.AddPath(next)
-	if err != nil {
-		return err
-	}
-	probe, cancel := context.WithCancelCause(ctx)
+type migrationPath interface {
+	Probe(context.Context) error
+	Switch() error
+}
+
+func migrate(ctx context.Context, conn *quic.Conn, next *quic.Transport, diag *diagnostics) error {
+	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	stop := context.AfterFunc(conn.Context(), func() { cancel(context.Cause(conn.Context())) })
 	defer stop()
-	if err := path.Probe(probe); err != nil {
-		return err
+	return migratePath(ctx, diag, func() (migrationPath, error) { return conn.AddPath(next) })
+}
+
+// AddPath has no exported sentinel for a peer's disable_active_migration.
+// Match only explicit local errors. In quic-go v0.67.0 a late CID normally
+// leaves the probe queued, so silence or a probe timeout is NOT a CID error.
+func addPathFailure(err error) resultCode {
+	switch err.Error() {
+	case "server disabled connection migration":
+		return "add_path_disabled"
+	case "no connection ID available", "no spare connection ID available":
+		return "add_path_no_cid"
+	default:
+		return "add_path_failed"
 	}
-	return path.Switch()
+}
+
+func migratePath(ctx context.Context, diag *diagnostics, add func() (migrationPath, error)) error {
+	const retries = 5
+	var path migrationPath
+	for n := 0; ; n++ {
+		if ctx.Err() != nil {
+			diag.failed(ctx, quicMigrate, context.Cause(ctx), "add_path_failed")
+			return errMigration
+		}
+		var err error
+		path, err = add()
+		if err == nil {
+			break
+		}
+		code := addPathFailure(err)
+		diag.event(quicMigrate, code)
+		if code != "add_path_no_cid" || n >= retries {
+			return errMigration
+		}
+		select {
+		case <-ctx.Done():
+			return errMigration
+		case <-time.After(175 * time.Millisecond):
+		}
+	}
+
+	diag.event(quicMigrate, "add_path_ok")
+	if err := path.Probe(ctx); err != nil || ctx.Err() != nil {
+		if failureCode(ctx, err, "") == "timeout" {
+			diag.event(quicMigrate, "probe_timeout")
+		} else {
+			diag.event(quicMigrate, "probe_failed")
+		}
+		return errMigration
+	}
+	diag.event(quicMigrate, "probe_ok")
+	if err := path.Switch(); err != nil {
+		diag.event(quicMigrate, "switch_failed")
+		return errMigration
+	}
+	return nil
 }

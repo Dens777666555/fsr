@@ -290,7 +290,7 @@
     exitRefresh: ["Обновить список стран", "Refresh country list", "刷新国家列表", "تحديث قائمة البلدان", "تازه‌سازی فهرست کشورها"],
     exitCountryCount: ["{0} — {1} ({2})", "{0} — {1} ({2})", "{0} — {1}（{2}）", "{0} — {1} ({2})", "{0} — {1} ({2} سرور)"],
     exitListTime: ["Обновлено {0}", "Updated {0}", "更新于 {0}", "حُدّثت في {0}", "به‌روز شده در {0}"],
-    exitFreeHint: ["Без регистрации. FSR попробует до четырёх серверов.", "No account needed. FSR tries up to four servers.", "无需注册。FSR 最多尝试四台服务器。", "لا حاجة إلى حساب. يجرّب FSR أربعة خوادم على الأكثر.", "بدون ثبت‌نام. FSR حداکثر چهار سرور را امتحان می‌کند."],
+    exitFreeHint: ["Без регистрации. FSR попробует до шести серверов.", "No account needed. FSR tries up to six servers.", "无需注册。FSR 最多尝试六台服务器。", "لا حاجة إلى حساب. يجرّب FSR ستة خوادم على الأكثر.", "بدون ثبت‌نام. FSR حداکثر شش سرور را امتحان می‌کند."],
     exitPaste: ["Вставьте содержимое файла WireGuard .conf", "Paste the contents of your WireGuard .conf file", "粘贴 WireGuard .conf 文件的内容", "ألصق محتوى ملف WireGuard بصيغة ‎.conf", "محتوای پروندهٔ ‎.conf مربوط به WireGuard را بچسبانید"],
     exitWGHint: ["Подойдёт Proton VPN Free или другой профиль с одним узлом и адресом IPv4.", "Use Proton VPN Free or another profile with one peer and an IPv4 address.", "可使用 Proton VPN Free 或其他包含单个对端和 IPv4 地址的配置。", "استخدم Proton VPN Free أو أي ملف إعداد يحتوي على نظير واحد وعنوان IPv4.", "از Proton VPN Free یا پیکربندی دیگری با یک همتا و نشانی IPv4 استفاده کنید."],
     exitAddress: ["IPv4 и порт", "IPv4 and port", "IPv4 和端口", "عنوان IPv4 والمنفذ", "نشانی IPv4 و درگاه"],

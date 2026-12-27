@@ -62,8 +62,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&o.ovpnRSA, "ovpn-tls12-rsa", false, "also offer legacy RSA/AES suites for OpenVPN TLS 1.2 only")
 	fs.StringVar(&o.ovpnAuth, "ovpn-auth", "auto", "VPN Gate authentication: auto, cert only or vpn (public VPN Gate login)")
 	fs.StringVar(&o.ovpnRoute, "ovpn-route", "direct", "VPN Gate TCP path: direct, warp (required) or auto (prefer WARP)")
-	fs.Func("ovpn", "VPN Gate inline OpenVPN profile (up to four in order)", func(s string) error {
-		if s == "" || len(o.ovpn) >= 4 {
+	fs.Func("ovpn", "VPN Gate inline OpenVPN profile (up to six in order)", func(s string) error {
+		if s == "" || len(o.ovpn) >= 6 {
 			return errDonor
 		}
 		o.ovpn = append(o.ovpn, s)

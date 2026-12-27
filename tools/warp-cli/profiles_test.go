@@ -29,7 +29,7 @@ func TestExitFlags(t *testing.T) {
 		{"-check-donor"}, {"-check-donor", "-tun", "usque0", "-wg", "file"}, {"-check-donor", "-ovpn", "file"},
 		{"-ovpn-route", "warp"}, {"-wg", "file", "-ovpn-route", "auto"}, {"-ovpn", "a", "-ovpn-route", "user-secret"},
 		{"-wg", "a", "-ovpn", "b"}, {"-donor", "1.1.1.1:2", "-wg", "other"}, {"-ovpn", "a", "-transport", "h2"}, {"-wg", ""},
-		{"-ovpn", "a", "-ovpn", "b", "-ovpn", "c", "-ovpn", "d", "-ovpn", "e"}, {"-donor", "user-secret:password@proxy"},
+		{"-ovpn", "a", "-ovpn", "b", "-ovpn", "c", "-ovpn", "d", "-ovpn", "e", "-ovpn", "f", "-ovpn", "g"}, {"-donor", "user-secret:password@proxy"},
 	} {
 		var log bytes.Buffer
 		if _, err := parseFlags(args, &log); err == nil || strings.Contains(log.String()+err.Error(), "user-secret") {
@@ -42,9 +42,9 @@ func TestExitFlags(t *testing.T) {
 		}
 	}
 	p, _ := testProfile(t)
-	o, err := parseFlags([]string{"-endpoint", "162.159.199.2", "-port", "8443", "-sni", "www.example.org", "-ovpn", "1", "-ovpn", "2", "-ovpn", "3", "-ovpn", "4"}, io.Discard)
+	o, err := parseFlags([]string{"-endpoint", "162.159.199.2", "-port", "8443", "-sni", "www.example.org", "-ovpn", "1", "-ovpn", "2", "-ovpn", "3", "-ovpn", "4", "-ovpn", "5", "-ovpn", "6"}, io.Discard)
 	q := p.withOptions(o)
-	if err != nil || q.h3.String() != "162.159.199.2:8443" || q.h2 != q.h3 || q.tls.ServerName != "www.example.org" || p.tls.ServerName != defaultSNI || q.tls.VerifyConnection == nil || len(o.ovpn) != 4 || o.transport != "h3" {
+	if err != nil || q.h3.String() != "162.159.199.2:8443" || q.h2 != q.h3 || q.tls.ServerName != "www.example.org" || p.tls.ServerName != defaultSNI || q.tls.VerifyConnection == nil || len(o.ovpn) != 6 || o.ovpn[5] != "6" || o.transport != "h3" {
 		t.Fatal("profile override or pin lost")
 	}
 }

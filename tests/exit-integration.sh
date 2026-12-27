@@ -131,6 +131,15 @@ done
 [ ! -e "$FSR_RUN/arm.state" ]
 echo 'PASS: optional install rejects false digest, wrong ELF and existing files, accepts both checksum manifests'
 
+# Capture the preview budget without waiting for six slow connections.
+cat > "$FSR_BIN/timeout" <<'TIMEOUT'
+#!/bin/sh
+export TEST_PREVIEW_LIMIT="$1"
+shift
+exec "$@"
+TIMEOUT
+chmod +x "$FSR_BIN/timeout"
+echo 'PATH="$FSR_BIN:$PATH"' >> "$FSR_LIB"
 cat > "$FSR_BIN/warp-cli" <<'CLI'
 #!/bin/sh
 set -eu
@@ -147,7 +156,8 @@ while [ "$#" -gt 0 ]; do
     -expect) expect="$2" ;;
     -ovpn-route) route="$2" ;;
     -ovpn)
-      grep -q '^client' "$2" && [ -f "$2" ]
+      [ "${2##*/}" = "warp-gate-$count.ovpn" ] && [ -f "$2" ] && grep -q '^client' "$2" || exit 1
+      grep -Fqx "# FSR-VPNGate 8.8.8.$((7-count))" "$2" || exit 1
       migrated=true; count=$((count+1)); loc=JP ;;
     -wg) grep -q '^PrivateKey = fixture-private' "$2"; migrated=true ;;
     -donor)
@@ -170,7 +180,10 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$sni:$ip:$port" = edge.example:162.159.199.1:8443 ] || exit 1
 [ "$migrated" = false ] || [ "$transport" = h3 ] || exit 1
-[ "$count:$expect:$route" = '0::' ] || [ "$count:$expect:$route" = '4:JP:auto' ] || exit 1
+[ "$count:$expect:$route" = '0::' ] || [ "$count:$expect:$route" = '6:JP:auto' ] || exit 1
+if [ "$count:$live" = '6:0' ]; then
+  echo "$TEST_PREVIEW_LIMIT" > "$FSR_RUN/preview-budget"
+fi
 case "$migrated:$budget" in true:20s|false:7s) ;; *) exit 1 ;; esac
 if [ -f "$FSR_RUN/mismatch" ]; then loc=US; fi
 if [ -f "$FSR_RUN/fail-launch" ]; then
@@ -199,11 +212,11 @@ jq -e '.ok and .countries==[]' "$box/json" >/dev/null
 {
   echo '*vpn_servers'
   echo '#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64'
-  for i in 1 2 3 4 5; do echo "a,8.8.8.$i,100,5,$i,Japan,JP,2,0,0,0,0,0,0,Y2xpZW50Cg=="; done
+  for i in 1 2 3 4 5 6 7; do echo "a,8.8.8.$i,100,5,$i,Japan,JP,2,0,0,0,0,0,0,Y2xpZW50Cg=="; done
   echo '*'
 } > "$FSR_RUN/gate.csv"
 cgi POST warp_countries '{"refresh":true}'
-jq -e '.ok and .countries==[{"cc":"JP","count":5}]' "$box/json" >/dev/null
+jq -e '.ok and .countries==[{"cc":"JP","count":7}]' "$box/json" >/dev/null
 clean_output
 auto='{"mode":"auto","country":"","fallback":"usque"}'
 jp='{"mode":"vpngate","country":"JP","fallback":"usque"}'
@@ -229,6 +242,9 @@ for request in "$auto" "$jp" "$wg" "$socks"; do
   jq -e '.ok and .colo=="NRT" and .warp=="plus"' "$box/json" >/dev/null
   clean_output
 done
+preview="$(cat "$FSR_RUN/preview-budget")"
+cgi_limit="$(awk '{for (i=1;i<NF;i++) if ($i=="-t") print $(i+1)}' "$ROOT/etc/init.d/fsr.openwrt")"
+[ "$preview" -ge $((6*20)) ] && [ "$cgi_limit" -gt $((preview+2*30)) ] || exit 1
 touch "$FSR_RUN/mismatch"
 cgi POST warp_exit_test "$jp"; expect_failure 502
 jq -e '.code=="country_mismatch"' "$box/json" >/dev/null
