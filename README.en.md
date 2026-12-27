@@ -1,4 +1,4 @@
-# FSR v0.6.0 — Free Smart Router
+# FSR v0.6.1 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -24,21 +24,21 @@ Chrome screenshots use sample data. [Expert · D2K engine](docs/screenshots/expe
 - **Tunnel recovery.** The WARP picker probes 54 address and port pairs. It supports SNI masking, H3 and H2. Fail-Open restores the direct route if the tunnel fails.
 - **WARP exit country.** Choose a country from the free VPN Gate list, paste a WireGuard profile or enter a SOCKS5 proxy with UDP support. Check the exit Cloudflare sees before switching your tunnel.
 - **Opera Proxy backup.** Enable automatic fallback to move selected TCP connections transparently to the `opera0` TUN when WARP fails. It cannot carry UDP or QUIC.
-- **Test a site.** The router checks DNS, the direct connection and the tunnel, then offers a one-click action.
+- **Test a site.** Enter a domain or pick one of [13 games and services](docs/screenshots/probe-menu.png). Compare DNS, direct access with D2K and WARP in a single table.
 - **SmartDNS alongside AdGuard Home.** Run an isolated resolver, switch AI, DoH and games on or off and compare response times for six providers.
 - **Home devices.** Bypass the tunnel for a TV or laptop from the live device list. Protected changes roll back after 60 seconds if the browser cannot confirm connectivity.
-- **Live flows.** A 3D globe shows speed and D2K targets. Six rays show the flow states. Select the snowflake for winter mode.
+- **Live flows.** Waves leave the globe only for active states. In winter mode, a snowball marks each new D2K step.
 
 ## Quick install
 
-Back up your router. Once v0.6.0 is published, download `fsr-v0.6.0.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
+Back up your router. Once v0.6.1 is published, download `fsr-v0.6.1.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
 
 ### Keenetic / Netcraze · Entware
 
 Install Entware first and enable root SSH access. The example uses port `222`.
 
 ```sh
-scp -O -P 222 fsr-v0.6.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.6.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -47,7 +47,7 @@ ssh -p 222 root@192.168.1.1
 Versions 22.03, 23.05 and 24.10 use `opkg`, 25.12 uses `apk`. Requires `procd` and `fw4` with `nft`. For an external `usque0`, pass `--adopt` to both installer commands.
 
 ```sh
-scp -O fsr-v0.6.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.6.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -57,8 +57,8 @@ Verify the checksum and review the installation plan. Stop on error. Use a fresh
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.6.0 && tar -xzf fsr-v0.6.0.tar.gz -C fsr-0.6.0 &&
-cd fsr-0.6.0 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.6.1 && tar -xzf fsr-v0.6.1.tar.gz -C fsr-0.6.1 &&
+cd fsr-0.6.1 && sh install.sh --dry-run
 ```
 
 After a successful check, run `sh install.sh` in this directory. Open `http://192.168.1.1:8095` with your router’s LAN address. **The panel has no password. Restrict access to your trusted LAN.**
@@ -91,6 +91,8 @@ Open the family and TSPU box summary to reach **Expert → D2K engine**. All / Q
 
 The globe shows incoming speed and the target count from `flow_health`. Its six rays indicate exchange, incoming, stalls, idle, missing data and unassessed flows. States can overlap. Open the globe or All flows to search the 15 busiest entries and sort by speed, volume or name. Select a domain or type one and use the globe icon to test it. The summary still covers all targets.
 
+The [winter example](docs/screenshots/live-waves.png) shows only paths with nonzero counts. Waves pause when the tab is hidden. Reduced motion makes paths static and turns off snowball throws.
+
 Groups and routes contains D2K recommendations, temporary WARP routes, a report for the D2K author, return to D2K and LAN names and IPs. Keep individual devices on the direct link. The browser saves the theme and winter override. Winter defaults to December 15 through January 15 by local date. Reduced motion disables animation.
 
 [Groups and routes](docs/screenshots/expert-groups.png)
@@ -105,6 +107,8 @@ Choose system, external or local DNS in **Expert → DNS / SmartDNS**. FSR detec
 The overview controls local AI groups (ChatGPT, Gemini, Claude), DoH, games and media. The provider test measures response times for six DoH services from the router. The fastest HTTP 200 is green and a check mark identifies your choice. Testing keeps your selection. Self-check verifies the local SmartDNS process and socket, or name resolution in other modes.
 
 Site testing compares DNS, direct access with D2K, WARP and related CDN domains. Change the route or prepare a Markdown report for the D2K author. HTTP 403 can result from access control or bot protection. HTTP 451 or an explicit message in the first 2 KB of a response suggests a regional restriction.
+
+Choose [Fortnite](docs/screenshots/probe-fortnite.png) or type `brawl` for [Brawl Stars](docs/screenshots/probe-brawl-stars.png). The router checks 3–4 web domains in sequence. **Add to Custom (WARP)** saves IPs only for domains marked → WARP. These have a direct connection issue or a D2K warning and a successful WARP response. DNS failures, missing results and discovered CDNs stay out of the batch. UDP match servers are assigned during play and follow WARP/D2K group rules.
 
 [DNS and SmartDNS](docs/screenshots/expert-dns.png)
 
@@ -201,12 +205,12 @@ Self-check offers installation or activation when WARP or YouTube fails or a war
 <details>
 <summary><strong>Installing from Git, upgrading over SSH and usque ownership</strong></summary>
 
-Once the v0.6.0 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
+Once the v0.6.1 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.6.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.0 &&
-cd /tmp/fsr-0.6.0 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.6.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.1 &&
+cd /tmp/fsr-0.6.1 && sh install.sh --dry-run
 ```
 
 `--dry-run` checks for port and table conflicts in 190–199 using `ip route` and `ip rule` before writing files. Normal setup downloads usque over HTTPS and verifies SHA-256. Pin a tag with `USQUE_VERSION=v1.x.y sh install.sh`. The `--allow-unverified` switch disables this safeguard. Use `--adopt` to keep an existing service under its current owner.
@@ -229,7 +233,7 @@ FSR updates the panel, CLI and scripts. Before replacing `/opt/etc/init.d/S97usq
 
 FSR checks SHA-256 for FSR and usque using HTTPS-capable `curl`, `jq`, `sha256sum` and either `tar` with gzip or `unzip`. Missing or mismatched hashes stop these updates. Both files come from the same GitHub release without independent publisher signature verification. D2K and SmartDNS use their own update mechanisms.
 
-- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.6.0/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
+- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.6.1/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
 - **D2K** runs its native updater on both platforms. Status and release notes come from `update.json`.
 - **usque** requires `$FSR_ETC/usque.owned` created during installation or explicit Entware takeover. FSR checks the architecture-specific ZIP against `checksums.txt` and restores the old binary if restart fails. Update external tunnels through their own manager.
 - **SmartDNS** must already be installed. FSR compares versions before and after `opkg update` and `opkg upgrade smartdns`, or `apk update` and `apk upgrade smartdns`. In active local mode it also runs `smartdns-sync.sh apply` and verifies its process's UDP socket. Update manually when another instance or OpenWrt’s system SmartDNS is enabled.
@@ -257,7 +261,7 @@ FSR uses POSIX sh, jq and lighttpd or uhttpd. The panel itself uses roughly 1.5�
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram via WARP by default |
 | Full | 512+ MB | All modules, Telegram via WARP or d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE results come from earlier field tests. The v0.6.0 checks use fixtures and an isolated Linux network.
+Netcraze Titan SE results come from earlier field tests. The v0.6.1 checks use fixtures and an isolated Linux network.
 
 | Component | Status |
 | --- | --- |
@@ -292,7 +296,7 @@ Netcraze Titan SE results come from earlier field tests. The v0.6.0 checks use f
 
 FSR stops its services, removes recorded routes, its own hooks and managed `S97usque`. Stop or cleanup errors leave scripts in place for a retry. A manually installed `opera-proxy`, external tunnel, D2K, AdGuard Home and third-party SmartDNS remain intact.
 
-**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.6.0.tar.gz` and `dist/SHA256SUMS`.
+**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.6.1.tar.gz` and `dist/SHA256SUMS`.
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)

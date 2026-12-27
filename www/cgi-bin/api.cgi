@@ -1619,7 +1619,11 @@ EOF
     IFACE="${USQUE_IFACE:-usque0}"
     FIRST_IP="$(printf '%s' "$DNS_IPS" | awk '{print $1}')"
     IN_WARP=0
-    if [ -r "$FSR_PRESETS/custom.list" ] && grep -Fiq "$DOM" "$FSR_PRESETS/custom.list" 2>/dev/null; then
+    # Match a whole label, not a suffix of another host in the same service.
+    if [ -r "$FSR_PRESETS/custom.list" ] && awk -F '[[:space:]#()]+' -v d="$DOM" '
+      { for (i=1; i<=NF; i++) if (tolower($i)==d) { found=1; exit } }
+      END { exit !found }
+    ' "$FSR_PRESETS/custom.list" 2>/dev/null; then
       IN_WARP=1
     fi
     ROUTED_VIA_WARP=0
@@ -1662,6 +1666,7 @@ EOF
     WARP_ST="skip"
     WARP_DET="туннель $IFACE не поднят"
     WARP_CODE="000"
+    WARP_GEO=0
     CDN_DOMS=""
     if ip link show "$IFACE" >/dev/null 2>&1; then
       : > "$_html_tmp"
@@ -1670,10 +1675,11 @@ EOF
       WARP_MS="$(printf '%s' "$W_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
       WARP_SZ="$(printf '%s' "$W_OUT" | awk '{print $3}')"
       WARP_RC="$(printf '%s' "$W_OUT" | awk -F'rc=' '{print $2}')"
+      if [ "$WARP_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then WARP_GEO=1; fi
       if [ "${WARP_CODE:-000}" = "000" ] || [ "${WARP_RC:-0}" = "28" ] || [ "${WARP_RC:-0}" = "56" ]; then
         WARP_ST="fail"
         WARP_DET="нет ответа через WARP (HTTP ${WARP_CODE:-000}, ${WARP_MS} мс)"
-      elif [ "$WARP_CODE" -ge 400 ] 2>/dev/null || site_has_region_warning "$_html_tmp"; then
+      elif [ "$WARP_CODE" -ge 400 ] 2>/dev/null || [ "$WARP_GEO" = 1 ]; then
         WARP_ST="warn"
         WARP_DET="HTTP $WARP_CODE · ${WARP_MS} мс"
       else
@@ -1772,6 +1778,8 @@ EOF
     jq -cn \
       --arg dom "$DOM" \
       --argjson in_warp "$IN_WARP" \
+      --argjson geo "$DIR_GEO" --argjson warp_geo "$WARP_GEO" \
+      --arg dir_code "${DIR_CODE:-000}" --arg warp_code "${WARP_CODE:-000}" \
       --argjson cdn "$CDN_JSON" \
       --arg dns_st "$DNS_ST" --arg dns_det "$DNS_DET" \
       --arg dir_st "$DIR_ST" --arg dir_det "$DIR_DET" \
@@ -1782,14 +1790,16 @@ EOF
         ok: true,
         domain: $dom,
         in_warp: ($in_warp == 1),
+        geoblock: ($geo == 1),
+        warp_geoblock: ($warp_geo == 1),
         cdn_domains: $cdn,
         action: $rec_act,
         title: $rec_title,
         recommendation: $rec_text,
         checks: [
           {id:"dns", title:"DNS-резолв", status:$dns_st, detail:$dns_det},
-          {id:"direct", title:"Напрямую (WAN + D2K)", status:$dir_st, detail:$dir_det},
-          {id:"warp", title:"Через WARP (usque0)", status:$warp_st, detail:$warp_det},
+          {id:"direct", title:"Напрямую (WAN + D2K)", status:$dir_st, detail:$dir_det, http_code:$dir_code},
+          {id:"warp", title:"Через WARP (usque0)", status:$warp_st, detail:$warp_det, http_code:$warp_code},
           {id:"d2k", title:"Состояние в D2K", status:$d2k_st, detail:$d2k_det}
         ]
       }'

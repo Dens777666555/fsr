@@ -1,4 +1,4 @@
-# FSR v0.6.0 — Free Smart Router
+# FSR v0.6.1 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -24,21 +24,21 @@ Chrome 截图使用测试数据。 [专家模式 · D2K 引擎](docs/screenshots
 - **隧道恢复。** WARP 节点选择器检测 54 种地址和端口组合，支持 SNI 伪装、H3 和 H2。隧道断开时，Fail-Open 恢复直连。
 - **WARP 出口国家。** 从免费 VPN Gate 列表选择国家，或使用自己的 WireGuard 配置或支持 UDP 的 SOCKS5 代理。切换前可先查看 Cloudflare 识别的实际出口。
 - **Opera Proxy 备用通道。** 开启自动备用后，WARP 失效时，指定的 TCP 连接会透明切换到 `opera0` TUN。此通道不支持 UDP 和 QUIC。
-- **检测网站。** 路由器检测 DNS、直连和隧道，给出一键可执行的建议。
+- **检查网站。** 输入域名或从 [13 个游戏和服务](docs/screenshots/probe-menu.png)中选择一项，在一张表中对比 DNS、D2K 直连和 WARP。
 - **SmartDNS 与 AdGuard Home 共存。** 独立运行解析器，按需启用 AI、DoH 和游戏规则，在图表中比较六家服务商的响应时间。
 - **家庭设备。** 在实时列表中让电视或电脑绕过隧道。受保护的配置更改后，如果浏览器无法确认连通性，系统将在 60 秒后回滚。
-- **实时流量。** 3D 球体显示速率和 D2K 目标数，六束光线代表六种流状态。点击雪花可开启冬季模式。
+- **实时流量。** 只有计数非零的状态才会从球体延伸出波浪线。冬季模式下，小雪球会标出 D2K 的新步骤。
 
 ## 快速安装
 
-先备份路由器配置。v0.6.0 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.6.0.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
+先备份路由器配置。v0.6.1 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.6.1.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
 
 ### Keenetic / Netcraze · Entware
 
 需要安装 Entware 并允许 root 通过 SSH 登录。示例端口为 `222`。
 
 ```sh
-scp -O -P 222 fsr-v0.6.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.6.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -47,7 +47,7 @@ ssh -p 222 root@192.168.1.1
 22.03、23.05、24.10 使用 `opkg`，25.12 使用 `apk`。需要 `procd`、`fw4` 和 `nft`。若已由外部服务管理 `usque0`，请在两次运行安装脚本时都加上 `--adopt`。
 
 ```sh
-scp -O fsr-v0.6.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.6.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -57,8 +57,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.6.0 && tar -xzf fsr-v0.6.0.tar.gz -C fsr-0.6.0 &&
-cd fsr-0.6.0 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.6.1 && tar -xzf fsr-v0.6.1.tar.gz -C fsr-0.6.1 &&
+cd fsr-0.6.1 && sh install.sh --dry-run
 ```
 
 检查通过后，在当前目录执行 `sh install.sh`。将 `http://192.168.1.1:8095` 的地址换成路由器 LAN 地址后访问。**面板没有密码，仅限可信局域网访问。**
@@ -91,6 +91,8 @@ D2K 为常用网站寻找直连方案。当前探测显示阶段、时间、尝�
 
 球体显示 `flow_health` 中的接收速率和目标数。六束光线表示双向交换、接收、停滞、空闲、无数据和未评估，状态可重叠。点击球体或“全部流”可在最活跃的 15 项中搜索，并按速度、流量或名称排序。选择域名或输入后点击地球图标检测。概览始终覆盖所有目标。
 
+[冬季示例](docs/screenshots/live-waves.png)中只有非零状态显示波浪线。切换到其他标签页时波浪暂停。启用系统的“减少动态效果”后，线条保持静止，也不会投掷雪球。
+
 在“分组和路由”中查看 D2K 建议、临时 WARP 路由、给 D2K 作者的报告、返回 D2K 的操作和家庭设备名称、IP。可为单个设备保留直连。浏览器保存主题和手动冬季设置。默认按本地日期从 12 月 15 日到 1 月 15 日开启冬季模式。系统减少动态效果设置会关闭动画。
 
 [分组和路由](docs/screenshots/expert-groups.png)
@@ -105,6 +107,8 @@ D2K 为常用网站寻找直连方案。当前探测显示阶段、时间、尝�
 首页可管理本地 AI 分组（ChatGPT、Gemini、Claude）、DoH、游戏和媒体。点击“测试服务商”后，路由器测量六家 DoH 服务的响应时间。最快的 HTTP 200 响应显示为绿色，勾号标出当前选择。测试保留现有选择。自检会检查本地 SmartDNS 进程与套接字，其他模式下检查域名解析。
 
 网站检测比较 DNS、D2K 直连、WARP 及关联 CDN 域名。可根据结果切换路由，或给 D2K 作者生成 Markdown 报告。HTTP 403 也可能是权限或反机器人限制。HTTP 451 或响应前 2 KB 内的明确提示才会触发可能的地区限制提醒。
+
+选择 [Fortnite](docs/screenshots/probe-fortnite.png)，或输入 `brawl` 查找 [Brawl Stars](docs/screenshots/probe-brawl-stars.png)。路由器会依次检查 3–4 个网站域名。点击“添加到自定义列表 (WARP)”后，只保存标有 → WARP 的域名的 IP。这些域名直连异常或有 D2K 警告，且通过 WARP 得到了成功响应。DNS 解析失败、无检查结果的域名和自动发现的 CDN 均不会加入。对局的 UDP 服务器在游戏中动态分配，流量按 WARP/D2K 分组规则路由。
 
 [DNS 与 SmartDNS](docs/screenshots/expert-dns.png)
 
@@ -201,12 +205,12 @@ WARP 或 YouTube 失败或规则数为零时，自检会建议安装或启用备
 <details>
 <summary><strong>从 Git 安装、通过 SSH 升级与 usque 管理权</strong></summary>
 
-v0.6.0 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
+v0.6.1 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.6.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.0 &&
-cd /tmp/fsr-0.6.0 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.6.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.1 &&
+cd /tmp/fsr-0.6.1 && sh install.sh --dry-run
 ```
 
 `--dry-run` 在写文件前使用 `ip route` 和 `ip rule` 检查端口以及 190–199 路由表冲突。默认通过 HTTPS 下载 usque 并校验 SHA-256。用 `USQUE_VERSION=v1.x.y sh install.sh` 指定标签。`--allow-unverified` 会关闭此保护。使用 `--adopt` 保留外部服务的原有管理权。
@@ -229,7 +233,7 @@ FSR 更新面板、CLI 和脚本。替换 `/opt/etc/init.d/S97usque` 前会检�
 
 FSR 为自身和 usque 校验 SHA-256，需要支持 HTTPS 的 `curl`、`jq`、`sha256sum` 和支持 gzip 的 `tar` 或 `unzip`。缺少或不匹配的校验和会中止更新。文件和校验和来自同一 GitHub 发行版，未另行验证发布者签名。D2K 与 SmartDNS 使用各自的更新机制。
 
-- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.6.0/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
+- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.6.1/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
 - **D2K** 在两个平台上都使用自己的更新脚本。状态和发行说明来自 `update.json`。
 - **usque** 需要安装或在 Entware 手动接管时生成的 `$FSR_ETC/usque.owned`。FSR 根据 `checksums.txt` 校验对应架构的 ZIP，重启失败时恢复原程序。外部隧道由原管理者更新。
 - **SmartDNS** 必须已安装。FSR 比较执行 `opkg update` 和 `opkg upgrade smartdns` 或 `apk update` 和 `apk upgrade smartdns` 前后的版本。在本地模式还会执行 `smartdns-sync.sh apply` 并验证自身进程的 UDP 套接字。若存在其他实例或 OpenWrt 启用了系统 SmartDNS，请手动更新。
@@ -257,7 +261,7 @@ FSR 使用 POSIX sh、jq 和 lighttpd 或 uhttpd。面板自身约占 1.5–2 MB
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram 默认使用 WARP |
 | Full | 512+ MB | 全部模块，Telegram 可走 WARP 或 d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE 的结果来自此前实机测试。v0.6.0 使用测试数据和隔离的 Linux 网络进行验证。
+Netcraze Titan SE 的结果来自此前实机测试。v0.6.1 使用测试数据和隔离的 Linux 网络进行验证。
 
 | 组件 | 状态 |
 | --- | --- |
@@ -292,7 +296,7 @@ Netcraze Titan SE 的结果来自此前实机测试。v0.6.0 使用测试数据�
 
 FSR 停止自己的服务并清理记录的路由、钩子和受管的 `S97usque`。停止或清理失败时会保留脚本以便重试。手动安装的 `opera-proxy`、外部隧道、D2K、AdGuard Home 和第三方 SmartDNS 会保留。
 
-**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.6.0.tar.gz` 和 `dist/SHA256SUMS`。
+**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.6.1.tar.gz` 和 `dist/SHA256SUMS`。
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)

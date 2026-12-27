@@ -1224,7 +1224,9 @@ test("local panel symbols, delegated actions and reduced motion remain self-cont
   const dashboard = html.slice(html.indexOf('<div class="shell">'), html.indexOf('id="tab-d2k"'));
   assert.ok(dashboard.includes('id="winterToggle"'));
   assert.doesNotMatch(dashboard, /\son\w+=/i);
-  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*reduce\)[^@]*\.winter-note\s*\{\s*display:\s*none/);
+  assert.match(html, /\.winter \.searches-empty \.winter-note\s*\{\s*display:\s*block/);
+  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*reduce\)[^@]*animation:\s*none !important/);
+  assert.doesNotMatch(html, /@media\s*\(prefers-reduced-motion:\s*reduce\)[^@]*\.winter-note\s*\{\s*display:\s*none/);
   assert.match(html, /\.flow-dot\s*\{\s*display:\s*none/);
   assert.match(html, /:is\(\.stalled, \.error\) \.flow-dot/);
 });
@@ -1271,6 +1273,248 @@ test("the six rays use all targets, including overlaps, and stop for zero or sta
   assert.match(html, /\[dir="rtl"\] \.stream-lines\s*\{\s*transform:\s*scaleX\(-1\)/);
   assert.match(html, /animation-duration:[^;]*var\(--level/);
   assert.match(html, /stroke-width:[^;]*var\(--level/);
+});
+
+
+test("waves keep six fixed destinations, split exchanging threads and sleep when invisible", () => {
+  const shapes = Array.from({length:6}, (_,i) => Array.from({length:i === 0 ? 3 : 1}, () => {
+    const part = () => ({setAttribute(k, v) { this[k] = v; }});
+    return {...part(), nextElementSibling:part()};
+  }));
+  const lanes = shapes.map((rays, i) => ({
+    on:false, dataset:{state:["moving","receiving","stalled","idle","no_data","passive"][i]},
+    classList:{contains:() => lanes[i].on}, querySelectorAll:() => rays
+  }));
+  let frame = null, hidden, motion, visible, modal = false, overlayChanged;
+  const media = {matches:false, addEventListener:(event, cb) => { motion = cb; }};
+  const map = {querySelectorAll:() => lanes, classList:{toggle(){}}};
+  const env = {
+    document:{hidden:false, addEventListener:(event, cb) => {hidden = cb;},
+      querySelector:() => modal, querySelectorAll:() => []},
+    window:{matchMedia:() => media}, activeTab:"overview",
+    IntersectionObserver: class {constructor(fn) { visible = fn; } observe(){}},
+    MutationObserver: class {constructor(fn) { overlayChanged = fn; } observe(){}},
+    requestAnimationFrame(fn) { assert.equal(frame,null); frame = fn; return 1; },
+    cancelAnimationFrame(id) { assert.equal(id,1); frame = null; }
+  };
+  vm.runInNewContext(panelPart("function wavePath", "function targetCaption"), env);
+  const sync = env.createStreamWaves(map);
+  const tick = ms => { const fn = frame; frame = null; fn(ms); };
+  const paths = () => shapes.flat().map(r => r.d);
+  visible([{isIntersecting:true}]);
+  sync();
+  assert.equal(frame,null);
+  const frozen = paths();
+  lanes[0].on = true;
+  sync(); sync();
+  tick(100); tick(180);
+  assert.notEqual(paths()[0], frozen[0]);
+  assert.deepEqual(paths().slice(3),frozen.slice(3));
+  assert.equal(new Set(paths().slice(0,3)).size,3);
+  lanes.forEach(l => { l.on = true; });
+  sync(); tick(540);
+  for (const [i, rays] of shapes.entries()) {
+    const ray = rays[0];
+    assert.ok(!/NaN|Infinity/.test(ray.d) && ray.d.endsWith("240 " + (15 + 30*i)));
+    assert.notEqual(ray.d, frozen[i === 0 ? 0 : i+2]);
+    assert.equal(ray.d,ray.nextElementSibling.d);
+  }
+  env.document.hidden = true; hidden(); assert.equal(frame,null);
+  env.document.hidden = false; hidden(); assert.ok(frame);
+  visible([{isIntersecting:false}]); assert.equal(frame,null);
+  visible([{isIntersecting:true}]); assert.ok(frame);
+  modal = true; overlayChanged(); assert.equal(frame,null);
+  modal = false; overlayChanged(); assert.ok(frame);
+  media.matches = true; motion(); assert.equal(frame,null);
+  media.matches = false; motion(); assert.ok(frame);
+  lanes.forEach(l => { l.on = false; }); sync(); assert.equal(frame,null);
+  assert.match(html, /\.lane\s*\{[^}]*opacity:\s*0\s*;[^}]*transition:\s*opacity/);
+  assert.match(html, /@keyframes stream-fill[^@]*stroke-dashoffset:\s*100/);
+  const bundle = html.split('data-state="moving">')[1].split("</g>")[0];
+  assert.equal(bundle.split('class="stream-packet"').length - 1,3);
+});
+
+test("winter snowball targets only the active cell, once per change, and keeps the idle snowman", () => {
+  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[^@]*\.winter \.step-track i\.current::after\s*\{[^}]*width:\s*7px;[^}]*animation:\s*snow-arc/);
+  assert.match(html, /@keyframes snow-arc[^@]*translate\([^@]*translate\(0,\s*0\)/);
+  assert.match(html, /\.winter \.step-track i\.current\s*\{[^}]*animation:\s*snow-hit/);
+  assert.match(html, /@keyframes snow-hit[^@]*var\(--step-ink\)/);
+  const bars = Array.from({length:7}, () => ({}));
+  const track = {dataset:{set step(n){this.value=String(n);},get step(){return this.value;}},children:bars,setAttribute(k,v){this[k]=v;}};
+  const row = {querySelector:s=>s === ".step-track" ? track : {}};
+  const box = {children:[row]};
+  const env = {
+    document:{documentElement:{lang:"ru"}}, $:id=>id==="d2kSearchesBox"?box:{classList:{toggle(){}}},
+    unavailableReason:()=>"", renderEngine(){}, syncSearchTimer(){}, t:k=>k, esc:String,
+    protocolBadges:()=>"", STEP_NAMES:bars.map((_,i)=>"step"+i), searchSignature:""
+  };
+  vm.runInNewContext(panelPart("function renderSearches","function showDisconnected"),env);
+  for(let step=0;step<7;step++){
+    env.renderSearches({searches:[{target:"test",step}]});
+    assert.equal(track["aria-valuenow"],String(step+1));
+    assert.deepEqual(bars.map(b=>b.className), bars.map((_,i)=>i<step?"complete":i===step?"current":""));
+    let writes=0;
+    const current=bars[step];
+    bars[step]={set className(v){writes++;}};
+    env.renderSearches({searches:[{target:"test",step,attempts:5}]});
+    assert.equal(writes,0);
+    bars[step]=current;
+  }
+  env.renderSearches({searches:[]});
+  assert.match(box.innerHTML,/href="#quiet-winter"/);
+});
+
+
+// Run the same queue and renderer as the modal with no network or browser dependencies.
+function probeFixture(lang, post) {
+  const el = {};
+  const $ = id => el[id] ||= {value:"", innerHTML:"", textContent:"", focus(){}, select(){},
+    classList:{add(){this.open=true;},remove(){this.open=false;},contains(){return this.open;}}};
+  const {t, message} = load(lang);
+  let singles = [];
+  const env = {window:{loadPresets(){}}, document:{activeElement:null}, $, t, message, apiPost:post,
+    setTimeout, clearTimeout, AbortController, toast(){}, poll(){}, requestError:()=>t("addError"),
+    renderSiteProbe:r=>singles.push(r), esc:s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")};
+  vm.runInNewContext(panelPart("const siteServices =", "function renderSiteProbe"), env);
+  env.window.openProbeModal();
+  const run = value => { $("probeDomainInp").value=value; return env.window.runSiteProbe(); };
+  return {...env, run, singles, result:()=>$("probeResultBox").innerHTML};
+}
+
+function siteSample(domain, overrides={}) {
+  const {dns="ok",direct="fail",warp="ok",d2k="skip",code="000",exit="200", ...fields}=overrides;
+  return {ok:true,domain,in_warp:false,action:"warp",cdn_domains:["extra.example"],
+    checks:[{id:"dns",status:dns},{id:"direct",status:direct,http_code:code},
+      {id:"warp",status:warp,http_code:exit},{id:"d2k",status:d2k}],...fields};
+}
+
+test("13 built-in service sets are searchable, while ordinary sites keep the single probe", async () => {
+  const calls=[];
+  const p=probeFixture("en",async(action,body)=>{calls.push([action,body.domain]);return siteSample(body.domain);});
+  const all = p.serviceMatches("");
+  assert.equal(all.length,13);
+  assert.equal(all.filter(s=>s.game).length,7);
+  const groups = {
+    fortnite:"epicgames.com account-public-service-prod.ol.epicgames.com fortnite-public-service-prod11.ol.epicgames.com cdn1.epicgames.com",
+    brawl:"supercell.com store.supercell.com id.supercell.com",
+    roblox:"roblox.com apis.roblox.com auth.roblox.com",
+    steam:"store.steampowered.com steamcommunity.com api.steampowered.com",
+    psn:"playstation.com store.playstation.com auth.api.sonyentertainmentnetwork.com",
+    xbox:"xbox.com xboxlive.com login.live.com",
+    faceit:"faceit.com api.faceit.com steamcommunity.com",
+    youtube:"youtube.com i.ytimg.com youtubei.googleapis.com",
+    discord:"discord.com gateway.discord.gg cdn.discordapp.com",
+    chatgpt:"chatgpt.com api.openai.com auth.openai.com",
+    gemini:"gemini.google.com aistudio.google.com generativelanguage.googleapis.com",
+    telegram:"telegram.org web.telegram.org api.telegram.org",
+    twitch:"twitch.tv gql.twitch.tv usher.ttvnw.net"
+  };
+  for(const [q, domains] of Object.entries(groups)){
+    assert.equal(p.serviceMatches(q).length,1);
+    assert.equal(p.serviceMatches("  "+q.toUpperCase()+" ")[0].domains.join(" "),domains);
+  }
+  for (const value of ["discord.com","https://store.supercell.com/brawlstars","shop.example.org"]) {
+    await p.run(value);
+    assert.deepEqual(calls.pop(),["probe_site",value]);
+  }
+  assert.equal(p.singles.length,3);
+  assert.equal(calls.length,0);
+  assert.doesNotMatch(html.slice(html.indexOf('id="probeModal"'),html.indexOf('id="fsrDiagModal"')),/\son\w+=/);
+});
+
+test("Fortnite is sequential, reports partial failures and only writes confirmed catalog domains once", async () => {
+  const calls=[], replies=[], writes=[];
+  let active=0,peak=0;
+  const p=probeFixture("ru",async(action,body)=>{
+    if(action==="bulk_add"){
+      writes.push(JSON.parse(JSON.stringify(body)));
+      return {ok:true,added:2,skipped:1,errors:1};
+    }
+    assert.equal(action,"probe_site");
+    calls.push(body.domain);
+    peak=Math.max(peak,++active);
+    try { return await new Promise((resolve,reject)=>replies.push({resolve,reject})); }
+    finally { active--; }
+  });
+  const flush=()=>new Promise(r=>setImmediate(r));
+  const pending=p.run("Fortnite");
+  await flush();
+  const domains=Array.from(p.serviceMatches("fortnite")[0].domains);
+  assert.deepEqual(calls,[domains[0]]);
+  assert.ok(p.$("btnRunProbe").disabled);
+  await p.window.runSiteProbe();
+  await p.addServiceDomains();
+  assert.equal(writes.length,0);
+  replies[0].resolve(siteSample(domains[0]));
+  await flush();
+  assert.ok(p.$("probeProgress").textContent.includes(p.t("svcProgress",1,4)));
+  replies[1].reject(new Error("offline"));
+  await flush();
+  replies[2].resolve(siteSample(domains[2],{direct:"warn",code:"451",geoblock:true}));
+  await flush();
+  replies[3].resolve(siteSample(domains[3],{in_warp:true}));
+  await pending;
+  assert.equal(peak,1);
+  assert.deepEqual(calls,domains);
+  assert.ok(!p.$("btnRunProbe").disabled);
+  assert.match(p.result(),/<table/);
+  for(const label of [...domains,p.t("svcGeo"),p.t("checkError"),p.t("svcAdd",2)]) assert.ok(p.result().includes(label),label);
+  assert.doesNotMatch(p.result(),/extra\.example/);
+  await Promise.all([p.addServiceDomains(),p.addServiceDomains()]);
+  await p.addServiceDomains();
+  assert.deepEqual(writes,[{list:"custom",text:[domains[0],domains[2]].join("\n")}]);
+  assert.ok(p.result().includes(p.t("svcSaved",2,1,1)));
+});
+
+test("service recommendations distinguish region, DNS, refusals, unknown paths and already routed hosts", () => {
+  const p=probeFixture("en"), d="example.org";
+  const row=opts=>p.serviceResult(d,siteSample(d,opts));
+  assert.equal(row({direct:"warn",code:"403"}).verdict,"svcDenied");
+  assert.equal(row({direct:"warn",code:"403",geoblock:true}).verdict,"svcGeo");
+  assert.equal(row({warp:"warn",warp_geoblock:true}).verdict,"svcWarpGeo");
+  assert.ok(row({direct:"ok",d2k:"warn",code:"200"}).eligible);
+  assert.equal(row({direct:"skip",warp:"fail",exit:"000",action:"in_warp"}).verdict,"svcNoReply");
+  assert.equal(p.serviceSaveMessage({ok:true,added:0,skipped:1,errors:0}).tone,"warn");
+  assert.equal(p.serviceSaveMessage({ok:true,added:0}).tone,"fail");
+  for(const opts of [{ok:false},{domain:"other.org"},{domain:"<img onerror=alert(1)>"},{checks:[]},
+    {in_warp:true},{direct:"skip"},{dns:"fail"},{action:"dns"},{warp:"skip",direct:"ok",d2k:"warn"},
+    {warp:"fail"},{warp:"warn"},{warp_geoblock:true},{exit:"503"},{direct:"ok",code:"200"}]){
+    assert.ok(!row(opts).eligible,JSON.stringify(opts));
+  }
+});
+
+test("Brawl Stars, non-game probes, failure and cancellation keep five localized modal results isolated",async()=>{
+  for(const lang of languages){
+    const p=probeFixture(lang,async(a,b)=>a==="probe_site" ? siteSample(b.domain) : {ok:false,error:"<script>"});
+    await p.run("brawl");
+    assert.equal(p.$("probeDomainInp").value,"Brawl Stars / Supercell");
+    for(const k of ["svcDomain","svcDirect","svcVerdict","svcUdp"]){
+      assert.notEqual(p.t(k),k);
+      assert.ok(p.result().includes(p.t(k)),lang+" "+k);
+    }
+    await p.addServiceDomains();
+    assert.ok(p.result().includes(p.t("addError")));
+    await p.run("ChatGPT");
+    assert.ok(!p.result().includes(p.t("svcUdp")));
+    assert.doesNotMatch(p.result(),/<script>|supercell\.com/);
+  }
+  let done;
+  const calls=[];
+  const p=probeFixture("ru",async(_,b)=>{
+    calls.push(b.domain);
+    if(calls.length===1)await new Promise(resolve=>{done=resolve;});
+    return siteSample(b.domain);
+  });
+  const previous=p.run("discord");
+  await new Promise(r=>setImmediate(r));
+  p.window.closeProbeModal();
+  p.window.openProbeModal();
+  const current=p.run("example.org");
+  done();
+  await Promise.all([previous,current]);
+  assert.deepEqual(calls,["discord.com","example.org"]);
+  assert.equal(p.singles[0].domain,"example.org");
+  assert.doesNotMatch(p.result(),/discord\.com/);
 });
 
 test("winter changes the globe, and both keyboard buttons open the same table and restore focus", () => {
@@ -1556,7 +1800,7 @@ test("hidden expert grids do no work on overview polls and use the current snaps
   Object.assign(env, {
     lastStatus:{d2k:data}, window:{innerWidth:1280}, TITLES:{d2k:["engine","engineHint"]},
     t:load("ru").t, $:()=>target, document:{querySelectorAll:()=>[]},
-    syncSearchTimer(){}, renderD2kOverview:d => catalog.push(d)
+    syncSearchTimer(){}, syncWaves(){}, renderD2kOverview:d => catalog.push(d)
   });
   vm.runInNewContext(panelPart("window.openTab =", "function openOverviewTab"),env);
   env.window.openTab("d2k", true);
