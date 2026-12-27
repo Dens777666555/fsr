@@ -156,7 +156,8 @@ fsr_opera_capabilities() (
   cd "$FSR_RUN/opera" || exit 1
   # Some firmware provides the applet without a standalone timeout symlink.
   if command -v timeout >/dev/null 2>&1; then set -- timeout 3
-  else set -- busybox timeout 3; fi
+  elif busybox timeout 1 true >/dev/null 2>&1; then set -- busybox timeout 3
+  else set --; fi
   "$@" env -i PATH="$PATH" HOME="$FSR_RUN/opera" "$_op_bin" -h </dev/null 2>&1 |
     awk '$1=="-socks-mode" {socks=1}
          $1~/^-/ {selection=($1=="-server-selection")}
