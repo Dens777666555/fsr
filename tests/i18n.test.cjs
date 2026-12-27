@@ -417,17 +417,17 @@ function controls(lang) {
   const actions = [], api = load(lang);
   const u = { iface: "usque0", managed: true, up: true, loc: "FI", colo: "HEL", rules_count: 5 };
   const op = { installed: false, enabled: 0, auto_fallback: 0, region: "EU", running: false };
-  const env = { $, t: api.t, isOpenWrt: false, operaVerified: null, operaChoice: "", transportBusy: "",
+  const env = { $, document:{documentElement:api.root}, t: api.t, isOpenWrt: false, operaVerified: null, operaChoice: "", transportBusy: "",
     nodeTest: null, lastStatus: { usque: u, opera: op, config: {} },
     lastSelfcheck: null, lastExpertTab: "d2k", activeTab: "expert", check: api.check, SC_ICONS: {}, esc: String,
-    window: { closeSelfcheck() { env.open = false; }, setMode(mode) { env.mode = mode; } },
+    window: { confirm() {return true;}, closeSelfcheck() { env.open = false; }, setMode(mode) { env.mode = mode; } },
     poll() {}, toast(message) { env.toastText = message; }, requestError: r => api.t("error", api.message(r.error)), apiPost: async (action, body) => {
       actions.push([action, JSON.parse(JSON.stringify(body))]);
       return env.reply;
     }
   };
   const panel = vm.runInNewContext(transportCode + reportCode +
-    "\n({renderWarpHealth, renderWarpControls, renderOpera, transportAction, renderSelfcheckResult, renderRecommendation, runRecommendation})", env);
+    "\n({exitAction, renderWarpHealth, renderWarpControls, renderOpera, transportAction, renderSelfcheckResult, renderRecommendation, runRecommendation})", env);
   return { ...panel, $, u, op, env, actions, t: api.t, select: api.select };
 }
 
@@ -441,7 +441,7 @@ test("WARP pills ignore stale up/colo and Opera distinguishes standby, fallback 
       assert.equal($("mc-youtube_iptv").dataset.health, health);
       assert.equal($("topDot").className, "dot " + dot);
       assert.equal($("mp-youtube_iptv").textContent, t(key));
-      assert.ok($("topTunnelTxt").textContent.includes(health === "ok" ? "HEL · FI" : t(key)));
+      assert.ok($("topTunnelTxt").textContent.includes(health === "ok" ? "FI · HEL" : t(key)));
       assert.equal($("flColoBadge").textContent.includes("FI"), health === "ok");
     }
     renderOpera();
@@ -510,7 +510,7 @@ test("transparent manual and automatic Opera use the routed channel in all five 
     assert.doesNotMatch($("topTunnelTxt").textContent, /Opera/);
     state.active_tunnel = "usque0";
     draw();
-    assert.match($("topTunnelTxt").textContent, /HEL · FI/);
+    assert.match($("topTunnelTxt").textContent, /FI · HEL/);
     assert.equal($("tunnelHeading").textContent, t("warpTunnel"));
     assert.equal($("flowHeading").textContent, t("masqueTunnel"));
   }
@@ -552,8 +552,133 @@ test("transport buttons are delegated, apply the measured result and configure O
   }
 });
 
+test("WARP country editor separates a confirmed preview from the active exit in five languages", async () => {
+  const card = html.slice(html.indexOf('id="warpExitCard"'), html.indexOf('id="operaCard"'));
+  assert.doesNotMatch(card, /onclick=|onchange=|oninput=/i);
+  assert.deepEqual([...card.matchAll(/name="warpExit" value="(\w+)"/g)].map(m=>m[1]), ["auto","vpngate","wg","socks5"]);
+  for (const action of ["warp_countries","warp_cli_install","warp_exit_test","warp_exit_apply","warp_donor_delete"]) {
+    assert.ok(card.includes('data-act="' + action + '"'), action);
+  }
+  for (const lang of languages) {
+    const { $, u, t, op, env, actions, exitAction, renderWarpControls, select } = controls(lang);
+    const info = env.lastStatus.warp_exit = {mode:"auto", fallback:"usque", installed:false};
+    u.warp_cli = false;
+    renderWarpControls();
+    assert.equal($("warpExitActual").textContent,"FI · HEL");
+    assert.equal($("warpCliInstall").hidden,false);
+    assert.equal($("warpExitTest").disabled,true);
+    assert.match(t("exitSafety"),/60|۶۰|٦٠/);
+    env.reply={ok:true, installed:true, verified:true};
+    await exitAction("warp_cli_install");
+    assert.equal($("warpCliInstall").hidden,true);
+    assert.equal($("warpExitStep").textContent,t("exitInstalled"));
+    env.reply={ok:true,countries:[],time:0};
+    await $("exitMode-vpngate").onchange();
+    assert.deepEqual(actions.at(-1),["warp_countries",{refresh:false}]);
+    assert.equal($("warpExitApply").disabled,true);
+    assert.equal($("exitOpera").disabled,true);
+    op.auto_fallback=1;
+    env.reply={ok:true,countries:[{cc:"JP",count:48},{cc:"<img>",count:3},{cc:"US",count:"<script>"}],time:1};
+    await exitAction("warp_countries");
+    assert.deepEqual(actions.at(-1),["warp_countries",{refresh:true}]);
+    assert.match($("exitCountry").innerHTML,/JP.*48/);
+    assert.doesNotMatch($("exitCountry").innerHTML,/<img|<script|US/);
+    $("exitCountry").value="JP";
+    $("exitCountry").onchange();
+    $("exitFallback").value="opera";
+    $("exitFallback").onchange();
+    env.reply={ok:true,loc:"JP",colo:"NRT",warp:"plus"};
+    await exitAction("warp_exit_test");
+    assert.deepEqual(actions.at(-1),["warp_exit_test",{mode:"vpngate",country:"JP",fallback:"opera"}]);
+    assert.equal($("warpExitStep").textContent,t("exitPreview","JP","NRT"));
+    assert.equal($("warpExitActual").textContent,"FI · HEL");
+    assert.equal(info.mode,"auto");
+    select(lang==="en"?"fa":"en");renderWarpControls();
+    assert.equal($("exitCountry").value,"JP");
+    assert.equal($("warpExitStep").textContent,t("exitPreview","JP","NRT"));
+    env.reply={ok:false,code:"country_mismatch",error:"untrusted detail"};
+    await exitAction("warp_exit_apply");
+    assert.equal($("warpExitStep").textContent,t("exitMismatch"));
+    assert.equal(info.mode,"auto");
+    env.reply={ok:true,armed:true,arm_token:"receipt",loc:"JP",colo:"NRT"};
+    await exitAction("warp_exit_apply");
+    assert.equal(info.mode,"vpngate");
+    assert.equal(info.country,"JP");
+    assert.equal($("warpExitStep").textContent,t("exitApplied","JP","NRT"));
+    assert.equal($("warpExitApply").disabled,true);
+    const n=actions.length;
+    await exitAction("warp_exit_apply");
+    env.lastStatus.rollback_armed=false;
+    info.active=true;renderWarpControls();
+    assert.equal($("trBtn-h2").disabled,true);
+    assert.equal($("transportHint").textContent,t("exitH3"));
+    assert.match($("warpExitHint").textContent,/HTTP\/3/);
+    info.active=false;renderWarpControls();
+    assert.equal($("trBtn-h2").disabled,false);
+    u.managed=false;renderWarpControls();
+    assert.equal($("warpExitModes").disabled,true);
+    assert.equal($("warpExitTest").disabled,true);
+    await exitAction("warp_cli_install");
+    assert.equal(actions.length,n);
+  }
+});
+
+test("WARP donor fields are transient, saved values are never reflected, and failover is localized", async () => {
+  const editor=transportCode.slice(transportCode.indexOf("const exitModes"),transportCode.indexOf("function renderWarpControls"));
+  assert.doesNotMatch(editor,/localStorage|sessionStorage|console\.|\.error\b/);
+  for(const lang of languages) {
+    const { $, env, actions, exitAction, renderWarpControls, t }=controls(lang);
+    const info=env.lastStatus.warp_exit={mode:"auto",fallback:"usque",installed:true};
+    env.lastStatus.active_tunnel="usque0";
+    renderWarpControls();
+    $("exitMode-wg").onchange();
+    assert.equal($("exitWG").hidden,false);
+    $("exitConfig").value="[Interface]\nPrivateKey = fake-value\n[Peer]";
+    $("exitConfig").oninput();
+    renderWarpControls();
+    assert.match($("exitConfig").value,/fake-value/);
+    env.reply={ok:true,armed:true,arm_token:"receipt",loc:"DE",colo:"FRA"};
+    await exitAction("warp_exit_apply");
+    assert.equal(info.wg_saved,true);
+    assert.equal($("exitConfig").value,"");
+    assert.equal($("exitWG").hidden,true);
+    assert.equal($("exitSavedText").textContent,t("exitSavedWG"));
+    assert.equal($("exitDelete").disabled,true);
+    assert.doesNotMatch(JSON.stringify(env.lastStatus),/fake-value|PrivateKey/);
+    env.lastStatus.rollback_armed=false;
+    $("exitMode-socks5").onchange();
+    $("exitAddress").value="192.0.2.41:1080";$("exitUser").value="stub";
+    await exitAction("warp_exit_test");
+    assert.equal($("warpExitStep").textContent,t("exitBad"));
+    $("exitPassword").value="dummy";
+    await exitAction("warp_exit_apply");
+    assert.equal(info.socks_saved,true);
+    for (const id of ["exitUser","exitPassword","exitAddress"]) assert.equal($(id).value,"");
+    assert.doesNotMatch(JSON.stringify(env.lastStatus),/dummy|192\.0\.2\.41/);
+    env.lastStatus.rollback_armed=false;
+    env.reply={ok:true,loc:"DE",colo:"FRA",warp:"on"};
+    await exitAction("warp_exit_test");
+    assert.deepEqual(actions.at(-1),["warp_exit_test",{mode:"socks5",country:"",fallback:"usque"}]);
+    info.reason="migration_failed";info.active=false;
+    renderWarpControls();
+    assert.ok($("warpExitStep").textContent.includes(t("exitMigrationFailed")));
+    assert.ok($("warpExitStep").textContent.includes("usque"));
+    env.lastStatus.active_tunnel="opera0";
+    renderWarpControls();
+    assert.ok($("warpExitStep").textContent.includes("Opera Proxy"));
+    info.reason="";
+    $("exitMode-wg").onchange();
+    assert.equal($("exitDelete").disabled,false);
+    env.reply={ok:true};
+    await exitAction("warp_donor_delete");
+    assert.deepEqual(actions.at(-1),["warp_donor_delete",{mode:"wg"}]);
+    assert.equal(info.wg_saved,false);
+    assert.equal($("exitWG").hidden,false);
+  }
+});
+
 test("WARP SNI presets, drafts, validation and observed state in all five languages", async () => {
-  const card = html.slice(html.indexOf('id="warpProbeCard"'), html.indexOf('id="operaCard"'));
+  const card = html.slice(html.indexOf('id="warpProbeCard"'), html.indexOf('id="warpExitCard"'));
   assert.match(card, /id="warpSniPreset"/);
   assert.match(card, /id="warpSniCustom"[^>]*dir="ltr"/);
   assert.match(card, /<bdi id="warpSniActive"/);
@@ -1439,7 +1564,7 @@ test("hidden expert grids do no work on overview polls and use the current snaps
   assert.deepEqual(catalog,[data]);
 });
 
-test("overview has four detailed offline cards and hides the unfinished country workflow only in the UI", () => {
+test("overview keeps country controls in Expert and leaves the legacy probe API out of the UI", () => {
   const strip = html.slice(html.indexOf('<section class="kpi-strip">'), html.indexOf('<section id="d2kHero"'));
   assert.equal((strip.match(/class="kpi(?: |")/g) || []).length, 4);
   for (const action of ["add_group", "open_groups", "health_report", "warp_settings", "dns_settings"]) {
@@ -1451,7 +1576,9 @@ test("overview has four detailed offline cards and hides the unfinished country 
     "sdAi", "sdDoh", "sdGames", "reserveStatus"]) {
     assert.ok(strip.includes('id="' + id + '"'), id);
   }
-  assert.doesNotMatch(html + source, /warpExitHeading|warpExitHint|warpDonor|warp_migrate_test|warpCliMissing|Выбор страны выхода WARP/);
+  assert.doesNotMatch(strip, /warpExitHeading|warpExitHint|warpDonor|warp_migrate_test|warpCliMissing/);
+  assert.doesNotMatch(html + source, /warp_migrate_test/);
+  assert.match(html.slice(html.indexOf('id="tab-expert"')), /id="warpExitHeading"/);
   assert.match(read("www/cgi-bin/api.cgi"), /warp_migrate_test\)/);
   assert.match(read("tools/warp-cli/README.md"), /warp-cli/);
 });
@@ -1768,7 +1895,9 @@ test("all five guides use the packaged version, the same installation commands a
     }
     assert.deepEqual(commands(guide), reference, file);
     assert.doesNotMatch(intro, /--takeover-usque|opera-last\.log|GOMEMLIMIT|scripts\/build-release\.sh/);
-    for (const name of ["autopilot-dark", "autopilot-light", "expert-d2k", "health-issues"]) {
+    for (const keyword of ["VPN Gate", "WireGuard", "SOCKS5"]) assert.ok(intro.includes(keyword), file + " -> " + keyword);
+    for (const name of ["autopilot-dark", "autopilot-light", "expert-d2k", "health-issues",
+                        "country-dark", "country-light", "country-mobile", "country-rtl"]) {
       const shot = "docs/screenshots/" + name + ".png";
       assert.ok(guide.includes(shot) && fs.existsSync(path.join(__dirname, "..", shot)), file + " -> " + shot);
     }

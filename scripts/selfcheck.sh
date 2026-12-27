@@ -36,7 +36,7 @@ else
 fi
 
 # 2. usque_proc — Процесс usque (MASQUE)
-usque_pid="$(pidof usque 2>/dev/null | awk '{print $1}')"
+usque_pid="$(fsr_warp_process_pid)"
 if [ -n "$usque_pid" ]; then
   add_check "usque_proc" "ok" "Процесс usque (MASQUE)" "pid $usque_pid" "Клиент Cloudflare WARP MASQUE запущен"
 else

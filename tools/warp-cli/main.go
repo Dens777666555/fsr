@@ -1,4 +1,4 @@
-// warp-cli opens a single WARP tunnel and measures its exit without changing host routes.
+// warp-cli measures a WARP exit or serves an explicitly requested Linux TUN.
 package main
 
 import (
@@ -7,104 +7,263 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
 type options struct {
 	config, transport, expect string
+	sni                       string
+	endpoint                  netip.Addr
+	port                      int
 	donor                     netip.AddrPort
+	auth                      credentials
+	wg                        string
+	ovpn                      []string
+	tun, status, hook         string
 	timeout                   time.Duration
+	checkDonor                bool
+	openTun                   func(string, netip.Addr) (*tunDevice, error)
 }
+
+func (o options) migrated() bool {
+	return o.donor.IsValid() || o.wg != "" || len(o.ovpn) > 0
+}
+
+var (
+	errDonor     = errors.New("donor unavailable")
+	errMigration = errors.New("QUIC migration failed")
+	errMismatch  = errors.New("unexpected exit country")
+	errTun       = errors.New("TUN setup failed")
+	errLoss      = errors.New("tunnel disconnected")
+)
 
 func parseFlags(args []string, stderr io.Writer) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("warp-cli", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(io.Discard) // flag errors can echo input
 	fs.StringVar(&o.config, "config", "config.json", "existing usque profile")
 	fs.StringVar(&o.transport, "transport", "auto", "auto (h3 then h2), h3 or h2")
-	donor := fs.String("donor", "", "temporary SOCKS5 UDP relay (IPv4:port, no auth, h3 only)")
+	fs.StringVar(&o.sni, "sni", defaultSNI, "WARP TLS server name")
+	endpoint := fs.String("endpoint", "", "override the profile's public IPv4 endpoint")
+	fs.IntVar(&o.port, "port", defaultPort, "WARP endpoint port")
+	donor := fs.String("donor", "", "SOCKS5 UDP relay (IPv4:port or env for WARP_DONOR_ADDR)")
+	fs.BoolVar(&o.checkDonor, "check-donor", false, "validate SOCKS5 or WireGuard settings offline")
+	fs.StringVar(&o.wg, "wg", "", "single-peer WireGuard profile")
+	fs.Func("ovpn", "VPN Gate inline OpenVPN profile (up to four in order)", func(s string) error {
+		if s == "" || len(o.ovpn) >= 4 {
+			return errDonor
+		}
+		o.ovpn = append(o.ovpn, s)
+		return nil
+	})
+	fs.StringVar(&o.tun, "tun", "", "serve this new Linux TUN after trace verification")
+	fs.StringVar(&o.status, "status-file", "", "atomic, private trace cache for -tun")
+	fs.StringVar(&o.hook, "route-hook", "", "absolute path to the managed service event handler")
 	fs.StringVar(&o.expect, "expect", "", "require this two-letter exit country")
-	fs.DurationVar(&o.timeout, "timeout", 15*time.Second, "timeout per transport attempt, including trace")
+	fs.DurationVar(&o.timeout, "timeout", 15*time.Second, "startup timeout per attempt, including trace")
 	if err := fs.Parse(args); err != nil {
-		return o, err
+		if errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(stderr)
+			fs.PrintDefaults()
+			return o, err
+		}
+		return o, errors.New("invalid option")
 	}
-	if fs.NArg() != 0 || o.timeout <= 0 || o.config == "" {
-		return o, errors.New("expected flags only, a profile path and a positive timeout")
+	if fs.NArg() != 0 || o.timeout <= 0 || o.config == "" || o.port < 1 || o.port > 65535 || !validDomain(o.sni) {
+		return o, errors.New("invalid WARP settings")
+	}
+	present := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { present[f.Name] = true })
+	// Preserve the profile and injected transport addresses unless overridden.
+	if !present["port"] {
+		o.port = 0
+	}
+	if !present["sni"] {
+		o.sni = ""
+	}
+	if present["endpoint"] {
+		ip, err := netip.ParseAddr(*endpoint)
+		if err != nil || !publicIPv4(ip) {
+			return o, errors.New("expected public IPv4 endpoint")
+		}
+		o.endpoint = ip
 	}
 	if o.transport != "auto" && o.transport != "h3" && o.transport != "h2" {
-		return o, errors.New("transport must be auto, h3 or h2")
+		return o, errors.New("invalid transport")
 	}
 	o.expect = strings.ToUpper(o.expect)
 	if o.expect != "" && !validCode(o.expect, 2) {
 		return o, errors.New("expected a two-letter country code")
 	}
-	var useDonor bool
-	fs.Visit(func(f *flag.Flag) { useDonor = useDonor || f.Name == "donor" })
-	if useDonor {
-		if o.transport == "h2" {
-			return o, errors.New("a donor requires QUIC")
+	if present["tun"] && !validTunName(o.tun) || present["status-file"] && (o.status == "" || o.tun == "") ||
+		present["route-hook"] && (!filepath.IsAbs(o.hook) || o.status == "") {
+		return o, errTun
+	}
+	kinds := 0
+	for _, name := range []string{"donor", "wg", "ovpn"} {
+		if present[name] {
+			kinds++
+		}
+	}
+	if kinds > 1 || kinds == 1 && o.transport == "h2" || present["wg"] && o.wg == "" {
+		return o, errDonor
+	}
+	if o.checkDonor && (o.tun != "" || !present["wg"] && !present["donor"]) {
+		return o, errDonor
+	}
+	if kinds == 1 {
+		o.transport = "h3"
+	}
+	if present["donor"] {
+		if *donor == "env" {
+			if f := os.Getenv("WARP_DONOR_ENV_FILE"); f != "" && importDonorEnv(f) != nil {
+				return o, errDonor
+			}
+			*donor = os.Getenv("WARP_DONOR_ADDR")
 		}
 		addr, err := netip.ParseAddrPort(*donor)
-		if err != nil || !addr.Addr().Is4() || addr.Port() == 0 || addr.Addr().IsUnspecified() || addr.Addr().IsMulticast() {
-			return o, errors.New("donor must be IPv4:port without credentials")
+		if err != nil || !addr.Addr().Is4() || addr.Port() == 0 || addr.Addr().IsUnspecified() || addr.Addr().IsMulticast() || addr.Addr().As4()[0] >= 240 {
+			return o, errDonor
 		}
-		o.transport, o.donor = "h3", addr
+		o.donor = addr
+		o.auth = credentials{os.Getenv("WARP_DONOR_USER"), os.Getenv("WARP_DONOR_PASS")}
+		if !o.auth.valid() {
+			return o, errDonor
+		}
 	}
 	return o, nil
 }
 
+// Public errors are a closed vocabulary. Never print network/library errors,
+// request bodies, paths, raw flags, configuration or inherited credentials.
+func reason(err error) string {
+	switch {
+	case errors.Is(err, errPeer):
+		return "peer_mismatch"
+	case errors.Is(err, errMismatch):
+		return "country_mismatch"
+	case errors.Is(err, errMigration):
+		return "migration_failed"
+	case errors.Is(err, errDonor):
+		return "donor_failed"
+	case errors.Is(err, errTrace):
+		return "trace_failed"
+	case errors.Is(err, errTun):
+		return "tun_failed"
+	case errors.Is(err, errLoss):
+		return "disconnected"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	default:
+		return "connection_failed"
+	}
+}
+
+type attempt struct {
+	options
+	timer      *time.Timer
+	donorTimer *time.Timer
+	started    bool
+}
+
 func run(ctx context.Context, p profile, o options, stdout, stderr io.Writer) error {
+	p = p.withOptions(o)
+	if o.checkDonor {
+		if o.wg != "" {
+			_, err := readWG(o.wg, p.h3.Addr())
+			return err
+		}
+		return nil // SOCKS settings were validated before removing the environment.
+	}
 	modes := []string{o.transport}
 	if o.transport == "auto" {
 		modes = []string{"h3", "h2"}
 	}
+	if len(o.ovpn) > 1 {
+		modes = make([]string, len(o.ovpn))
+		for i := range modes {
+			modes[i] = "h3"
+		}
+	}
 	for i, mode := range modes {
-		attempt, cancel := context.WithTimeout(ctx, o.timeout)
+		try, cancel := context.WithCancelCause(ctx)
+		a := attempt{options: o}
+		if len(o.ovpn) > 0 {
+			a.ovpn = o.ovpn[i : i+1]
+		}
+		expire := func() { cancel(context.DeadlineExceeded) }
+		a.timer = time.AfterFunc(o.timeout, expire)
+		// Bound each temporary path independently of the later trace.
+		if a.migrated() {
+			a.donorTimer = time.AfterFunc(3*time.Second, expire)
+		}
 		var exit observation
 		var err error
 		if mode == "h3" {
-			exit, err = p.checkH3(attempt, o.donor)
+			exit, err = p.checkH3(try, &a)
 		} else {
-			exit, err = p.checkH2(attempt)
+			exit, err = p.checkH2(try, &a)
 		}
-		cancel()
-		if err != nil {
-			if i+1 == len(modes) || ctx.Err() != nil || errors.Is(err, errPeer) || errors.Is(err, errTrace) {
-				return fmt.Errorf("%s: %w", mode, err)
-			}
-			fmt.Fprintf(stderr, "h3: %v. Retrying via h2\n", err)
-			continue
+		a.timer.Stop()
+		if a.donorTimer != nil {
+			a.donorTimer.Stop()
 		}
-		fmt.Fprintf(stdout, "transport=%s migrated=%t loc=%s colo=%s warp=%s\n",
-			mode, o.donor.IsValid(), exit.loc, exit.colo, exit.warp)
-		if o.expect != "" && exit.loc != o.expect {
-			return fmt.Errorf("expected loc=%s, got %s", o.expect, exit.loc)
+		if errors.Is(context.Cause(try), context.DeadlineExceeded) && !errors.Is(err, errMigration) {
+			err = context.DeadlineExceeded
 		}
-		return nil
+		cancel(nil)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil || errors.Is(err, errMismatch) && i+1 == len(modes) {
+			fmt.Fprintf(stdout, "transport=%s migrated=%t loc=%s colo=%s warp=%s\n", mode, o.migrated(), exit.loc, exit.colo, exit.warp)
+		}
+		if err == nil || a.started || i+1 == len(modes) || errors.Is(err, errPeer) || errors.Is(err, errTun) ||
+			o.transport == "auto" && (errors.Is(err, errTrace) || errors.Is(err, errMismatch)) {
+			return err
+		}
+		if o.transport == "auto" {
+			fmt.Fprintln(stderr, "h3 unavailable. Retrying via h2")
+		}
 	}
-	return errors.New("no transport selected")
+	return errDonor
 }
 
 func main() {
+	log.SetOutput(io.Discard)
 	o, err := parseFlags(os.Args[1:], os.Stderr)
+	for _, name := range []string{"WARP_DONOR_ADDR", "WARP_DONOR_USER", "WARP_DONOR_PASS", "WARP_DONOR_ENV_FILE"} {
+		os.Unsetenv(name)
+	}
 	if errors.Is(err, flag.ErrHelp) {
 		return
 	}
 	if err == nil {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		var p profile
 		p, err = loadProfile(o.config)
 		if err == nil {
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 			err = run(ctx, p, o, os.Stdout, os.Stderr)
-			stop()
+		}
+		stopped := ctx.Err() != nil
+		stop()
+		if stopped {
+			o.event(context.Background(), "disconnected")
+			return
+		}
+		if err != nil {
+			o.event(context.Background(), "failed", reason(err))
 		}
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "warp-cli:", err)
+		fmt.Fprintln(os.Stderr, "warp-cli:", reason(err))
 		os.Exit(1)
 	}
 }

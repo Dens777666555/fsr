@@ -45,6 +45,16 @@ fi
 # Neither old snapshots nor a separately installed tunnel confer ownership.
 # Never roll an old wrapper with unchecked PID handling back into service.
 if fsr_usque_owned && [ -f "$src/manifest" ] && [ ! -d "$src/takeover" ]; then
+  if [ -f "$src/warp-exit.files" ]; then
+    for _name in warp-donor.wg warp-donor.env; do
+      [ ! -L "$FSR_ETC/$_name" ] || exit 1
+      if [ -f "$src/$_name" ]; then
+        fsr_restore_file "$src/$_name" "$FSR_ETC/$_name" 600 || exit 1
+      else
+        rm -f "$FSR_ETC/$_name" || exit 1
+      fi
+    done
+  fi
   if [ -d "$src/usque" ]; then
     mkdir -p "$FSR_USQUE_DIR" || exit 1
     for _name in config.json routes.sh on-connect.sh on-disconnect.sh; do
@@ -71,7 +81,7 @@ fsr_load_conf
 "$FSR_SCRIPTS/opera-proxy.sh" apply >/dev/null 2>&1 || ERR=1
 if fsr_usque_managed; then
   rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/usque-mode" "$FSR_RUN/usque-sni" \
-    "$FSR_RUN/usque-fails" "$FSR_RUN/warp-probe.json" || ERR=1
+    "$FSR_RUN/usque-fails" "$FSR_RUN/warp-probe.json" "$FSR_RUN/warp-exit-failed" || ERR=1
   fsr_restart_usque >/dev/null 2>&1 || ERR=1
 fi
 if [ "$(fsr_route_iface)" = opera0 ] || ! fsr_usque_managed; then

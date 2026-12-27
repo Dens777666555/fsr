@@ -332,6 +332,7 @@ if (
   fsr_warp_location fsrtest0 true || exit 1
   fsr_warp_location fsrtest0 true || exit 1
   [ "$USQUE_LOC:$USQUE_COLO" = DE:FRA ] && [ "$(wc -l < "$trace_count" | tr -d ' ')" = 1 ] || exit 1
+  grep -q ' DE FRA on$' "$FSR_RUN/usque-loc" || exit 1
   if grep -q '192.0.2.2' "$FSR_RUN/usque-loc"; then exit 1; fi
   printf '1 fsrtest0:0 XX OLD\n' > "$FSR_RUN/usque-loc"
   trace_mode=off
@@ -1038,6 +1039,96 @@ if (
   echo 43212 > "$FSR_RUN/usque.pid"
   ! fsr_warp_active_sni
 ); then ok "Active SNI requires an unambiguous FSR-owned running process"; else fail "WARP SNI observation"; fi
+
+# Only fixed exit modes, region codes and fallback policies are persistent.
+if (
+  FSR_CONF="$TMP_TEST/exit.conf"
+  : > "$FSR_CONF"
+  fsr_load_conf
+  [ "$WARP_EXIT_MODE:$WARP_EXIT_COUNTRY:$WARP_EXIT_FALLBACK" = auto::usque ] || exit 1
+  fsr_set_conf WARP_EXIT_MODE vpngate && fsr_set_conf WARP_EXIT_COUNTRY JP &&
+    fsr_set_conf WARP_EXIT_FALLBACK opera || exit 1
+  fsr_load_conf
+  [ "$WARP_EXIT_MODE:$WARP_EXIT_COUNTRY:$WARP_EXIT_FALLBACK" = vpngate:JP:opera ] || exit 1
+  for bad in jp 'JP ' 'JP/' 'J*' 'J-P' 'JP;id' 'USA'; do
+    if fsr_set_conf WARP_EXIT_COUNTRY "$bad"; then exit 1; fi
+  done
+  if fsr_set_conf WARP_EXIT_MODE ovpn || fsr_set_conf WARP_EXIT_FALLBACK unsafe; then exit 1; fi
+  printf 'WARP_EXIT_COUNTRY="J!P"\nWARP_EXIT_MODE="w!g"\n' > "$FSR_CONF"
+  fsr_load_conf
+  [ "$WARP_EXIT_MODE:$WARP_EXIT_COUNTRY" = auto: ]
+); then ok "WARP exit defaults and strict literal config"; else fail "WARP exit configuration"; fi
+
+if (
+  . "$ROOT_DIR/scripts/warp-country.sh"
+  FSR_RUN="$TMP_TEST/exit-run"
+  fsr_ensure_run_dir || exit 1
+  jq() { "$TEST_JQ" "$@"; }
+  fsr_warp_link_up() { return 0; }
+  curl() {
+    printf '%s\n' "$*" >> "$FSR_RUN/calls"
+    case "$*" in *--interface*) return 28 ;; esac
+    while [ "$1" != -o ]; do shift; done
+    cp "$FSR_RUN/fixture" "$2"
+  }
+  {
+    echo '*vpn_servers'
+    echo '#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64'
+    for entry in 1:30:4 2:10:0 3:50:4 4:40:1 5:50:2 6:20:1; do
+      index="${entry%%:*}"; rest="${entry#*:}"
+      printf 'a,8.8.8.%s,9,1,%s,Japan,JP,%s,0,0,0,0,0,0,Y2xpZW50Cg==\r\n' "$index" "${rest%:*}" "${rest#*:}"
+    done
+    echo 'b,8.8.4.4,1,1,99,US,US,1,0,0,0,0,0,0,Y2xpZW50Cg=='
+    echo 'x,8.8.4.5,1,1,99,France,FR,1,0,0,0,0,0,0,'
+    echo 'x,8.8.4.6,1,1,99,France,FR,1,0,0,0,0,0,0,<unsafe>'
+    echo '*'
+  } > "$FSR_RUN/fixture"
+  fsr_gate_refresh || exit 1
+  grep -q -- "--interface $USQUE_IFACE" "$FSR_RUN/calls" &&
+    [ "$(wc -l < "$FSR_RUN/calls")" -eq 2 ] || exit 1
+  fsr_gate_countries | jq -e '.time>0 and .countries==[{"cc":"JP","count":6},{"cc":"US","count":1}]' >/dev/null || exit 1
+  jq -e '.countries[] | select(.cc=="JP") | [.servers[].ip]==["8.8.8.5","8.8.8.3","8.8.8.4","8.8.8.1"]' \
+    "$FSR_RUN/vpngate-cache.json" >/dev/null || exit 1
+  WARP_EXIT_COUNTRY=JP
+  WARP_EXIT_MODE=vpngate
+  fsr_warp_cli_installed() { return 0; }
+  fsr_exit_prepare_boot && [ "$FSR_GATE_READY" = 1 ] && grep -q '^# FSR-VPNGate 8.8.8.5' "$FSR_RUN/warp-gate-0.ovpn" &&
+    grep -q '^client' "$FSR_RUN/warp-gate-3.ovpn" || exit 1
+  fsr_gate_clear "$FSR_RUN" && [ ! -e "$FSR_RUN/warp-gate-0.ovpn" ] || exit 1
+  prev="$(cat "$FSR_RUN/vpngate-cache.json")"
+  sed '$d' "$FSR_RUN/fixture" > "$FSR_RUN/partial"
+  mv "$FSR_RUN/partial" "$FSR_RUN/fixture"
+  if fsr_gate_refresh; then exit 1; fi
+  [ "$prev" = "$(cat "$FSR_RUN/vpngate-cache.json")" ]
+); then ok "VPN Gate priority, ranking, four profiles and intact cache after truncation"; else fail "VPN Gate cache"; fi
+
+if (
+  FSR_RUN="$TMP_TEST/exit-pid"; FSR_PLATFORM=openwrt
+  mkdir -p "$FSR_RUN/proc/44331" || exit 1
+  sed "s|/proc/|$FSR_RUN/proc/|g" "$ROOT_DIR/scripts/lib.sh" > "$FSR_RUN/lib.sh"
+  . "$FSR_RUN/lib.sh"
+  FSR_PLATFORM=openwrt
+  kill() { [ "$*" = '-0 44331' ]; }
+  echo 44331 > "$FSR_RUN/usque.pid"
+  target="$FSR_RUN/proc/44331/cmdline"
+  printf '%s\0' "$FSR_SBIN/warp-cli" -config "$FSR_USQUE_DIR/config.json" -sni edge.example > "$target"
+  if fsr_warp_cli_running; then exit 1; fi
+  printf '%s\0' -tun "$USQUE_IFACE" -status-file "$FSR_RUN/usque-loc" >> "$target"
+  if fsr_warp_cli_running; then exit 1; fi
+  printf '%s\0' -route-hook "$FSR_SCRIPTS/warp-country.sh" >> "$target"
+  fsr_warp_cli_running && fsr_warp_running true && [ "$(fsr_warp_active_sni)" = edge.example ] || exit 1
+  . "$ROOT_DIR/scripts/warp-country.sh"
+  fsr_exit_owner 44331 || exit 1
+  if fsr_exit_owner 44332; then exit 1; fi
+  cp "$target" "$target.good"
+  for opt in -tun --tun -status-file -route-hook -config -sni; do
+    cp "$target.good" "$target"
+    printf '%s\0' "$opt" other >> "$target"
+    if fsr_warp_running true; then exit 1; fi
+  done
+  printf '%s\0' /other/warp-cli -tun "$USQUE_IFACE" > "$target"
+  ! fsr_warp_running true
+); then ok "Owned permanent warp-cli PID, preview and foreign process isolation"; else fail "warp-cli PID ownership"; fi
 
 # Package inventory is read-only. Never turn an empty name into a global upgrade.
 if (

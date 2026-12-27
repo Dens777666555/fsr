@@ -10,6 +10,10 @@ start_tunnel() {
   fsr_usque_managed && fsr_valid_ifname "$USQUE_IFACE" || return 1
   fsr_pid_running "$pidfile" usque && return 0
   [ ! -L "$pidfile" ] && [ ! -d "$pidfile" ] || return 1
+  if [ "$WARP_EXIT_MODE" != auto ]; then
+    . "$FSR_SCRIPTS/warp-country.sh" || return 1
+    fsr_exit_prepare_boot || return 1
+  fi
   (trap '' HUP; fsr_exec_usque) > /tmp/usque.log 2>&1 </dev/null &
   child=$!
   printf '%s\n' "$child" > "$pidfile" || return 1
@@ -19,6 +23,9 @@ start_tunnel() {
 
 stop_tunnel() {
   fsr_stop_pid "$pidfile" usque || return 1
+  if [ -f "$FSR_SCRIPTS/warp-country.sh" ]; then
+    . "$FSR_SCRIPTS/warp-country.sh" && fsr_gate_clear "$FSR_RUN" || return 1
+  fi
   "$FSR_SCRIPTS/routes-sync.sh" down "$USQUE_IFACE"
 }
 

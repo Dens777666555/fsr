@@ -14,7 +14,7 @@ fi
 fsr_begin_operation || exit 0
 fsr_load_conf
 
-[ "${WARP_WATCHDOG:-1}" = "1" ] || exit 0
+[ "${WARP_WATCHDOG:-1}" = "1" ] || [ "${1:-}" = recover-exit ] || exit 0
 MANAGED=false
 if fsr_usque_managed; then MANAGED=true; fi
 
@@ -78,6 +78,22 @@ probe_again() {
   fi
 }
 
+EXIT_POLICY=0
+if [ "$MANAGED" = true ] && [ "$WARP_EXIT_MODE" != auto ]; then
+  . "$SCRIPT_DIR/warp-country.sh"
+  EXIT_POLICY=1
+  if last="$(fsr_exit_failure)"; then
+    # Do not interfere with the live apply/rollback transaction.
+    [ ! -f "$FSR_RUN/arm.state" ] || exit 0
+    if [ "$WARP_EXIT_FALLBACK" = opera ] && [ "$OPERA_AUTO_FALLBACK" = 1 ] &&
+       [ "$CHANNEL" = opera0 ] && opera_ready && fsr_route_active opera0; then exit 0; fi
+    if [ "${1:-}" = recover-exit ] || ! fsr_warp_running true; then
+      fsr_exit_recover "$last" && exit 0
+    fi
+  fi
+fi
+[ "${1:-}" != recover-exit ] || exit 0
+
 if check_ok; then
   if [ -f "$OPEN" ]; then
     # Keep the marker (and the fallback proxy) until routes really work.
@@ -102,6 +118,10 @@ if [ "$fails" -gt 10000 ]; then fails=4; fi
 fails=$((fails + 1))
 fsr_warp_state usque-fails "$fails $NOW" || exit 1
 [ "$fails" -ge 2 ] || exit 0
+if [ "$EXIT_POLICY" = 1 ] && [ ! -e "$FSR_RUN/warp-exit-failed" ] &&
+   [ ! -e "$FSR_RUN/arm.state" ]; then
+  fsr_exit_recover disconnected && exit 0
+fi
 if [ ! -f "$OPEN" ]; then
   fsr_warp_state usque-failopen "$NOW" || exit 1
   fsr_log "watchdog: $IFACE Fail-Open"
@@ -110,7 +130,8 @@ if [ "$MANUAL" = 0 ]; then
   # Remove the failing WARP path first. Subsequent failures must not tear
   # down an already working fallback or re-add every rule on each tick.
   "$SCRIPT_DIR/routes-sync.sh" down "$IFACE" >/dev/null 2>&1 || exit 1
-  if [ "$OPERA_AUTO_FALLBACK" = 1 ] && [ "$OPERA_ENABLED" = 0 ]; then
+  if [ "$OPERA_AUTO_FALLBACK" = 1 ] && [ "$OPERA_ENABLED" = 0 ] &&
+     { [ "$EXIT_POLICY" = 0 ] || [ "$WARP_EXIT_FALLBACK" = opera ]; }; then
     if "$SCRIPT_DIR/opera-proxy.sh" fallback && opera_ready; then
       if ! fsr_route_active opera0; then
         "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: Opera routes unavailable"

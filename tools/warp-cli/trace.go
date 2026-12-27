@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	connectip "github.com/Diniboy1123/connect-ip-go"
 	"github.com/metacubex/mipstack"
@@ -64,9 +65,10 @@ func parseTrace(r io.Reader) (observation, error) {
 	return exit, nil
 }
 
-// trace owns the CONNECT-IP link. Only the in-process stack has a route to
-// the probe. There is no kernel TUN, DNS lookup, host proxy or direct retry.
-func (p profile) trace(ctx context.Context, link *connectip.Conn) (observation, error) {
+// Keep one CONNECT-IP reader across the trace → TUN handoff. No packet from
+// the host can enter the connection before the exit has been verified.
+func (p profile) serve(ctx context.Context, link *connectip.Conn, a *attempt) (observation, error) {
+	var active atomic.Pointer[tunDevice]
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer link.Close()
@@ -85,19 +87,30 @@ func (p profile) trace(ctx context.Context, link *connectip.Conn) (observation, 
 		for {
 			packet, err := link.ReadPacketZeroCopy()
 			if err == nil {
-				_, err = stack.Write([][]byte{packet}, 0)
+				if tun := active.Load(); tun != nil {
+					_, err = tun.Write(packet)
+				} else {
+					_, err = stack.Write([][]byte{packet}, 0)
+					if err != nil && active.Load() != nil {
+						continue
+					}
+				}
 			}
 			if err != nil {
-				cancel(fmt.Errorf("receive packet: %w", err))
+				cancel(errLoss)
 				return
 			}
 		}
 	})
+	senderDone := make(chan struct{})
 	wg.Go(func() {
+		defer close(senderDone)
 		buf, sizes := make([]byte, mtu), make([]int, 1)
 		for {
 			if _, err := stack.Read([][]byte{buf}, sizes, 0); err != nil {
-				cancel(err)
+				if active.Load() == nil {
+					cancel(err)
+				}
 				return
 			}
 			icmp, err := link.WritePacket(buf[:sizes[0]])
@@ -111,6 +124,63 @@ func (p profile) trace(ctx context.Context, link *connectip.Conn) (observation, 
 		}
 	})
 
+	exit, err := p.observe(ctx, stack)
+	if err != nil {
+		return exit, fmt.Errorf("%w: %w", errTrace, err)
+	}
+	if a.expect != "" && exit.loc != a.expect {
+		return exit, errMismatch
+	}
+	if a.tun == "" {
+		return exit, nil
+	}
+	if !a.timer.Stop() || ctx.Err() != nil {
+		return exit, context.DeadlineExceeded
+	}
+	a.started = true
+	open := a.openTun
+	if open == nil {
+		open = openTun
+	}
+	tun, err := open(a.tun, p.local)
+	if err != nil {
+		return exit, errTun
+	}
+	defer tun.Close()
+	active.Store(tun)
+	stack.Close()
+	<-senderDone
+	wg.Go(func() {
+		buf := make([]byte, mtu)
+		for {
+			n, err := tun.Read(buf)
+			if err != nil || n == 0 {
+				cancel(errLoss)
+				return
+			}
+			icmp, err := link.WritePacket(buf[:n])
+			if err == nil && len(icmp) > 0 {
+				_, err = tun.Write(icmp)
+			}
+			if err != nil {
+				cancel(errLoss)
+				return
+			}
+		}
+	})
+	if a.event(ctx, "connected") != nil {
+		return exit, errTun
+	}
+	cleanup, err := a.publish(tun.index, exit)
+	if err != nil {
+		return exit, errTun
+	}
+	defer cleanup()
+	<-ctx.Done()
+	return exit, context.Cause(ctx)
+}
+
+func (p profile) observe(ctx context.Context, stack *mipstack.Stack) (observation, error) {
 	tr := &http.Transport{
 		DisableKeepAlives:  true,
 		DisableCompression: true,

@@ -30,9 +30,14 @@ type lab struct {
 	initial, final        atomic.Value
 	directSeen, earlyData atomic.Bool
 	allowOnly             atomic.Value
+	live                  atomic.Pointer[quic.Conn]
 }
 
 func newLab(t *testing.T, serveQUIC bool) *lab {
+	return newLabAt(t, serveQUIC, net.IPv4(127, 0, 0, 1))
+}
+
+func newLabAt(t *testing.T, serveQUIC bool, ip net.IP) *lab {
 	t.Helper()
 	l := new(lab)
 	l.p, l.cert = testProfile(t)
@@ -44,7 +49,7 @@ func newLab(t *testing.T, serveQUIC bool) *lab {
 	t.Cleanup(h2.Close)
 	l.p.h2 = h2.Listener.Addr().(*net.TCPAddr).AddrPort()
 
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip})
 	l.p.h3 = must(t, udp, err).LocalAddr().(*net.UDPAddr).AddrPort()
 	t.Cleanup(func() { udp.Close() })
 	if serveQUIC {
@@ -62,6 +67,13 @@ func newLab(t *testing.T, serveQUIC bool) *lab {
 }
 
 // Hide the UDP fast path so the test can intentionally drop path probes.
+type relaySocket interface {
+	net.Conn
+	net.PacketConn
+	SetReadBuffer(int) error
+	SetWriteBuffer(int) error
+}
+
 type labSocket struct {
 	relaySocket
 	lab *lab
@@ -104,6 +116,7 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.ProtoMajor == 3 && r.Proto == "cf-connect-ip" {
 		l.h3.Add(1)
 		conn := r.Context().Value(connKey{}).(*quic.Conn)
+		l.live.Store(conn)
 		l.initial.Store(conn.RemoteAddr().String())
 		w.WriteHeader(200)
 		w.(http.Flusher).Flush()

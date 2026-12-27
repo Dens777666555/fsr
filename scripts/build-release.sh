@@ -24,7 +24,7 @@ set -- install.sh uninstall.sh bin/fsr LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.
   etc/presets/youtube.list etc/presets/iptv.list etc/presets/custom.list etc/presets/exclude_clients.list \
   scripts/lib.sh scripts/platform.sh scripts/opera-proxy.sh scripts/rollback-arm.sh \
   scripts/rollback.sh scripts/routes-sync.sh scripts/selfcheck.sh scripts/smartdns-sync.sh \
-  scripts/warp-probe.sh scripts/updater.sh scripts/usque-openwrt.sh scripts/usque-watchdog.sh \
+  scripts/warp-country.sh scripts/warp-probe.sh scripts/updater.sh scripts/usque-openwrt.sh scripts/usque-watchdog.sh \
   www/index.html www/i18n.js www/cgi-bin/api.cgi www/assets.js www/manifest.json www/favicon.svg
 for file do
   [ -f "$file" ] && [ ! -L "$file" ] || { echo "Missing or unsafe file: $file" >&2; exit 1; }

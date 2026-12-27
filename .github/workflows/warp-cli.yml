@@ -2,7 +2,7 @@ name: WARP CLI
 
 on:
   push:
-    branches: [exp/warp-migration]
+    branches: [main, feat/v060-warp-exit-country]
   pull_request:
     branches: [main]
     paths:
@@ -34,6 +34,18 @@ jobs:
           go mod verify
           go vet ./...
           go test -mod=readonly -race -timeout 90s ./...
+      - name: Linux TUN and OpenVPN migration in an isolated namespace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends openvpn iproute2
+          go test -mod=readonly -c -o "$RUNNER_TEMP/warp-net-test" .
+          test -c /dev/net/tun || sudo modprobe tun
+          sudo unshare --net -- sh -ec '
+            ip link set lo up
+            ip address add 1.0.0.1/32 dev lo
+            export FSR_TUN_LAB=1
+            exec "$1" -test.run "^TestLinux(Tun|OpenVPN)$" -test.timeout 45s -test.v
+          ' sh "$RUNNER_TEMP/warp-net-test"
       - name: Cross-compile Linux binaries
         run: |
           make all
@@ -42,23 +54,14 @@ jobs:
           readelf -h dist/warp-cli-linux-armv7 | grep -q 'Machine:.*ARM'
           readelf -h dist/warp-cli-linux-mipsle | grep -q 'Data:.*little endian'
           readelf -h dist/warp-cli-linux-mips | grep -q 'Data:.*big endian'
-
-  # The repository's existing FSR CI runs on PRs and on pushes to main only.
-  fsr-before-pr:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check FSR on the experiment branch
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck jq busybox-static
-          for f in install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh; do
-            sh -n "$f"
+          for f in dist/warp-cli-linux-*; do
+            readelf -h "$f" | grep -E 'Class:|Machine:|Data:'
+            if readelf -l "$f" | grep -E 'INTERP|DYNAMIC'; then exit 1; fi
+            wc -c "$f"
           done
-          shellcheck -s sh -S error install.sh uninstall.sh bin/fsr etc/init.d/S96fsr scripts/*.sh www/cgi-bin/api.cgi tests/*.sh
-          sh tests/run-tests.sh
-          busybox sh tests/run-tests.sh
+      - name: Upload verified release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: warp-cli-linux
+          path: tools/warp-cli/dist/
+          if-no-files-found: error

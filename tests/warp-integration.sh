@@ -216,7 +216,8 @@ echo called >> "$FSR_RUN/cli.calls"
 if [ -f "$FSR_RUN/bad-cli" ]; then echo "not a trace"; exit 0; fi
 case "$6" in
   auto) echo 'transport=h2 migrated=false loc=DE colo=FRA warp=on' ;;
-  h3) [ "$7" = -donor ] && [ "$8" = 127.0.0.1:1080 ] || exit 1
+  h3) [ "$7" = -donor ] && [ "$8" = env ] && [ -z "${WARP_DONOR_ADDR:-}" ] &&
+      grep -qx 'WARP_DONOR_ADDR=127.0.0.1:1080' "$WARP_DONOR_ENV_FILE" || exit 1
       echo 'transport=h3 migrated=true loc=NL colo=AMS warp=plus' ;;
   *) exit 1 ;;
 esac
@@ -231,6 +232,7 @@ cgi POST warp_migrate_test '{}'
 jq -e '.ok and .loc=="DE" and .colo=="FRA" and .transport=="h2" and .warp=="on" and .migrated==false' "$box/json" >/dev/null
 cgi POST warp_migrate_test '{"donor":"127.0.0.1:1080"}'
 jq -e '.ok and .loc=="NL" and .colo=="AMS" and .warp=="plus" and .migrated' "$box/json" >/dev/null
+if ls "$FSR_RUN"/preview.* >/dev/null 2>&1; then exit 1; fi
 if grep -Fq '127.0.0.1:1080' "$box/response" "$FSR_LOG" "$FSR_CONF"; then exit 1; fi
 touch "$FSR_RUN/bad-cli"
 cgi POST warp_migrate_test '{}'

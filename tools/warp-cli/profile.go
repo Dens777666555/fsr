@@ -11,10 +11,69 @@ import (
 	"math/big"
 	"net/netip"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Diniboy1123/usque/config"
 )
+
+const (
+	defaultSNI  = "consumer-masque.cloudflareclient.com"
+	defaultPort = 443
+)
+
+func validDomain(s string) bool {
+	if len(s) > 253 || !strings.Contains(s, ".") {
+		return false
+	}
+	// Match fsr_valid_sni, including the restriction on numeric TLDs.
+	tld := s[strings.LastIndexByte(s, '.')+1:]
+	if !strings.HasPrefix(tld, "xn--") && strings.Trim(tld, "abcdefghijklmnopqrstuvwxyz") != "" {
+		return false
+	}
+	for _, label := range strings.Split(s, ".") {
+		if len(label) < 1 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, ch := range label {
+			if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// IsGlobalUnicast also includes private, shared, benchmark and documentation networks.
+func publicIPv4(ip netip.Addr) bool {
+	if !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	for _, block := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4"} {
+		if netip.MustParsePrefix(block).Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p profile) withOptions(o options) profile {
+	if o.sni != "" {
+		p.tls = p.tls.Clone()
+		p.tls.ServerName = o.sni
+	}
+	for _, addr := range []*netip.AddrPort{&p.h3, &p.h2} {
+		ip, port := addr.Addr(), addr.Port()
+		if o.endpoint.IsValid() {
+			ip = o.endpoint
+		}
+		if o.port != 0 {
+			port = uint16(o.port)
+		}
+		*addr = netip.AddrPortFrom(ip, port)
+	}
+	return p
+}
 
 var errPeer = errors.New("WARP endpoint public key does not match the profile")
 
@@ -55,7 +114,7 @@ func loadProfile(path string) (profile, error) {
 		if err != nil || !ip.Is4() || !ip.IsGlobalUnicast() {
 			return profile{}, fmt.Errorf("invalid IPv4 address in %s", field.name)
 		}
-		*field.dst = netip.AddrPortFrom(ip, 443)
+		*field.dst = netip.AddrPortFrom(ip, defaultPort)
 	}
 	p.local, err = netip.ParseAddr(cfg.IPv4)
 	if err != nil || !p.local.Is4() || !p.local.IsGlobalUnicast() {
@@ -77,7 +136,7 @@ func loadProfile(path string) (profile, error) {
 		return profile{}, fmt.Errorf("creating client certificate: %w", err)
 	}
 	p.tls = &tls.Config{
-		ServerName:   "consumer-masque.cloudflareclient.com",
+		ServerName:   defaultSNI,
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
 		// WARP authenticates the endpoint by its enrolled key, not a Web PKI name.

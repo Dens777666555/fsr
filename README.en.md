@@ -1,4 +1,4 @@
-# FSR v0.5.3 — Free Smart Router
+# FSR v0.6.0 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -22,6 +22,7 @@ Chrome screenshots use sample data. [Expert · D2K engine](docs/screenshots/expe
 
 - **D2K ↔ WARP.** If D2K cannot find a working plan for a site, send it through free Cloudflare WARP MASQUE in one click. Switch it back to D2K just as easily.
 - **Tunnel recovery.** The WARP picker probes 54 address and port pairs. It supports SNI masking, H3 and H2. Fail-Open restores the direct route if the tunnel fails.
+- **WARP exit country.** Choose a country from the free VPN Gate list, paste a WireGuard profile or enter a SOCKS5 proxy with UDP support. Check the exit Cloudflare sees before switching your tunnel.
 - **Opera Proxy backup.** Enable automatic fallback to move selected TCP connections transparently to the `opera0` TUN when WARP fails. It cannot carry UDP or QUIC.
 - **Test a site.** The router checks DNS, the direct connection and the tunnel, then offers a one-click action.
 - **SmartDNS alongside AdGuard Home.** Run an isolated resolver, switch AI, DoH and games on or off and compare response times for six providers.
@@ -30,14 +31,14 @@ Chrome screenshots use sample data. [Expert · D2K engine](docs/screenshots/expe
 
 ## Quick install
 
-Back up your router. Once v0.5.3 is published, download `fsr-v0.5.3.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
+Back up your router. Once v0.6.0 is published, download `fsr-v0.6.0.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
 
 ### Keenetic / Netcraze · Entware
 
 Install Entware first and enable root SSH access. The example uses port `222`.
 
 ```sh
-scp -O -P 222 fsr-v0.5.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.6.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -46,7 +47,7 @@ ssh -p 222 root@192.168.1.1
 Versions 22.03, 23.05 and 24.10 use `opkg`, 25.12 uses `apk`. Requires `procd` and `fw4` with `nft`. For an external `usque0`, pass `--adopt` to both installer commands.
 
 ```sh
-scp -O fsr-v0.5.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.6.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -56,8 +57,8 @@ Verify the checksum and review the installation plan. Stop on error. Use a fresh
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.5.3 && tar -xzf fsr-v0.5.3.tar.gz -C fsr-0.5.3 &&
-cd fsr-0.5.3 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.6.0 && tar -xzf fsr-v0.6.0.tar.gz -C fsr-0.6.0 &&
+cd fsr-0.6.0 && sh install.sh --dry-run
 ```
 
 After a successful check, run `sh install.sh` in this directory. Open `http://192.168.1.1:8095` with your router’s LAN address. **The panel has no password. Restrict access to your trusted LAN.**
@@ -158,6 +159,23 @@ Two consecutive failures remove the FSR WARP routes. If configured, `opera0` tak
 </details>
 
 <details>
+<summary><strong>Expert → Transport and limits → WARP exit country</strong></summary>
+
+By default, `usque` uses the nearest endpoint. For an FSR-managed tunnel, click **Install warp-cli** to enable country selection. This optional download requires a published FSR release with a binary for your architecture and its SHA-256 checksum. External tunnels added with `--adopt` remain under their owner's control.
+
+1. In **VPN Gate**, click **Refresh country list**. No account is required. The count shows how many servers were listed at the last refresh. For `JP`, FSR tries up to four Japanese servers in order of speed, preferring fewer sessions in a tie. It accepts only `loc=JP`.
+2. You can also paste a single-peer **WireGuard** `.conf` with an IPv4 address, for example from Proton VPN Free, or enter a **SOCKS5** `IPv4:port` that supports UDP ASSOCIATE. Username and password are optional.
+3. **Test exit** shows the country (`loc`) and data center (`colo`) without changing routes. **Apply to tunnel** takes a checkpoint. If the panel does not confirm connectivity within 60 seconds, FSR restores the previous settings.
+
+Country selection requires HTTP/3 over UDP. The temporary server helps establish the initial connection, typically for 2–3 seconds. It disconnects as soon as QUIC migrates. Traffic then goes directly through Cloudflare WARP. Throughput and available countries depend on the network. **WARP MASQUE** shows the active exit. On failure, FSR returns to ordinary `usque` or uses `opera0` if selected and Opera automatic fallback is enabled.
+
+Enter secrets only over a trusted connection. SOCKS5 sends the password to the proxy in plain text. Applying saves your profile and credentials in separate `0600` files and private checkpoints. Switch to another mode before deleting saved settings.
+
+[Dark](docs/screenshots/country-dark.png) · [Light](docs/screenshots/country-light.png) · [Phone](docs/screenshots/country-mobile.png) · [Right to left](docs/screenshots/country-rtl.png)
+
+</details>
+
+<details>
 <summary><strong>Opera Proxy, transparent fallback and startup log</strong></summary>
 
 Use Install Opera Proxy under **Expert → Transport and limits**. Normal setup skips the download. FSR checks size, ELF header and any published SHA-256 for `arm64`, `armv7`, `mipsle` and `mips` and warns if no hash is available. Entware uses `/opt/sbin/opera-proxy` and OpenWrt uses `/usr/bin/opera-proxy`. A manual `/opt/bin/opera-proxy` is supported. Existing binaries are kept.
@@ -181,12 +199,12 @@ Self-check offers installation or activation when WARP or YouTube fails or a war
 <details>
 <summary><strong>Installing from Git, upgrading over SSH and usque ownership</strong></summary>
 
-Once the v0.5.3 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
+Once the v0.6.0 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.5.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.5.3 &&
-cd /tmp/fsr-0.5.3 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.6.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.0 &&
+cd /tmp/fsr-0.6.0 && sh install.sh --dry-run
 ```
 
 `--dry-run` checks for port and table conflicts in 190–199 using `ip route` and `ip rule` before writing files. Normal setup downloads usque over HTTPS and verifies SHA-256. Pin a tag with `USQUE_VERSION=v1.x.y sh install.sh`. The `--allow-unverified` switch disables this safeguard. Use `--adopt` to keep an existing service under its current owner.
@@ -209,7 +227,7 @@ FSR updates the panel, CLI and scripts. Before replacing `/opt/etc/init.d/S97usq
 
 FSR checks SHA-256 for FSR and usque using HTTPS-capable `curl`, `jq`, `sha256sum` and either `tar` with gzip or `unzip`. Missing or mismatched hashes stop these updates. Both files come from the same GitHub release without independent publisher signature verification. D2K and SmartDNS use their own update mechanisms.
 
-- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.5.3/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
+- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.6.0/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
 - **D2K** runs its native updater on both platforms. Status and release notes come from `update.json`.
 - **usque** requires `$FSR_ETC/usque.owned` created during installation or explicit Entware takeover. FSR checks the architecture-specific ZIP against `checksums.txt` and restores the old binary if restart fails. Update external tunnels through their own manager.
 - **SmartDNS** must already be installed. FSR compares versions before and after `opkg update` and `opkg upgrade smartdns`, or `apk update` and `apk upgrade smartdns`. In active local mode it also runs `smartdns-sync.sh apply` and verifies its process's UDP socket. Update manually when another instance or OpenWrt’s system SmartDNS is enabled.
@@ -237,14 +255,14 @@ FSR uses POSIX sh, jq and lighttpd or uhttpd. The panel itself uses roughly 1.5�
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram via WARP by default |
 | Full | 512+ MB | All modules, Telegram via WARP or d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE results come from earlier field tests. The v0.5.3 checks use fixtures and an isolated Linux network.
+Netcraze Titan SE results come from earlier field tests. The v0.6.0 checks use fixtures and an isolated Linux network.
 
 | Component | Status |
 | --- | --- |
 | Panel, PWA, themes and D2K | Previously tested on Netcraze Titan SE |
 | WARP routing, Fail-Open, port selection | Previously tested on Netcraze Titan SE |
 | External DNS, isolated SmartDNS (~7.5 MB VmRSS) | Previously tested on Netcraze Titan SE |
-| Parser, CSRF, rollback, policy and backup tests | 57/57 · `sh` + `busybox sh` |
+| Parser, CSRF, rollback, policy and backup tests | 60/60 · `sh` + `busybox sh` |
 | Load on 128/256 MB | Field testing pending |
 | Automatic local DNS for all LAN clients | Configure port 53 forwarding manually |
 
@@ -272,7 +290,7 @@ Netcraze Titan SE results come from earlier field tests. The v0.5.3 checks use f
 
 FSR stops its services, removes recorded routes, its own hooks and managed `S97usque`. Stop or cleanup errors leave scripts in place for a retry. A manually installed `opera-proxy`, external tunnel, D2K, AdGuard Home and third-party SmartDNS remain intact.
 
-**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.5.3.tar.gz` and `dist/SHA256SUMS`.
+**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.6.0.tar.gz` and `dist/SHA256SUMS`.
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)
@@ -281,13 +299,11 @@ sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)
 </details>
 
 <details>
-<summary><strong>Diagnostics, experimental utility and license</strong></summary>
+<summary><strong>Diagnostics, command line and license</strong></summary>
 
 Transport and limits offers free port selection for FSR and SmartDNS, a process list and memory profiles. The log supports filtering by FSR, usque and D2K, pause, verbose logging and clearing. FSR and GitHub diagnostics generate a report via POST, masking IPv6, MAC, WAN IPv4 and secrets without external IP services. Review the preview before downloading or sharing.
 
-The standalone [warp-cli](tools/warp-cli/README.md) and server action `warp_migrate_test` remain available for experiments. The panel has no country selector. A temporary SOCKS5 proxy with unauthenticated UDP ASSOCIATE can start a QUIC session. Opera HTTP proxy cannot serve this role. Trace reports actual `loc`, `colo` and `warp`. No country is guaranteed.
-
-The utility lives at `/opt/sbin/warp-cli` on Keenetic or `/usr/bin/warp-cli` on OpenWrt. Temporary `IPv4:port` input is discarded. An empty value uses `WARP_DONOR_SOCKS` from `fsr.conf` or a direct connection. The test leaves the working tunnel intact.
+See [warp-cli options and builds](tools/warp-cli/README.md). The `warp_migrate_test` action is also available for manual checks. Panel responses omit profile contents and proxy credentials.
 
 **Disclaimer**
 

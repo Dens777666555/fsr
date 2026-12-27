@@ -122,6 +122,7 @@ echo 'Checking optional binaries, CGI permissions and static assets'
 [ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
 [ -x "$root/usr/share/fsr/scripts/updater.sh" ]
 [ -x "$root/usr/share/fsr/scripts/warp-probe.sh" ]
+[ -x "$root/usr/share/fsr/scripts/warp-country.sh" ]
 cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
 printf 'owner\n' > "$root/usr/bin/opera-proxy"
 printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
@@ -217,6 +218,7 @@ grep -q '^LAN_IFACE="br0"' "$root/opt/etc/fsr/fsr.conf"
 cmp www/i18n.js "$root/opt/share/fsr/www/i18n.js"
 [ -x "$root/opt/share/fsr/scripts/updater.sh" ]
 [ -x "$root/opt/share/fsr/scripts/warp-probe.sh" ]
+[ -x "$root/opt/share/fsr/scripts/warp-country.sh" ]
 [ ! -e "$root/opt/sbin/opera-proxy" ]
 mkdir -p "$root/tmp/fsr-run/update.lock"
 cp "$root/opt/etc/fsr/fsr.conf" "$root/tmp/before"
