@@ -37,6 +37,23 @@ On screens narrower than 1024 px, the [five Expert tabs](docs/screenshots/expert
 
 ## Quick install
 
+Connect to the router over SSH (`root`) and run one command — `get.sh` updates packages, downloads `fsr-v0.7.0.tar.gz`, verifies `SHA256SUMS`, detects model/CPU/RAM and installs **D2K → SmartDNS → WARP → FSR panel** (or updates an existing FSR without losing settings):
+
+```sh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
+```
+
+If `curl` is not installed yet, use `wget`:
+
+```sh
+sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
+```
+
+Open **`http://192.168.1.1:8095`** with your router's LAN IP. **The panel has no password. Restrict access to your trusted LAN.**
+
+<details>
+<summary><strong>If GitHub is unavailable on the router (manual / offline install)</strong></summary>
+
 Back up your router. Once v0.7.0 is published, download `fsr-v0.7.0.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
 
 ### Keenetic / Netcraze · Entware
@@ -68,6 +85,8 @@ cd fsr-0.7.0 && sh install.sh --dry-run
 ```
 
 After a successful check, run `sh install.sh` in this directory. Open `http://192.168.1.1:8095` with your router’s LAN address. **The panel has no password. Restrict access to your trusted LAN.**
+
+</details>
 
 On a clean router, `sh install.sh` runs five stages. It first reports the model, CPU, memory, free disk space and resource profile. It then installs D2K, SmartDNS, WARP and the panel in that order. Use `--dry-run` to preview the plan without writing files. Setup stops if `/opt` or the OpenWrt target (`/overlay` or `/`) has less than 20 MiB free. Unpacking D2K requires extra space, including in `/tmp`.
 
