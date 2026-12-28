@@ -35,12 +35,17 @@ else
   add_check "panel" "fail" "Веб-панель FSR" "процесс не найден" "Процесс $FSR_HTTPD панели FSR запущен и слушает LAN"
 fi
 
-# 2. usque_proc — Процесс usque (MASQUE)
+# 2. usque_proc — require the selected managed client, not a stray PID.
 usque_pid="$(fsr_warp_process_pid)"
+client="usque (MASQUE)"
+if [ "$USQUE_TRANSPORT" = awg ] && fsr_usque_managed; then
+  client="warp-cli (AWG)"
+  fsr_awg_running || usque_pid=""
+elif fsr_warp_cli_running; then client="warp-cli (MASQUE)"; fi
 if [ -n "$usque_pid" ]; then
-  add_check "usque_proc" "ok" "Процесс usque (MASQUE)" "pid $usque_pid" "Клиент Cloudflare WARP MASQUE запущен"
+  add_check "usque_proc" "ok" "Процесс WARP" "$client · pid $usque_pid" "Клиент Cloudflare WARP запущен"
 else
-  add_check "usque_proc" "fail" "Процесс usque (MASQUE)" "не запущен" "Клиент Cloudflare WARP MASQUE запущен"
+  add_check "usque_proc" "fail" "Процесс WARP" "$client · не запущен" "Клиент Cloudflare WARP запущен"
 fi
 
 # 3. usque_iface — Интерфейс usque0

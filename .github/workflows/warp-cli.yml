@@ -2,7 +2,7 @@ name: WARP CLI
 
 on:
   push:
-    branches: [main, feat/v060-warp-exit-country, feat/v064-reliability-and-mobile, fix/v065-dns-probes-and-d2k]
+    branches: [main, feat/v060-warp-exit-country, feat/v064-reliability-and-mobile, fix/v065-dns-probes-and-d2k, feat/v070-stack-and-awg]
   pull_request:
     branches: [main]
     paths:
@@ -35,7 +35,7 @@ jobs:
           go mod verify
           go vet ./... github.com/gen2brain/ovpn
           go test -mod=readonly -race -timeout 90s ./... github.com/gen2brain/ovpn
-      - name: Linux TUN and OpenVPN migration in an isolated namespace
+      - name: Linux TUN, AWG and OpenVPN migration in an isolated namespace
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends openvpn iproute2
@@ -45,7 +45,7 @@ jobs:
             ip link set lo up
             ip address add 1.0.0.1/32 dev lo
             export FSR_TUN_LAB=1
-            exec "$1" -test.run "^TestLinux(Tun|OpenVPN|OpenVPNRSA)$" -test.timeout 120s -test.v
+            exec "$1" -test.run "^TestLinux(Tun|AWG|OpenVPN|OpenVPNRSA)$" -test.timeout 120s -test.v
           ' sh "$RUNNER_TEMP/warp-net-test"
       - name: Check out the SoftEther stable server for interoperability tests
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

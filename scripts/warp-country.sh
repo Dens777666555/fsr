@@ -1,5 +1,5 @@
 #!/bin/sh
-# Temporary WARP paths. Only the verified CONNECT-IP session owns a host TUN.
+# Temporary WARP paths and the route hook for verified warp-cli sessions.
 
 FSR_GATE_LIMIT=6
 
@@ -86,6 +86,7 @@ fsr_gate_countries() {
 # describe the final client. Cache refresh in the panel runs under its lock.
 fsr_exit_prepare_boot() {
   FSR_GATE_READY=0
+  [ "$USQUE_TRANSPORT" != awg ] || return 0
   [ "$WARP_EXIT_MODE" = vpngate ] && [ ! -e "$FSR_RUN/warp-exit-failed" ] &&
     fsr_warp_cli_installed || return 0
   if ! fsr_gate_cached && ! fsr_gate_refresh; then
@@ -279,12 +280,18 @@ fsr_exit_wait() {
   while [ "$_tries" -lt 48 ]; do
     _now="$(awk '{print int($1)}' /proc/uptime 2>/dev/null)" || return 1
     [ "$((_now-$2))" -lt 48 ] || return 1
-    [ ! -e "$FSR_RUN/warp-exit-failed" ] || return 1
+    if [ "$USQUE_TRANSPORT" = awg ]; then
+      [ ! -e "$FSR_RUN/awg-failed" ] || return 1
+    else
+      [ ! -e "$FSR_RUN/warp-exit-failed" ] || return 1
+    fi
     _new="$(fsr_warp_process_pid)" || _new=""
     if [ -n "$_new" ] && [ "$_new" != "$1" ] && fsr_warp_link_up "$USQUE_IFACE"; then
       USQUE_LOC=""; USQUE_COLO=""
-      if [ "$WARP_EXIT_MODE" = auto ]; then
-        if ! fsr_warp_cli_running; then return 0; fi
+      if [ "$USQUE_TRANSPORT" = awg ]; then
+        if fsr_awg_ready; then return 0; fi
+      elif [ "$WARP_EXIT_MODE" = auto ]; then
+        if ! fsr_warp_cli_running && ! fsr_awg_running; then return 0; fi
       elif fsr_warp_cli_running && fsr_read_warp_trace "$USQUE_IFACE" &&
            [ -n "$_warp" ] && [ -n "$USQUE_LOC" ] && [ -n "$USQUE_COLO" ] &&
            { [ "$WARP_EXIT_MODE" != vpngate ] || [ "$USQUE_LOC" = "$WARP_EXIT_COUNTRY" ]; }; then
@@ -342,7 +349,8 @@ fsr_exit_recover() {
 # Ignore manual invocations and delayed callbacks from a previous instance.
 fsr_exit_owner() {
   fsr_warp_pidfile
-  fsr_pid_running "$_pidfile" warp-cli && [ "$_fsr_pid" = "$1" ]
+  { fsr_pid_running "$_pidfile" warp-cli || fsr_pid_running "$_pidfile" awg; } &&
+    [ "$_fsr_pid" = "$1" ]
 }
 
 # Set the failure marker before procd can respawn the process. On Keenetic a
@@ -354,6 +362,17 @@ if [ "${0##*/}" = warp-country.sh ]; then
   . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}" || exit 1
   fsr_load_conf
   fsr_usque_managed && fsr_exit_owner "${PPID:-}" && fsr_ensure_run_dir || exit 1
+  if fsr_awg_running; then
+    case "${1:-}" in
+      connected) [ "$USQUE_TRANSPORT" = awg ] || exit 1
+        exec "$SCRIPT_DIR/routes-sync.sh" connect ;;
+      disconnected) exec "$SCRIPT_DIR/routes-sync.sh" disconnect ;;
+      failed)
+        fsr_warp_state awg-failed failed || exit 1
+        exec "$SCRIPT_DIR/routes-sync.sh" disconnect ;;
+      *) exit 2 ;;
+    esac
+  fi
   fsr_gate_clear "$FSR_RUN" || exit 1
   case "${1:-}" in
     connected) exec "$SCRIPT_DIR/routes-sync.sh" connect ;;

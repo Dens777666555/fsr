@@ -28,7 +28,7 @@ CONF
 echo '{"endpoint_v4":"162.159.198.1"}' > "$FSR_USQUE_DIR/config.json"
 cat > "$FSR_USQUE_BIN" <<'STOCK'
 #!/bin/sh
-rm -f "$FSR_RUN/cli-active"
+rm -f "$FSR_RUN/cli-active" "$FSR_RUN/awg-active"
 echo ordinary >> "$FSR_RUN/launches"
 STOCK
 cat > "$FSR_SCRIPTS/routes-sync.sh" <<'ROUTES'
@@ -58,6 +58,7 @@ fsr_restart_usque() {
 }
 fsr_warp_process_pid() { cat "$FSR_RUN/test-pid" 2>/dev/null; }
 fsr_warp_cli_running() { [ -f "$FSR_RUN/cli-active" ]; }
+fsr_awg_running() { [ -f "$FSR_RUN/awg-active" ]; }
 fsr_warp_running() { [ -f "$FSR_RUN/test-pid" ]; }
 fsr_warp_link_up() { [ -f "$FSR_RUN/test-pid" ]; }
 fsr_route_active() { grep -q "^up $1$" "$FSR_RUN/routes"; }
@@ -80,7 +81,7 @@ curl() {
 }
 FIXTURE
 
-for action in warp_countries warp_exit_test warp_exit_apply warp_donor_delete warp_cli_install; do
+for action in set_transport warp_countries warp_exit_test warp_exit_apply warp_donor_delete warp_cli_install; do
   cgi GET "$action"; expect_failure 405
   bearer="" cgi POST "$action" '{}'; expect_failure 403
   mkdir "$FSR_RUN/update.lock"
@@ -92,6 +93,12 @@ done
 [ ! -e "$FSR_RUN/launches" ] && [ ! -e "$FSR_BIN/warp-cli" ]
 echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
 echo 'PASS: method, CSRF, operation lock and adopted tunnel isolation'
+
+awg='{"transport":"awg"}'
+cgi POST set_transport "$awg"; expect_failure 409
+jq -e '.code=="missing_cli"' "$box/json" >/dev/null
+cgi POST set_transport '{"transport":"awg\n"}'; expect_failure 400
+[ ! -f "$FSR_RUN/arm.state" ] && [ ! -f "$FSR_RUN/launches" ] || exit 1
 
 asset=warp-cli-linux-arm64
 {
@@ -145,6 +152,20 @@ cat > "$FSR_BIN/warp-cli" <<'CLI'
 set -eu
 [ -d "$FSR_RUN/update.lock" ] && [ "$GOMEMLIMIT" = 24MiB ] || exit 1
 case "$*" in *fixture-private*|*fixture-login*|*192.0.2.41*|*fixture-opaque*) exit 1 ;; esac
+if [ "$1" = -awg ]; then
+  [ "$#" = 9 ] && [ "$2" = -config ] && [ "$3" = "$FSR_ETC/usque/awg.json" ] &&
+    [ "$4:$5" = -tun:wpfixture ] && [ "$6" = -status-file ] && [ "$7" = "$FSR_RUN/usque-loc" ] &&
+    [ "$8" = -route-hook ] && [ "$9" = "$FSR_SHARE/scripts/warp-country.sh" ] || exit 1
+  [ "$(awk '{print $3}' "$FSR_RUN/arm.state")" = awg ] || exit 1
+  echo awg >> "$FSR_RUN/launches"
+  touch "$FSR_RUN/awg-active"
+  if [ -f "$FSR_RUN/fail-awg" ]; then
+    echo failed > "$FSR_RUN/awg-failed"
+    exit 0
+  fi
+  printf '%s wpfixture:0 FI HEL on\n' "$(date +%s)" > "$7"
+  exit 0
+fi
 live=0; count=0; migrated=false; expect=""; loc=NL; route=""; budget=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -207,6 +228,40 @@ clean_output() {
     exit 1
   fi
 }
+cp "$FSR_CONF" "$box/masque"
+echo h2 > "$FSR_RUN/usque-mode"
+touch "$FSR_RUN/fail-awg"
+cgi POST set_transport "$awg"; expect_failure 502
+jq -e '.code=="awg_reverted" and (has("arm_token")|not)' "$box/json" >/dev/null
+cmp "$FSR_CONF" "$box/masque"
+[ ! -f "$FSR_RUN/arm.state" ] && [ "$(tail -n 1 "$FSR_RUN/launches")" = ordinary ] || exit 1
+grep -qx h2 "$FSR_RUN/usque-mode"
+rm "$FSR_RUN/fail-awg"
+cgi POST set_transport "$awg"
+jq -e '.ok and .transport=="awg" and .armed' "$box/json" >/dev/null
+cp "$box/json" "$box/trial"
+# The browser remains reachable, but a cached trace for another ifindex
+# must not disarm the 60-second rollback.
+mv "$FSR_RUN/usque-loc" "$box/trace"
+printf '%s wpfixture:999 NL AMS on\n' "$(date +%s)" > "$FSR_RUN/usque-loc"
+cgi POST confirm_net "{\"token\":\"$(jq -r .arm_token "$box/trial")\"}"
+jq -e '.ok==false and .confirmed==false' "$box/json" >/dev/null
+mv "$box/trace" "$FSR_RUN/usque-loc"
+cp "$box/trial" "$box/json"
+confirm_change
+cgi GET status
+jq -e '.ok and .config.usque_transport=="awg" and .usque.transport=="awg" and .usque.loc=="FI" and
+       (.usque.port==null) and .usque.active_sni=="" and (.warp_exit.active|not)' "$box/json" >/dev/null
+for action in warp_probe set_warp_sni warp_exit_apply; do
+  cgi POST "$action" '{}'; expect_failure 409
+  jq -e '.code=="masque_only"' "$box/json" >/dev/null
+done
+grep -q '^up wpfixture$' "$FSR_RUN/routes"
+cgi POST set_transport '{"transport":"auto"}'
+confirm_change
+[ "$(tail -n 1 "$FSR_RUN/launches")" = ordinary ] && [ ! -f "$FSR_RUN/awg-active" ] || exit 1
+rm -f "$FSR_RUN/launches" "$FSR_RUN/routes" "$FSR_RUN/test-pid" "$FSR_RUN/usque-loc" "$FSR_RUN/usque-mode"
+echo 'PASS: AWG needs a new PID, matching trace and routes, preserves H2 on failure and returns to MASQUE'
 cgi POST warp_countries '{"refresh":false}'
 jq -e '.ok and .countries==[]' "$box/json" >/dev/null
 {

@@ -218,7 +218,9 @@ fsr_update_tar_safe() {
   # Reject any warning as well as unsafe names, links, devices and special modes.
   LC_ALL=C tar -tvzf "$1" > "$UPD_WORK/members" 2> "$UPD_WORK/warnings" || return 1
   [ ! -s "$UPD_WORK/warnings" ] || return 1
-  UPD_ROOT="$(LC_ALL=C awk '
+  # D2K ships a flat tree with its own scripts/install.sh. Only the
+  # installer requests that layout. FSR still requires its root installer.
+  UPD_ROOT="$(LC_ALL=C awk -v layout="${2:-fsr}" '
     NF!=6 || $1 !~ /^[-d]/ || $1 ~ /[sS]/ || $3 !~ /^[0-9]+$/ {exit 1}
     {
       path=$NF
@@ -232,13 +234,16 @@ fsr_update_tar_safe() {
       if (path=="" && dir) next
       if (path ~ /(^|\/)install\.sh$/) {
         if (dir || installer++) exit 1
-        if (path=="install.sh") root="."
+        if (layout=="d2k") {
+          if (path!="scripts/install.sh") exit 1
+          root="."
+        } else if (path=="install.sh") root="."
         else if (path ~ /^fsr-[A-Za-z0-9][A-Za-z0-9_.+-]*\/install\.sh$/)
           root=substr(path,1,index(path,"/")-1)
         else exit 1
       }
       total+=$3
-      if (total>67108864 || NR>2048) exit 1
+      if (total>67108864 || (layout=="d2k" && total>25165824) || NR>2048) exit 1
     }
     END {
       if (installer!=1) exit 1

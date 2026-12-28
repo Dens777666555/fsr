@@ -30,7 +30,7 @@ type options struct {
 	ovpnRSA, verbose          bool
 	tun, status, hook         string
 	timeout                   time.Duration
-	checkDonor                bool
+	checkDonor, awg           bool
 	openTun                   func(string, netip.Addr) (*tunDevice, error)
 }
 
@@ -50,7 +50,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("warp-cli", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // flag errors can echo input
-	fs.StringVar(&o.config, "config", "config.json", "existing usque profile")
+	fs.BoolVar(&o.awg, "awg", false, "serve WARP over WireGuard with an AWG preamble (register on first use, accepting Cloudflare terms)")
+	fs.StringVar(&o.config, "config", "config.json", "usque profile (with -awg: separate private awg.json)")
 	fs.StringVar(&o.transport, "transport", "auto", "auto (h3 then h2), h3 or h2")
 	fs.StringVar(&o.sni, "sni", defaultSNI, "WARP TLS server name")
 	endpoint := fs.String("endpoint", "", "override the profile's public IPv4 endpoint")
@@ -112,6 +113,28 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		present["route-hook"] && (!filepath.IsAbs(o.hook) || o.status == "") {
 		return o, errTun
 	}
+	if o.awg {
+		for name := range present {
+			switch name {
+			case "awg", "config", "tun", "status-file", "route-hook", "timeout", "v":
+			default:
+				return o, errAWGProfile
+			}
+		}
+		if !present["config"] {
+			o.config = "awg.json"
+		}
+		if !present["tun"] {
+			o.tun = "usque0"
+		}
+		if !present["timeout"] {
+			o.timeout = 45 * time.Second
+		}
+		if filepath.Base(o.config) == "config.json" || filepath.Clean(o.config) == filepath.Clean(o.status) {
+			return o, errAWGProfile
+		}
+		return o, nil
+	}
 	kinds := 0
 	for _, name := range []string{"donor", "wg", "ovpn"} {
 		if present[name] {
@@ -160,6 +183,10 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 // request bodies, paths, raw flags, configuration or inherited credentials.
 func reason(err error) string {
 	switch {
+	case errors.Is(err, errRegistration):
+		return "awg_registration_failed"
+	case errors.Is(err, errAWGProfile):
+		return "awg_profile_failed"
 	case errors.Is(err, errPeer):
 		return "peer_mismatch"
 	case errors.Is(err, errMismatch):
@@ -266,10 +293,14 @@ func main() {
 	}
 	if err == nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		var p profile
-		p, err = loadProfile(o.config)
-		if err == nil {
-			err = run(ctx, p, o, os.Stdout, os.Stderr)
+		if o.awg {
+			err = o.runAWG(ctx, os.Stderr)
+		} else {
+			var p profile
+			p, err = loadProfile(o.config)
+			if err == nil {
+				err = run(ctx, p, o, os.Stdout, os.Stderr)
+			}
 		}
 		stopped := ctx.Err() != nil
 		stop()

@@ -341,6 +341,20 @@ sh "$FSR_SCRIPTS/selfcheck.sh" --json > "$box/check"
 jq -e '([.checks[] | select((.id=="d2k_proc" or .id=="d2k_live") and .status=="ok")] | length==2) and
        any(.checks[]; .id=="d2k_proc" and (.detail|contains("1.0-r7")))' "$box/check" >/dev/null
 echo 'release-01' > "$box/d2k/release-id"
+printf 'today\tone.example\tv1\tHTTP 403\tA\ntoday\tother.one.example\tv2\trefused\tB\n' > "$FSR_ETC/d2k_fallback.tsv"
+cgi GET 'd2k_issue_report&domain=one.example'
+jq -e '.ok and (.markdown|contains("HTTP 403")) and (.markdown|contains("other.one")|not)' "$box/json" >/dev/null
+cgi GET 'd2k_issue_report&format=rows&domain=ONE.EXAMPLE'
+jq -e '.ok and .domain=="one.example" and [.rows[].domain]==["one.example"]' "$box/json" >/dev/null
+cgi GET 'd2k_issue_report&format=rows&domain=new.example'
+jq -e '.ok and .domain=="new.example" and .rows==[]' "$box/json" >/dev/null
+cgi GET 'd2k_issue_report&format=rows'
+jq -e '.ok and .domain=="" and (.rows|length)==2' "$box/json" >/dev/null
+for query in 'domain=' 'domain=bad/name' 'domain=one.example&domain=other.example'; do
+  cgi GET "d2k_issue_report&$query"; expect_failure 400
+done
+rm "$FSR_ETC/d2k_fallback.tsv"
+echo 'PASS: single-domain and full D2K reports stay separate'
 sh "$FSR_BIN/fsr" status > "$box/status"
 grep -Fq 'D2K       : running (release-01)' "$box/status"
 rm "$FSR_RUN/processes"

@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"crypto/tls"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -54,5 +59,40 @@ func TestLinuxTun(t *testing.T) {
 	}
 	if _, err := net.InterfaceByName(iface.Name); err == nil {
 		t.Fatal("leaked interface")
+	}
+}
+
+// Exercise the actual kernel TUN in the isolated CI namespace. The remote
+// WireGuard peer and the certificate for the trace service are test-only.
+func TestLinuxAWG(t *testing.T) {
+	if os.Getenv("FSR_TUN_LAB") != "1" {
+		t.Skip("requires an isolated Linux network namespace with CAP_NET_ADMIN")
+	}
+	session, trace, count := awgLab(t)
+	o := options{tun: "usque0", status: filepath.Join(t.TempDir(), "usque-loc")}
+	stop := runAWGLab(t, o, session, trace.local)
+	if err := exec.Command("ip", "route", "add", "1.1.1.1/32", "dev", o.tun).Run(); err != nil {
+		t.Fatal(err)
+	}
+	tr := &http.Transport{
+		DisableKeepAlives: true,
+		TLSClientConfig:   &tls.Config{RootCAs: trace.traceRoots, MinVersion: tls.VersionTLS12},
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp4", "1.1.1.1:443")
+		},
+	}
+	client := &http.Client{Transport: tr, Timeout: 3 * time.Second, CheckRedirect: noRedirect}
+	resp, err := client.Get("https://one.one.one.one/cdn-cgi/trace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exit, err := parseTrace(resp.Body)
+	resp.Body.Close()
+	if err != nil || exit.loc != "NL" || count.Load() != 2 {
+		t.Fatal("missing traffic through Linux TUN")
+	}
+	stop()
+	if _, err := net.InterfaceByName(o.tun); err == nil {
+		t.Fatal("AWG leaked the router interface")
 	}
 }

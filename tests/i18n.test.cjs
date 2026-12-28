@@ -432,6 +432,100 @@ function controls(lang) {
   return { ...panel, $, u, op, env, actions, t: api.t, select: api.select };
 }
 
+test("AWG requires a managed tunnel and verified download, and shows actual transport separately from preference", async () => {
+  assert.match(html,/id="trBtn-awg"[^>]+data-act="transport_mode" data-v1="awg"[^>]+disabled/);
+  for (const lang of languages) {
+    const {env, $, u, t, renderWarpControls, renderWarpHealth}=controls(lang);
+    const calls=[];
+    let accept=false, verified=false;
+    env.window.confirm=msg=>{assert.ok(msg.includes("SHA-256") && msg.includes("Cloudflare"));return accept;};
+    env.apiPost=async (action,body)=>{
+      calls.push([action,body.transport]);
+      assert.equal($("trBtn-h3").disabled,true);
+      if (action==="warp_cli_install") {
+        assert.equal($("awgStatus").textContent,t("exitInstalling"));
+        return {ok:true,installed:true,verified};
+      }
+      assert.equal($("awgStatus").textContent,t("awgStarting"));
+      return {ok:true,transport:body.transport};
+    };
+    const select=()=>env.window.setUsqueTransport("awg");
+    u.managed=false;
+    renderWarpControls();
+    assert.equal($("trBtn-awg").disabled,true);
+    await select();
+    u.managed=true;
+    env.lastStatus.rollback_armed=true;
+    renderWarpControls();
+    assert.equal($("trBtn-awg").disabled,true);
+    await select();
+    env.lastStatus.rollback_armed=false;
+    env.lastStatus.warp_exit={active:true,installed:true};
+    renderWarpControls();
+    assert.equal($("trBtn-awg").disabled,true);
+    await select();
+    env.lastStatus.warp_exit={active:false,installed:false};
+    renderWarpControls();
+    assert.equal($("trBtn-awg").disabled,false);
+    assert.equal($("awgStatus").textContent,t("awgMissing"));
+    await select();
+    assert.deepEqual(calls,[]);
+    accept=true;
+    await select();
+    assert.deepEqual(calls.splice(0),[["warp_cli_install",undefined]]);
+    assert.equal($("awgStatus").textContent,t("apiShaFailed"));
+    verified=true;
+    await Promise.all([select(),select()]);
+    assert.deepEqual(calls.splice(0),[["warp_cli_install",undefined],["set_transport","awg"]]);
+    assert.equal(env.toastText,t("awgActive"));
+    env.apiPost=async(action,body)=>{calls.push([action,body.transport]);return {ok:false,code:"awg_reverted"};};
+    await select();
+    assert.deepEqual(calls,[["set_transport","awg"]]);
+    assert.equal($("awgStatus").textContent,t("awgReverted"));
+    const on=controls(lang);
+    on.env.lastStatus.config.usque_transport="awg";
+    on.u.transport="h2";
+    on.renderWarpControls();
+    assert.equal(on.$("awgStatus").textContent,t("awgPending"));
+    assert.equal(on.$("trBtn-awg")["aria-pressed"],"true");
+    assert.equal(on.$("trBtn-h2").disabled,false);
+    on.u.transport="awg";
+    on.renderWarpControls();
+    assert.equal(on.$("awgStatus").textContent,t("awgActive"));
+    assert.equal(on.$("warpProbeCard").hidden,true);
+    assert.equal(on.$("warpDonor").hidden,true);
+    assert.equal(on.$("warpExitModes").disabled,true);
+    renderWarpHealth({...u,transport:"awg",health:"ok"},{mod_youtube_iptv:1},{});
+    assert.equal($("flowHeading").textContent,t("awgTunnel"));
+    const home=overview(lang);
+    const data={active_tunnel:"usque0",usque:{...u,transport:"awg",health:"ok",active_sni:"old.example"}};
+    home.env.renderChannel(data,false);
+    assert.equal(home.$("channelValue").textContent,"FI · HEL · AWG");
+    assert.equal(home.$("channelTitle").textContent,"WARP");
+    assert.equal(home.$("channelSni").textContent,"WireGuard · UDP");
+    data.usque.up=false;
+    home.env.renderChannel(data,false);
+    assert.doesNotMatch(home.$("channelValue").textContent,/AWG|FI|HEL/);
+  }
+});
+
+test("Opera uses the router timestamp in local time only for cached geo routes", () => {
+  for (const lang of languages) {
+    const {op,renderOpera,$,t}=controls(lang);
+    const last=new Date(2026,10,12,9,7,42).getTime()/1000;
+    Object.assign(op,{installed:true,enabled:1,running:true,tun_up:true,mode:"transparent",routes_ready:true,
+      geo_count:3,geo_routed:3,effective_scope:"geo",geo_dns_last_success:last});
+    for (const [stamp,scope,show] of [[last,"geo",true],[null,"geo",false],[last,"all",false],["09:07","geo",false]]) {
+      Object.assign(op,{effective_scope:scope,geo_dns_last_success:stamp});
+      renderOpera();
+      for (const id of ["operaDnsCache","dnsCacheStatus"]) {
+        assert.equal($(id).hidden,!show);
+        assert.equal($(id).textContent,show?t("geoDnsCached","09:07"):"");
+      }
+    }
+  }
+});
+
 test("WARP pills ignore stale up/colo and Opera distinguishes standby, fallback and manual in five languages", () => {
   for (const lang of languages) {
     const { $, t, u, op, renderWarpHealth, renderOpera, renderWarpControls } = controls(lang);
@@ -1648,16 +1742,76 @@ test("site checks localize 5xx, keep API replies neutral only without country si
     await ok.run("YouTube");
     assert.ok(ok.result().includes(api.t("svcHealthy")));
     assert.doesNotMatch(ok.result(),/class="(fail|warn)"|data-act="d2k_report"/);
-    const env={window:{},$:p.$,t:api.t,fetch:async()=>({json:async()=>({markdown:"## D2K"})})};
-    env.$("d2kIssueGhLink").removeAttribute=function(k){delete this[k];};
+  }
+});
+
+test("D2K issue drafts isolate one measured domain, allow all cases and reject obsolete responses", async () => {
+  assert.match(html,/id="issueSingle" data-act="issue_scope" data-v1="single"/);
+  assert.match(html,/id="issueAll" data-act="issue_scope" data-v1="all"/);
+  assert.match(html,/openD2kIssueModal\(targets, probe\)/);
+  for (const lang of languages) {
+    const { $, t } = probeFixture(lang);
+    for (const id of ["issueSingle","issueAll"]) {
+      $(id).classList.toggle = (name,value) => { $(id)[name] = value; };
+      $(id).setAttribute = (name,value) => { $(id)[name] = value; };
+    }
+    const link=$("d2kIssueGhLink");
+    link.removeAttribute = key => { delete link[key]; };
+    const domain="test.example";
+    const rows=[{domain,reason:"HTTP 451",version:"1.2.3",boxes:2},
+      {domain:"other.example",reason:"HTTP 503"},{domain:"sub.test.example",reason:"HTTP 404"}];
+    const calls=[];
+    const env={window:{},$,t,fetch:async url=>{
+      const q = new URL(url,"http://fsr").searchParams;
+      assert.equal(q.get("format"),"rows");
+      calls.push(q.get("domain"));
+      // Deliberately include unrelated rows to test both layers of filtering.
+      return {json:async()=>({ok:true,model:"Router",arch:"arm64",version:"1.2.3",mode:"auto",
+        domain:q.get("domain")||"",rows})};
+    }};
     vm.runInNewContext(panelPart("function flowDomain","function protocolBadges")+
       panelPart("let issueRequest","window.copyD2kIssue"),env);
-    await env.window.openD2kIssueModal([domain,"bad.name\n# forged","127.0.0.1",domain]);
-    const body=env.$("d2kIssueText").value;
-    assert.ok(body.includes(api.t("reportTargets")));
-    assert.match(body,/test\.example[\s\S]+## D2K/);
-    assert.doesNotMatch(body,/forged|127\.0/);
-    assert.equal(new URL(env.$("d2kIssueGhLink").href).searchParams.get("body"),body);
+    const probe=siteSample(domain,{code:"403",detail:"https://test.example/private?secret=1"});
+    probe.checks.push({id:"opera",status:"warn",timed_out:true,detail:"127.0.0.1"});
+    await env.window.openD2kIssueModal([domain,"bad.name\n# forged","127.0.0.1",domain],probe);
+    const body=$("d2kIssueText").value;
+    assert.deepEqual(calls,[domain]);
+    assert.equal($("issueScope").hidden,false);
+    assert.equal($("issueSingle")["aria-pressed"],"true");
+    assert.ok(body.includes(t("issueSelectedLabel",domain)));
+    assert.ok(body.includes(t("timeoutShort")));
+    assert.match(body,/HTTP 403.+HTTP 200[\s\S]+HTTP 451/);
+    assert.doesNotMatch(body,/forged|127\.0|other\.example|sub\.test|503|404|private|secret/);
+    assert.equal(new URL(link.href).searchParams.get("body"),body);
+    await env.showIssueScope("all");
+    assert.equal(calls[1],null);
+    assert.equal($("issueAll")["aria-pressed"],"true");
+    const all=$("d2kIssueText").value;
+    assert.ok(all.includes(t("issueAll")));
+    assert.match(all,/other\.example/);
+    assert.doesNotMatch(all,/HTTP 403/);
+    assert.equal(new URL(link.href).searchParams.get("body"),all);
+    const normal=env.fetch;
+    let finish;
+    env.fetch=url=>new Promise(resolve=>{finish=()=>resolve(normal(url));});
+    const stale=env.showIssueScope("all");
+    assert.equal(link.href,undefined);
+    env.fetch=normal;
+    await env.showIssueScope("single");
+    finish();
+    await stale;
+    assert.equal($("d2kIssueText").value,body);
+    env.fetch=async()=>({json:async()=>({ok:true,domain:"other.example",rows})});
+    await env.showIssueScope("single");
+    assert.equal($("d2kIssueText").value,t("reportError"));
+    assert.equal(link.href,undefined);
+    env.fetch=normal;
+    await env.window.openD2kIssueModal();
+    assert.equal($("issueScope").hidden,true);
+    assert.equal($("d2kIssueText").value,all);
+    env.window.closeD2kIssueModal();
+    assert.equal(link.href,undefined);
+    assert.equal($("d2kIssueText").value,"");
   }
 });
 
@@ -2777,7 +2931,7 @@ test("all five guides use the packaged version, the same installation commands a
       if (link !== file) assert.ok(intro.includes('href="' + link + '"'), file + " -> " + link);
     }
     assert.deepEqual(commands(guide), reference, file);
-    for (const key of ["OPERA_SCOPE=geo","OPERA_SCOPE=all","OPERA_VIA_WARP=1","geo_exit.list","-server-selection first"]) {
+    for (const key of ["--skip-d2k","latest.json","-awg","awg.json","0600","OPERA_SCOPE=geo","OPERA_SCOPE=all","OPERA_VIA_WARP=1","geo_exit.list","-server-selection first"]) {
       assert.ok(guide.includes(key),file+" -> "+key);
     }
     assert.doesNotMatch(intro, /--takeover-usque|opera-last\.log|GOMEMLIMIT|scripts\/build-release\.sh/);
@@ -2787,7 +2941,9 @@ test("all five guides use the packaged version, the same installation commands a
                         "country-dark", "country-light", "country-mobile", "country-rtl",
                         "expert-mobile", "mobile-fa", "snow-globe-dark", "snow-globe-light", "snow-globe-shake",
                         "winter-d2k", "probe-cs2", "probe-fa",
-                        "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl"]) {
+                        "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl",
+                        "awg-home-dark", "awg-home-light", "awg-transport-dark", "awg-transport-light",
+                        "d2k-single", "d2k-all", "opera-dns-cache"]) {
       const shot = "docs/screenshots/" + name + ".png";
       assert.ok(guide.includes(shot) && fs.existsSync(path.join(__dirname, "..", shot)), file + " -> " + shot);
     }

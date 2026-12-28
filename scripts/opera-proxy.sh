@@ -288,7 +288,7 @@ fsr_opera_status() {
     "$_op_installed" "$OPERA_ENABLED" "$_op_running" "$OPERA_REGION" "$_op_active" "$OPERA_AUTO_FALLBACK" "$_op_auto"
   printf '"tun_installed":%s,"tun_up":%s,"tun_iface":"opera0","mode":"%s",' \
     "$_op_tun_installed" "$_op_tun_up" "$_op_mode"
-  _op_scope="$OPERA_SCOPE" _op_via=false _op_ready=false _op_routed=0
+  _op_scope="$OPERA_SCOPE" _op_via=false _op_ready=false _op_routed=0 _op_cached=""
   _op_hosts="$(fsr_geo_domains)" || _op_hosts=""
   _op_count="$(printf '%s\n' "$_op_hosts" | awk 'NF {n++} END {print n+0}')"
   if [ "$_op_running" = true ]; then
@@ -297,12 +297,14 @@ fsr_opera_status() {
       if fsr_opera_split; then _op_scope=geo; else _op_scope=all; fi
       if _op_live="$(fsr_geo_live)"; then
         _op_ready=true
+        if [ "$_op_scope" = geo ]; then _op_cached="$(fsr_geo_last_good "$_op_live")" || _op_cached=""; fi
         _op_routed="$(printf '%s\n' "$_op_live" | awk 'NF {n++} END {print n+0}')"
       fi
     fi
   fi
   printf '"scope":"%s","effective_scope":"%s","via_warp":%s,"routes_ready":%s,"geo_count":%s,"geo_routed":%s,' \
     "$OPERA_SCOPE" "$_op_scope" "$_op_via" "$_op_ready" "$_op_count" "$_op_routed"
+  printf '"geo_dns_last_success":%s,' "${_op_cached:-null}"
   fsr_opera_diagnostics
   printf '}'
 }

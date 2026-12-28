@@ -76,8 +76,11 @@ if (
   printf '%s\n' old.example fast.example gone.example > "$list"
   tick=100; fsr_geo_refresh || exit 1
   printf '%s\n' old.example fast.example new.example > "$list"
-  for tick in 160 220; do
+  [ -z "$(fsr_geo_last_good old.example)" ] || exit 1
+  for tick in 160 165 220; do
     fsr_geo_refresh || exit 1
+    [ "$(fsr_geo_last_good old.example)" = 100 ] &&
+      [ -z "$(fsr_geo_last_good fast.example)" ] && [ -z "$(fsr_geo_last_good gone.example)" ] || exit 1
     grep -qx 'old.example 93.184.216.31' "$cache" &&
       grep -qx 'old.example 93.184.216.32' "$cache" &&
       grep -qx 'fast.example 93.184.216.34' "$cache" || exit 1
@@ -85,6 +88,7 @@ if (
     [ "$(fsr_geo_addresses | sort | tr '\n' ' ')" = '93.184.216.31 93.184.216.32 93.184.216.34 ' ] || exit 1
   done
   tick=280; fsr_geo_refresh || exit 1
+  [ -z "$(fsr_geo_last_good old.example)" ] && grep -qx '#dns old.example 280 0' "$cache" || exit 1
   grep -qx 'old.example 93.184.216.38' "$cache" || exit 1
   [ "$(grep -c '^old\.example ' "$cache")" = 1 ] || exit 1
   : > "$list"; fsr_geo_refresh && [ ! -e "$cache" ]
@@ -473,6 +477,46 @@ if (
   [ -e "$fixtures/checkpoint" ] && [ -z "$(ls -A "$FSR_RUN")" ]
 ); then ok "Updater lock, wrong/missing/duplicate SHA-256, failed checkpoint and cleanup"; else fail "Updater guard"; fi
 
+# Exercise the installer's real fetch/verification/extraction path with a
+# local checksum fixture. Nothing outside the test tree is executed.
+if (
+  SRC_DIR="$ROOT_DIR"
+  FSR_RUN="$TMP_TEST/d2k-installer"
+  mkdir -p "$FSR_RUN/scripts" || exit 1
+  sed -n '/^install_d2k() (/,/^)/p' "$ROOT_DIR/install.sh" > "$FSR_RUN/stage"
+  . "$FSR_RUN/stage"
+  D2K_ARCH=arm64; INSTALL_DISK="$FSR_RUN"
+  install_free_kb() { echo 80000; }
+  jq() { "$TEST_JQ" "$@"; }
+  fsr_d2k_present() { [ -s "$FSR_RUN/called" ]; }
+  d2k_path_occupied() { return 1; }
+  cat > "$FSR_RUN/scripts/install.sh" <<'D2K'
+#!/bin/sh
+[ "$D2K_SOURCE" = local ] && [ "$D2K_RELEASE_ID" = d2k-fixture ] || exit 1
+echo called > "$D2K_LOCAL/../../called"
+D2K
+  (cd "$FSR_RUN" && tar -czf file.tar.gz scripts/install.sh) || exit 1
+  curl() {
+    while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
+    case "$3" in
+      https://github.com/necronicle/d2k/releases/latest/download/latest.json)
+        printf '{"release_id":"%s","assets":{"arm64":{"sha256":"%s"}}}\n' "$release" "$check" > "$2" ;;
+      https://github.com/necronicle/d2k/releases/download/d2k-fixture/d2k-arm64.tar.gz)
+        cp "$FSR_RUN/file.tar.gz" "$2" ;;
+      *) return 1 ;;
+    esac
+  }
+  release=d2k-fixture
+  check="$(printf '%064d' 0)"
+  if install_d2k 2>/dev/null || fsr_d2k_present; then exit 1; fi
+  check="$(sha256sum "$FSR_RUN/file.tar.gz" | awk '{print $1}')"
+  release=../wrong
+  if install_d2k 2>/dev/null || fsr_d2k_present; then exit 1; fi
+  release=d2k-fixture
+  install_d2k && fsr_d2k_present || exit 1
+  for path in "$FSR_RUN"/d2k.*; do [ ! -d "$path" ] || exit 1; done
+); then ok "D2K pinned release, required SHA-256, local archive and cleanup"; else fail "D2K release installer"; fi
+
 # 23. Portable listing fixtures. CI also runs the CGI against real TARs and ZIPs.
 if (
   UPD_WORK="$TMP_TEST/listings"
@@ -730,6 +774,22 @@ if (
   sleep 2
   [ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/fired" ]
 ); then ok "Rollback timer preserves the pending token during an update"; else fail "Timer during update"; fi
+
+# Even a valid CSRF/arm token cannot confirm a dead AWG path or replace
+# that timer with a different mutation. Exercise the real timeout body.
+if (
+  FSR_RUN="$TMP_TEST/awg-timer"
+  mkdir "$FSR_RUN" || exit 1
+  cp "$ROOT_DIR/scripts/rollback-arm.sh" "$FSR_RUN/" || exit 1
+  printf '#!/bin/sh\necho "$*" > "$FSR_RUN/fired"\n' > "$FSR_RUN/rollback.sh"
+  chmod 755 "$FSR_RUN/rollback.sh"
+  arm() { FSR_LIB="$ROOT_DIR/scripts/lib.sh" sh "$FSR_RUN/rollback-arm.sh" "$@"; }
+  pending="$(arm arm cp-masque 2 awg)" || exit 1
+  if arm confirm "$pending" || arm arm another 10; then exit 1; fi
+  [ -f "$FSR_RUN/arm.state" ] || exit 1
+  sleep 3
+  [ ! -f "$FSR_RUN/arm.state" ] && grep -qx 'cp-masque awg' "$FSR_RUN/fired"
+); then ok "AWG trial rejects early confirmation and rolls back to MASQUE"; else fail "AWG timer"; fi
 
 # 33. Never publish an incomplete or empty checkpoint, even with globbing off.
 if (
@@ -1275,6 +1335,7 @@ if (
     fsr_warp_process_pid() { echo 223; }
     fsr_warp_link_up() { return 0; }
     fsr_warp_cli_running() { return 1; }
+    fsr_awg_running() { return 1; }
     fsr_exit_wait 222 960 && ! fsr_exit_wait 222 952
   ) || exit 1
   if fsr_exit_owner 44332; then exit 1; fi
@@ -1284,6 +1345,13 @@ if (
     printf '%s\0' "$opt" other >> "$target"
     if fsr_warp_running true; then exit 1; fi
   done
+  printf '%s\0' "$FSR_SBIN/warp-cli" -awg -config "$FSR_USQUE_DIR/awg.json" \
+    -tun "$USQUE_IFACE" -status-file "$FSR_RUN/usque-loc" -route-hook "$FSR_SCRIPTS/warp-country.sh" > "$target"
+  fsr_awg_running && fsr_warp_running true && fsr_exit_owner 44331 &&
+    [ "$(fsr_warp_active_transport)" = awg ] || exit 1
+  if fsr_warp_cli_running || fsr_warp_active_sni; then exit 1; fi
+  printf '%s\0' -config other >> "$target"
+  if fsr_warp_running true || fsr_awg_running || fsr_exit_owner 44331; then exit 1; fi
   printf '%s\0' /other/warp-cli -tun "$USQUE_IFACE" > "$target"
   ! fsr_warp_running true
 ); then ok "Owned permanent warp-cli PID, preview and foreign process isolation"; else fail "warp-cli PID ownership"; fi

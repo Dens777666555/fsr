@@ -5,6 +5,7 @@
 #   sh install.sh --adopt    (use an existing tunnel, leave its binary and service alone)
 #   sh install.sh --takeover-usque (Entware CLI, back up and replace S97usque)
 #   sh install.sh --dry-run  (read-only inventory & action plan simulation — changes NOTHING)
+#   sh install.sh --skip-d2k (do not install missing D2K)
 set -e
 PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -14,14 +15,16 @@ ADOPT=0
 TAKEOVER=0
 DRY_RUN=0
 ALLOW_UNVERIFIED=0
+SKIP_D2K=0
 for arg in "$@"; do
   case "$arg" in
     --adopt) ADOPT=1 ;;
     --takeover-usque) TAKEOVER=1 ;;
     --dry-run) DRY_RUN=1 ;;
+    --skip-d2k) SKIP_D2K=1 ;;
     --allow-unverified) ALLOW_UNVERIFIED=1 ;;
     --help|-h)
-      echo "Usage: $0 [--adopt | --takeover-usque] [--dry-run] [--allow-unverified]"
+      echo "Usage: $0 [--adopt | --takeover-usque] [--dry-run] [--skip-d2k] [--allow-unverified]"
       exit 0
       ;;
     *) echo "[FSR] Неизвестный аргумент: $arg" >&2; exit 1 ;;
@@ -46,15 +49,6 @@ if [ "${FSR_SELF_UPDATE:-0}" = 1 ]; then
     { [ -d "$FSR_RUN/update.lock" ] || [ -d "$FSR_RUN/updater.lock" ]; } ||
     die "Обновление панели требует действующей установки FSR и блокировки обновления."
   PANEL_UPDATE=1
-  # Older updaters already own the directory but do not pass a receipt.
-  # Borrow it only for this installer, leaving its release to the updater.
-  if [ "$DRY_RUN" = 0 ] && ! fsr_in_operation; then
-    held="$FSR_RUN/update.lock"
-    [ -d "$held" ] || held="$FSR_RUN/updater.lock"
-    [ ! -L "$held" ] && fsr_lock_receipt "$held" || die "Не удалось подтвердить блокировку обновления."
-    trap 'rm -f "$FSR_LOCK_RECEIPT"' 0
-    trap 'exit 1' HUP INT TERM
-  fi
 fi
 
 echo "=============================================="
@@ -74,20 +68,151 @@ LAN_SUB="$(fsr_detect_lan_subnet "$LAN_IFACE")"
 EXT_DNS="$(fsr_detect_ext_dns)"
 MISSING_PKGS=""
 USQ_LATEST=""
-echo "[1/5] $MODEL | arch=$ARCH | RAM=${RAM_MB} МБ | $PROFILE (GOMEMLIMIT=${GOMEM}MiB)"
+# BusyBox df -P keeps long device names on a single line. Available
+# space is reported in KiB, on the filesystem that actually receives writes.
+install_free_kb() {
+  LC_ALL=C df -kP "$1" 2>/dev/null | awk '
+    NR>1 && $4 ~ /^[0-9]+$/ { free=$4 }
+    END { if (free=="") exit 1; print free }'
+}
+
+INSTALL_DISK="$FSR_DISK"
+if [ "$FSR_PLATFORM" = openwrt ]; then
+  PLATFORM_NAME=OpenWrt
+  [ ! -d /overlay ] || INSTALL_DISK=/overlay
+else
+  PLATFORM_NAME="Keenetic / Entware"
+fi
+FREE_KB="$(install_free_kb "$INSTALL_DISK")" || die "Не удалось проверить свободное место на $INSTALL_DISK."
+RAM_FREE="$(awk '/^MemFree:/ { print int($2/1024); exit }' /proc/meminfo 2>/dev/null)" || RAM_FREE=""
+echo "[1/5] $PLATFORM_NAME ($FSR_PKG_MGR) | $MODEL | arch=$ARCH"
+echo "      RAM=${RAM_MB} МБ, свободно: ${RAM_FREE:-?} МБ | $INSTALL_DISK: $((FREE_KB / 1024)) МБ свободно"
+echo "      Профиль: $PROFILE (GOMEMLIMIT=${GOMEM}MiB)"
+# A dry run can still show the full component plan on a small target.
+check_install_space() {
+  [ "$FREE_KB" -ge 20480 ] || die "Недостаточно места на $INSTALL_DISK: нужно не менее 20 МБ. Установка остановлена до записи файлов."
+}
+[ "$DRY_RUN" = 1 ] || check_install_space
+
 D2K_ENABLED=0
 D2K_STATE="не установлен"
-D2K_ACTION="пропустить (устанавливается отдельно)"
-if fsr_d2k_present; then
-  D2K_ENABLED=1
-  D2K_CUR="$(head -c 80 /opt/d2k/release-id 2>/dev/null | tr -dc 'A-Za-z0-9._-')" || D2K_CUR=""
-  D2K_STATE="${D2K_CUR:-обнаружен}"
-  D2K_ACTION="подхватить без изменений"
-fi
+D2K_ARCH=""
+case "$ARCH" in
+  arm64|mips) D2K_ARCH="$ARCH" ;;
+  armv7) D2K_ARCH=arm ;;
+  mipsle) D2K_ARCH=mipsel ;;
+esac
+
+d2k_path_occupied() {
+  for _entry in /opt/d2k /opt/etc/init.d/S99d2k /etc/init.d/d2k /tmp/d2k/live.json; do
+    if [ -e "$_entry" ] || [ -L "$_entry" ]; then return 0; fi
+  done
+  return 1
+}
+
+smartdns_exists() {
+  command -v smartdns >/dev/null 2>&1 && return 0
+  for _sd_path in /etc/config/smartdns /etc/init.d/smartdns /opt/etc/smartdns /opt/etc/init.d/S38smartdns; do
+    if [ -e "$_sd_path" ] || [ -L "$_sd_path" ]; then return 0; fi
+  done
+  return 1
+}
+
+plan_stack() {
+  D2K_INSTALL=0
+  if fsr_d2k_present; then
+    D2K_ENABLED=1
+    D2K_CUR="$(head -c 80 /opt/d2k/release-id 2>/dev/null | tr -dc 'A-Za-z0-9._-')" || D2K_CUR=""
+    D2K_STATE="${D2K_CUR:-обнаружен}"
+    D2K_ACTION="подхватить без изменений"
+  elif [ "$SKIP_D2K" = 1 ]; then
+    D2K_ACTION="пропустить (--skip-d2k)"
+  elif [ "$ADOPT" = 1 ] || [ "$TAKEOVER" = 1 ] || [ "$PANEL_UPDATE" = 1 ]; then
+    D2K_ACTION="пропустить (сохранение служб)"
+  elif d2k_path_occupied; then
+    D2K_ACTION="предупреждение: путь D2K занят, пропускаю"
+  elif [ -z "$D2K_ARCH" ]; then
+    D2K_ACTION="предупреждение: нет сборки для $ARCH, пропускаю"
+  else
+    D2K_ACTION="установить d2k-$D2K_ARCH.tar.gz (SHA-256 из latest.json)"
+    D2K_INSTALL=1
+  fi
+
+  SMART_INSTALL=0
+  if [ "$DNS_OWNER" = foreign ]; then
+    DNS_ACTION="порт $DNS_PORT занят другой службой, режим external"
+  elif [ "$NEW_CONF" != 1 ] || [ "$ADOPT" = 1 ] || [ "$TAKEOVER" = 1 ]; then
+    DNS_ACTION="сохранить настройки"
+  elif smartdns_exists; then
+    DNS_ACTION="SmartDNS уже есть, не изменять"
+  elif [ "$DNS_OWNER" != free ]; then
+    DNS_ACTION="не удаётся проверить порт $DNS_PORT, пропустить"
+  else
+    SMART_INSTALL=1
+    DNS_ACTION="установить через $FSR_PKG_MGR, изолированный порт $DNS_PORT"
+  fi
+  [ -z "$EXT_DNS" ] || DNS_ACTION="$DNS_ACTION (сохранить внешний DNS $EXT_DNS)"
+  if [ "$ADOPT" = 1 ]; then
+    USQ_ACTION="сохранить службу и профиль (--adopt)"
+  elif [ -z "${USQ_ACTION:-}" ]; then
+    if fsr_usque_owned; then USQ_ACTION="сохранить профиль FSR"
+    else USQ_ACTION="установить usque $ARCH (SHA-256), зарегистрировать WARP"; fi
+  fi
+}
+
+# The manifest selects an immutable release, never an arbitrary URL or
+# command. Use the upstream offline installer only after checking every file.
+install_d2k() (
+  umask 077
+  . "$SRC_DIR/scripts/updater.sh"
+  UPD_WORK="$(mktemp -d "$FSR_RUN/d2k.XXXXXX")" || exit 1
+  trap 'rm -rf "$UPD_WORK"' 0
+  trap 'exit 1' HUP INT TERM
+  asset="d2k-$D2K_ARCH.tar.gz"
+  UPD_URL=https://github.com/necronicle/d2k/releases/latest/download
+  fsr_update_download latest.json 131072 15 || exit 1
+  tag="$(jq -ser 'select(length==1) | .[0].release_id | strings' "$UPD_WORK/latest.json")" || exit 1
+  case "$tag" in ''|*[!a-zA-Z0-9_-]*|-*) exit 1 ;; esac
+  [ "${#tag}" -le 96 ] || exit 1
+  digest="$(jq -er --arg arch "$D2K_ARCH" '.assets[$arch].sha256 | strings' "$UPD_WORK/latest.json")" || exit 1
+  case "$digest" in *[!a-fA-F0-9]*) exit 1 ;; esac
+  [ "${#digest}" = 64 ] || exit 1
+  printf '%s  %s\n' "$digest" "$asset" > "$UPD_WORK/digest" || exit 1
+  UPD_URL="https://github.com/necronicle/d2k/releases/download/$tag"
+  [ "$(install_free_kb "$FSR_RUN")" -ge 20480 ] || exit 1
+  fsr_update_download "$asset" 12582912 90 || exit 1
+  fsr_update_verify "$asset" digest || { echo "[FSR] D2K: ошибка SHA-256." >&2; exit 1; }
+  fsr_update_tar_safe "$UPD_WORK/$asset" d2k || exit 1
+  # Reserve space for the package manager, WARP and FSR as well as
+  # upstream's own temporary workspace. /tmp may be RAM-backed.
+  size="$(awk '{n+=$3} END {print int(n/1024)+1}' "$UPD_WORK/members")" || exit 1
+  [ "$(install_free_kb "$INSTALL_DISK")" -ge "$((size + 20480))" ] &&
+    [ "$(install_free_kb "$FSR_RUN")" -ge "$((size + 16384))" ] ||
+    { echo "[FSR] Мало места для распаковки D2K." >&2; exit 1; }
+  tree="$UPD_WORK/release"
+  mkdir "$tree" && tar -xzf "$UPD_WORK/$asset" -C "$tree" &&
+    [ -s "$tree/scripts/install.sh" ] && sh -n "$tree/scripts/install.sh" || exit 1
+  rm -f "$UPD_WORK/$asset"
+  ! fsr_d2k_present && ! d2k_path_occupied || exit 1
+  env -i PATH="$PATH" D2K_SOURCE=local D2K_LOCAL="$tree" D2K_RELEASE_ID="$tag" \
+    sh "$tree/scripts/install.sh" </dev/null && fsr_d2k_present
+)
+
+install_smartdns() {
+  [ "$SMART_INSTALL" = 1 ] || return 0
+  # Recheck after D2K and dependency installation. Never take over a
+  # package, an existing service, a system resolver or another listener.
+  if smartdns_exists || fsr_pkg_installed smartdns; then return 0
+  else [ "$?" = 1 ] || return 1; fi
+  [ "$(fsr_smartdns_state)" = free ] || return 1
+  if [ -z "$MISSING_PKGS" ]; then fsr_pkg_update >/dev/null 2>&1 || return 1; fi
+  fsr_pkg_install smartdns && command -v smartdns >/dev/null 2>&1 || return 1
+  if [ -z "$EXT_DNS" ] && [ "$(fsr_smartdns_state)" = free ]; then SMART_LOCAL=1; fi
+}
 
 install_deps() {
   [ -n "$MISSING_PKGS" ] || return 0
-  echo "[3/5] Устанавливаю:$MISSING_PKGS"
+  echo "[FSR] Устанавливаю зависимости:$MISSING_PKGS"
   fsr_pkg_update >/dev/null 2>&1 || die "Не удалось обновить список пакетов $FSR_PKG_MGR."
   for pkg in $MISSING_PKGS; do
     fsr_pkg_install "$pkg" || die "Не удалось установить $pkg через $FSR_PKG_MGR."
@@ -148,16 +273,14 @@ inventory_openwrt() {
     [ -c /dev/net/tun ] || MISSING_PKGS="$MISSING_PKGS kmod-tun"
     command -v unzip >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS unzip"
   fi
-  echo "[2/5] LAN=$LAN_IFACE $LAN_IP ($LAN_SUB) | DNS=${EXT_DNS:-system} | procd + uhttpd + nftables"
+  echo "      LAN=$LAN_IFACE $LAN_IP ($LAN_SUB) | procd + uhttpd + nftables"
   echo "      --adopt=$ADOPT | Пакеты ($FSR_PKG_MGR):${MISSING_PKGS:- нет недостающих}"
-  echo "      D2K — $D2K_STATE, $D2K_ACTION"
   # Package installation follows the read-only checks and backup.
 }
 
 inventory_entware() {
   [ -n "$LAN_IP" ] || LAN_IP="192.168.1.1"
-  OPT_FREE_MB="$(df -k /opt 2>/dev/null | awk 'NR==2 {printf "%d", int($4/1024)}' || echo 0)"
-  echo "      LAN=$LAN_IP ($LAN_SUB) | свободно в /opt: ${OPT_FREE_MB} МБ"
+  echo "      LAN=$LAN_IP ($LAN_SUB)"
   for pkg in lighttpd lighttpd-mod-cgi jq curl ca-bundle; do
     if fsr_pkg_installed "$pkg"; then
       continue
@@ -167,24 +290,20 @@ inventory_entware() {
     fi
   done
 
-  USQ_STATE="не установлен"
   USQ_ACTION="скачать $ARCH (с проверкой SHA-256) + WARP + S97usque"
-  if [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  if [ "$DRY_RUN" = 0 ] && [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     USQ_LATEST="$(curl -q -s --proto '=https' --proto-redir '=https' -m 4 -H 'User-Agent: FSR-Installer' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null || true)"
   fi
   if [ "$TAKEOVER" = 1 ]; then
-    USQ_STATE="существующий usque"
     USQ_ACTION="--takeover-usque: бэкап S97usque и fsr.conf в $FSR_BACKUP, передача S97usque под управление FSR. Бинарник и профиль сохраняются."
   elif [ "$ADOPT" = 1 ]; then
-    USQ_STATE="внешнее управление"
     USQ_ACTION="сохранить бинарник, профиль и службу"
   elif [ -x /opt/sbin/usque ] && fsr_usque_owned; then
     USQ_CUR="$(/opt/sbin/usque version 2>/dev/null | awk 'NR==1 {print $NF; exit}' | tr -d '\r\n')"
-    USQ_STATE="${USQ_CUR:-установлен}"
     if [ -n "$USQ_LATEST" ] && [ -n "$USQ_CUR" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; then
       USQ_ACTION="обновить бинарник $USQ_CUR -> $USQ_LATEST (SHA-256, config.json сохранится)"
     elif [ -x /opt/etc/init.d/S97usque ]; then
-      USQ_ACTION="пропустить (актуален)"
+      USQ_ACTION="сохранить профиль и проверить обновление usque ${USQ_CUR:-при установке}"
     else
       USQ_ACTION="создать S97usque и маршруты FSR"
     fi
@@ -194,31 +313,7 @@ inventory_entware() {
      { [ ! -x "$FSR_USQUE_BIN" ] || { [ -n "$USQ_LATEST" ] && [ -n "${USQ_CUR:-}" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; }; }; then
     command -v unzip >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS unzip"
   fi
-  SDNS_VER="$(fsr_pkg_version smartdns)" || SDNS_VER=""
-  if [ "$TAKEOVER" = 1 ]; then
-    DNS_STATE="текущие настройки"
-    DNS_ACTION="сохранить без изменений"
-  elif [ "$DNS_OWNER" = foreign ]; then
-    DNS_STATE="порт $DNS_PORT занят другой службой"
-    DNS_ACTION="external (без управления чужой службой)"
-  elif [ -n "$EXT_DNS" ]; then
-    DNS_STATE="внешний DNS ($EXT_DNS)"
-    DNS_ACTION="подхватить в режиме external (AdGuard не трогаем)"
-  elif [ -n "$SDNS_VER" ]; then
-    DNS_STATE="локальный SmartDNS $SDNS_VER"
-    DNS_ACTION="подхватить локальный SmartDNS"
-  else
-    DNS_STATE="системный NDM"
-    DNS_ACTION="оставить в режиме standby"
-  fi
-
-
-  echo ""
-  echo "[2/5] Сводка опроса роутера:"
   echo "  • Зависимости : $([ -n "$MISSING_PKGS" ] && echo "доустановить:$MISSING_PKGS" || echo "все установлены (пропуск)")"
-  echo "  • D2K (DPI)   : $D2K_STATE  -->  $D2K_ACTION"
-  echo "  • usque (WARP): $USQ_STATE  -->  $USQ_ACTION"
-  echo "  • DNS/SmartDNS: $DNS_STATE  -->  $DNS_ACTION"
   echo "  • Режим       : $([ "$ADOPT" = "1" ] && echo "бережный --adopt" || echo "полная установка")"
   if ! fsr_probe_udp_tool >/dev/null; then
     echo "  • Для проверки WARP по UDP можно установить netcat (opkg install netcat) или socat (opkg install socat)."
@@ -350,7 +445,7 @@ if [ "$PANEL_UPDATE" = 0 ]; then
   if [ "$TAKEOVER" = 1 ]; then
     TAKEOVER_STATE="$(takeover_check)" || die "Проверьте S97usque, профиль, активный PID и блокировку отката. При неоднозначном PID остановите внешний usque вручную."
   elif ! fsr_usque_owned; then
-    for _existing in "$FSR_USQUE_BIN" "$FSR_USQUE_DIR/config.json" "$FSR_USQUE_DIR/routes.sh" \
+    for _existing in "$FSR_USQUE_BIN" "$FSR_USQUE_DIR/config.json" "$FSR_USQUE_DIR/awg.json" "$FSR_USQUE_DIR/routes.sh" \
         "$FSR_USQUE_DIR/on-connect.sh" "$FSR_USQUE_DIR/on-disconnect.sh"; do
       if [ -e "$_existing" ] || [ -L "$_existing" ]; then ADOPT=1; fi
     done
@@ -364,14 +459,32 @@ DNS_PORT="$(fsr_load_conf; fsr_smartdns_port)"
 DNS_OWNER="$(SMARTDNS_PORT="$DNS_PORT" fsr_smartdns_state)"
 if [ "$FSR_PLATFORM" = openwrt ]; then
   inventory_openwrt
-  if [ "$DNS_OWNER" = foreign ]; then echo "      DNS: порт $DNS_PORT занят другой службой, режим external"; fi
 elif [ "$PANEL_UPDATE" != 1 ]; then
   inventory_entware
 fi
 
+plan_stack
+echo "      План установки:"
+echo "  • D2K — $D2K_STATE, $D2K_ACTION"
+echo "  • SmartDNS — $DNS_ACTION"
+echo "  • WARP — $USQ_ACTION"
+echo "  • Панель FSR $FSR_VERSION — $FSR_HTTPD, $FSR_SHARE"
 if [ "$DRY_RUN" = "1" ]; then
+  check_install_space
   echo "[DRY-RUN] Проверка завершена успешно. Ни один файл и ни одна служба не изменены."
   exit 0
+fi
+
+if [ "$PANEL_UPDATE" = 1 ]; then
+  # Older updaters already own the directory but do not pass a receipt.
+  # Borrow it only for this installer, leaving its release to the updater.
+  if [ "$DRY_RUN" = 0 ] && ! fsr_in_operation; then
+    held="$FSR_RUN/update.lock"
+    [ -d "$held" ] || held="$FSR_RUN/updater.lock"
+    [ ! -L "$held" ] && fsr_lock_receipt "$held" || die "Не удалось подтвердить блокировку обновления."
+    trap 'rm -f "$FSR_LOCK_RECEIPT"' 0
+    trap 'exit 1' HUP INT TERM
+  fi
 fi
 
 # The very first snapshot contains the chosen defaults, not an empty folder.
@@ -387,10 +500,11 @@ seed_initial() (
   if [ "$DNS_OWNER" = foreign ]; then
     fsr_set_conf SMARTDNS_MODE external && fsr_set_conf MOD_SMARTDNS 0 || exit 1
   fi
+  fsr_set_conf MOD_D2K "$D2K_ENABLED" || exit 1
   if [ "$FSR_PLATFORM" = openwrt ]; then
-    fsr_set_conf MOD_D2K "$D2K_ENABLED" && fsr_set_conf USQUE_TRANSPORT auto || exit 1
+    fsr_set_conf USQUE_TRANSPORT auto || exit 1
   elif [ "$PROFILE" = lite ] || [ "$PROFILE" = standard ]; then
-    fsr_set_conf TG_BACKEND usque && fsr_set_conf MOD_D2K 1 || exit 1
+    fsr_set_conf TG_BACKEND usque || exit 1
   fi
   [ -d "$FSR_PRESETS" ] || FSR_PRESETS="$SRC_DIR/etc/presets"
   fsr_backup_create initial "Исходная конфигурация FSR" "${1:-}"
@@ -434,58 +548,20 @@ else
 fi
 
 
-# 4. Deploy FSR files
-echo "[4/5] Устанавливаю файлы FSR..."
-for script in "$SRC_DIR/scripts/"*.sh; do
-  [ "${script##*/}" = build-release.sh ] || cp -f "$script" "$FSR_SCRIPTS/"
-done
-chmod 755 "$FSR_SCRIPTS/"*.sh
-[ -x "$FSR_SCRIPTS/updater.sh" ] || die "Скрипт updater.sh не установлен."
-[ -x "$FSR_SCRIPTS/warp-country.sh" ] || die "Скрипт warp-country.sh не установлен."
-[ -x "$FSR_SCRIPTS/warp-probe.sh" ] || die "Скрипт warp-probe.sh не установлен."
-cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/i18n.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" "$FSR_WWW/"
-cp -f "$SRC_DIR/www/cgi-bin/api.cgi" "$FSR_WWW/cgi-bin/api.cgi"
-chmod 755 "$FSR_WWW/cgi-bin/api.cgi"
-if [ "$FSR_PLATFORM" = openwrt ]; then
-  cp -f "$SRC_DIR/etc/init.d/fsr.openwrt" "$FSR_INIT"
-else
-  cp -f "$SRC_DIR/etc/lighttpd.conf.template" "$FSR_ETC/lighttpd.conf.template"
-  cp -f "$SRC_DIR/etc/init.d/S96fsr" "$FSR_INIT"
-  if [ -d /opt/etc/ndm/netfilter.d ]; then
-    cp -f "$SRC_DIR/etc/ndm/114-fsr-fw.sh" /opt/etc/ndm/netfilter.d/114-fsr-fw.sh
-    chmod +x /opt/etc/ndm/netfilter.d/114-fsr-fw.sh
+echo "[2/5] D2K — $D2K_ACTION"
+if [ "$D2K_INSTALL" = 1 ]; then
+  if install_d2k; then
+    D2K_ENABLED=1
+    echo "      D2K установлен, SHA-256 подтверждён."
+  else
+    echo "[FSR] Внимание: D2K не установлен. Проверьте сеть, свободное место и выпуск. Продолжаю установку." >&2
   fi
 fi
-cp -f "$SRC_DIR/bin/fsr" "$FSR_BIN/fsr"
-cp -f "$SRC_DIR/uninstall.sh" "$FSR_SHARE/uninstall.sh"
-chmod 755 "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE/uninstall.sh"
 
-for f in telegram.list youtube.list iptv.list exclude_clients.list custom.list geo_exit.list; do
-  if [ ! -f "$FSR_PRESETS/$f" ] && [ -f "$SRC_DIR/etc/presets/$f" ]; then
-    [ ! -L "$FSR_PRESETS/$f" ] || die "Небезопасный путь к списку $f."
-    cp "$SRC_DIR/etc/presets/$f" "$FSR_PRESETS/$f" || die "Не удалось сохранить $f."
-    [ "$f" != geo_exit.list ] || chmod 600 "$FSR_PRESETS/$f"
-  fi
-done
-
-if [ "$NEW_CONF" = 1 ]; then
-  fsr_restore_file "$FSR_BACKUP/initial/fsr.conf" "$FSR_CONF" 600 || die "Не удалось записать настройки FSR."
-  fsr_load_conf
-  if [ "$ROUTE_TABLE" != "$CHOSEN_RT" ]; then
-    fsr_set_conf ROUTE_TABLE "$CHOSEN_RT" || die "Не удалось сохранить номер таблицы $CHOSEN_RT."
-    fsr_load_conf
-  fi
-  [ "$ROUTE_TABLE" = "$CHOSEN_RT" ] || die "Не удалось сохранить номер таблицы $CHOSEN_RT."
-fi
-
-echo "[5/5] Применяю конфигурацию компонентов..."
-if [ "$TAKEOVER" = 0 ] && [ "$PANEL_UPDATE" = 0 ] && [ -n "$EXT_DNS" ] && { [ "$FSR_PLATFORM" != openwrt ] || [ "$NEW_CONF" = 1 ]; }; then
-  fsr_set_conf SMARTDNS_MODE "external"
-  fsr_set_conf EXTERNAL_DNS_IP "$EXT_DNS"
-fi
-
-if [ "$TAKEOVER" = 0 ] && [ "$PANEL_UPDATE" = 0 ] && [ "$DNS_OWNER" = foreign ]; then
-  (fsr_load_conf && fsr_dns_park) || die "Не удалось сохранить безопасный режим DNS."
+echo "[3/5] SmartDNS — $DNS_ACTION"
+SMART_LOCAL=0
+if ! install_smartdns; then
+  echo "[FSR] Внимание: SmartDNS недоступен, сохраняю текущий DNS." >&2
 fi
 
 install_usque() {
@@ -509,6 +585,14 @@ install_usque() {
     SUMS_URL="$(printf '%s' "$REL_JSON" | jq -r '.assets[] | select(.name == "checksums.txt") | .browser_download_url' | head -n 1 || true)"
 
     case "$USQUE_NAME" in *[!A-Za-z0-9._-]*) die "Недопустимое имя файла usque." ;; esac
+    # An unrecognised CPU may still have a release upstream. Try the
+    # official catalogue, but do not prevent the panel from being installed
+    # when neither project publishes a build for this CPU.
+    if [ -z "$D2K_ARCH" ] && [ -z "$USQUE_NAME" ] && [ ! -e "$FSR_USQUE_BIN" ] &&
+       printf '%s' "$REL_JSON" | jq -e '.assets | type == "array" and length > 0' >/dev/null 2>&1; then
+      echo "[FSR] Внимание: нет сборки usque для $ARCH. Продолжаю установку панели без WARP." >&2
+      return 0
+    fi
     if [ -n "$USQUE_URL" ] && [ -n "$USQUE_NAME" ]; then
       command -v unzip >/dev/null 2>&1 || die "Для распаковки usque нужен unzip."
       fsr_ensure_run_dir
@@ -543,9 +627,18 @@ install_usque() {
       if [ "$SHA_OK" = "1" ]; then
         # Extract only the named executable, even on BusyBox unzip without -Z.
         if unzip -p "$TMP_U/$USQUE_NAME" usque > "$TMP_U/usque" && [ -s "$TMP_U/usque" ]; then
-          cp "$TMP_U/usque" "$FSR_USQUE_BIN.new"
-          chmod 755 "$FSR_USQUE_BIN.new"
-          mv -f "$FSR_USQUE_BIN.new" "$FSR_USQUE_BIN"
+          # Packages and optional components may have consumed flash
+          # since preflight. Account for a second copy on upgrades.
+          _usq_kb="$(wc -c < "$TMP_U/usque" | awk '{print int($1/1024)+1}')"
+          [ "$(install_free_kb "$INSTALL_DISK")" -ge "$((_usq_kb+2048))" ] ||
+            { rm -rf "$TMP_U"; die "Недостаточно места для usque и панели FSR."; }
+          _usq_tmp="$(mktemp "$FSR_USQUE_BIN.XXXXXX")" || { rm -rf "$TMP_U"; exit 1; }
+          if ! cp "$TMP_U/usque" "$_usq_tmp" || ! chmod 755 "$_usq_tmp" ||
+             ! mv -f "$_usq_tmp" "$FSR_USQUE_BIN"; then
+            rm -f "$_usq_tmp"
+            rm -rf "$TMP_U"
+            die "Не удалось установить usque."
+          fi
           # Reusing a pre-existing executable never transfers ownership.
           _owner="$(mktemp "$FSR_ETC/usque.owned.XXXXXX")"
           printf 'Managed by FSR\n' > "$_owner"
@@ -587,6 +680,73 @@ install_usque() {
   fi
 }
 
+echo "[4/5] WARP — $USQ_ACTION"
+if [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] && [ "$PANEL_UPDATE" = 0 ]; then
+  if [ "$FSR_PLATFORM" = openwrt ]; then
+    mkdir -p "$FSR_SHARE/bin"
+  elif [ "$PROFILE" = lite ]; then
+    modprobe zram 2>/dev/null || true
+  fi
+  install_usque
+fi
+
+echo "[5/5] Устанавливаю панель FSR..."
+for script in "$SRC_DIR/scripts/"*.sh; do
+  [ "${script##*/}" = build-release.sh ] || cp -f "$script" "$FSR_SCRIPTS/"
+done
+chmod 755 "$FSR_SCRIPTS/"*.sh
+[ -x "$FSR_SCRIPTS/updater.sh" ] || die "Скрипт updater.sh не установлен."
+[ -x "$FSR_SCRIPTS/warp-country.sh" ] || die "Скрипт warp-country.sh не установлен."
+[ -x "$FSR_SCRIPTS/warp-probe.sh" ] || die "Скрипт warp-probe.sh не установлен."
+cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/i18n.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" "$FSR_WWW/"
+cp -f "$SRC_DIR/www/cgi-bin/api.cgi" "$FSR_WWW/cgi-bin/api.cgi"
+chmod 755 "$FSR_WWW/cgi-bin/api.cgi"
+if [ "$FSR_PLATFORM" = openwrt ]; then
+  cp -f "$SRC_DIR/etc/init.d/fsr.openwrt" "$FSR_INIT"
+else
+  cp -f "$SRC_DIR/etc/lighttpd.conf.template" "$FSR_ETC/lighttpd.conf.template"
+  cp -f "$SRC_DIR/etc/init.d/S96fsr" "$FSR_INIT"
+  if [ -d /opt/etc/ndm/netfilter.d ]; then
+    cp -f "$SRC_DIR/etc/ndm/114-fsr-fw.sh" /opt/etc/ndm/netfilter.d/114-fsr-fw.sh
+    chmod +x /opt/etc/ndm/netfilter.d/114-fsr-fw.sh
+  fi
+fi
+cp -f "$SRC_DIR/bin/fsr" "$FSR_BIN/fsr"
+cp -f "$SRC_DIR/uninstall.sh" "$FSR_SHARE/uninstall.sh"
+chmod 755 "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE/uninstall.sh"
+
+for f in telegram.list youtube.list iptv.list exclude_clients.list custom.list geo_exit.list; do
+  if [ ! -f "$FSR_PRESETS/$f" ] && [ -f "$SRC_DIR/etc/presets/$f" ]; then
+    [ ! -L "$FSR_PRESETS/$f" ] || die "Небезопасный путь к списку $f."
+    cp "$SRC_DIR/etc/presets/$f" "$FSR_PRESETS/$f" || die "Не удалось сохранить $f."
+    [ "$f" != geo_exit.list ] || chmod 600 "$FSR_PRESETS/$f"
+  fi
+done
+
+if [ "$NEW_CONF" = 1 ]; then
+  fsr_restore_file "$FSR_BACKUP/initial/fsr.conf" "$FSR_CONF" 600 || die "Не удалось записать настройки FSR."
+  fsr_set_conf MOD_D2K "$D2K_ENABLED" || die "Не удалось сохранить состояние D2K."
+  if [ "$SMART_LOCAL" = 1 ]; then
+    fsr_set_conf SMARTDNS_MODE local && fsr_set_conf MOD_SMARTDNS 1 || die "Не удалось настроить SmartDNS."
+  fi
+  fsr_load_conf
+  if [ "$ROUTE_TABLE" != "$CHOSEN_RT" ]; then
+    fsr_set_conf ROUTE_TABLE "$CHOSEN_RT" || die "Не удалось сохранить номер таблицы $CHOSEN_RT."
+    fsr_load_conf
+  fi
+  [ "$ROUTE_TABLE" = "$CHOSEN_RT" ] || die "Не удалось сохранить номер таблицы $CHOSEN_RT."
+fi
+
+echo "      Применяю конфигурацию компонентов..."
+if [ "$TAKEOVER" = 0 ] && [ "$PANEL_UPDATE" = 0 ] && [ -n "$EXT_DNS" ] && { [ "$FSR_PLATFORM" != openwrt ] || [ "$NEW_CONF" = 1 ]; }; then
+  fsr_set_conf SMARTDNS_MODE "external"
+  fsr_set_conf EXTERNAL_DNS_IP "$EXT_DNS"
+fi
+
+if [ "$TAKEOVER" = 0 ] && [ "$PANEL_UPDATE" = 0 ] && [ "$DNS_OWNER" = foreign ]; then
+  (fsr_load_conf && fsr_dns_park) || die "Не удалось сохранить безопасный режим DNS."
+fi
+
 install_tunnel_hooks() {
   fsr_usque_owned && [ -d "$FSR_USQUE_DIR" ] || return 1
   for _hook in connect disconnect; do
@@ -605,9 +765,7 @@ elif [ "$PANEL_UPDATE" = 1 ]; then
 elif [ "$FSR_PLATFORM" = openwrt ]; then
   if [ "$ADOPT" = 1 ]; then
     : > "$FSR_ETC/adopt"
-  else
-    mkdir -p "$FSR_SHARE/bin"
-    install_usque
+  elif fsr_usque_owned; then
     install_tunnel_hooks
   fi
   "$FSR_INIT" enable
@@ -626,12 +784,6 @@ elif [ "$ADOPT" = "1" ]; then
       printf '%s\n' "$excl_ip" >> /opt/etc/fsr/presets/exclude_clients.list
     fi
   fi
-else
-  if [ "$PROFILE" = "lite" ]; then
-    modprobe zram 2>/dev/null || true
-  fi
-
-  install_usque
 fi
 
 # Upgrade the previous FSR wrapper as well. Never patch an adopted service.

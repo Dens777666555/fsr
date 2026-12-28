@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
-  <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=15"></script>
+  <title>FSR — DPI · DNS · WARP</title>
+  <script src="/i18n.js?v=16"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -983,6 +983,21 @@
     .chip-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
     /* Inverted selection colors must switch in the same frame. */
     #tab-expert .chip-bar .chip-btn { transition-property: border-color; }
+    .transport-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:0; }
+    #awgInfo { display:grid; gap:4px; line-height:1.45; font-size:12.5px; color:var(--muted); }
+    #awgStatus[data-state="ok"] { color:var(--ok); }
+    #awgStatus[data-state="error"] { color:var(--btn-red-fg); }
+    #awgStatus[data-state="checking"] { color:var(--text); }
+    #awgTerms { color:inherit; text-decoration:underline; text-decoration-color:var(--outline); text-underline-offset:3px; }
+    #awgTerms:hover { color:var(--text); }
+    #operaDnsCache, #dnsCacheStatus { font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+    #issueScope { margin-block:2px 12px; }
+    #issueScope .chip-btn { white-space:normal; line-height:1.35; }
+    @media(max-width:650px) {
+      .transport-actions, .transport-actions .chip-bar, #warpReconnect { width:100%; }
+      .transport-actions .chip-bar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .transport-actions .chip-btn { text-align:center; white-space:normal; min-height:42px; }
+    }
     .group-row, .entry-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 0; }
     .group-ico { display: inline-flex; width: 19px; color: var(--muted); }
     .group-ico svg { width: 100%; }
@@ -1690,7 +1705,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.6.5</span>
+        <span id="fsrVersion" dir="ltr">v0.7.0</span>
       </div>
       <div class="nav-cluster">
         <div class="rail-head">
@@ -2037,6 +2052,7 @@
               <span id="dnsActiveMode">—</span>
               <button class="dns-opera-link" type="button" data-act="opera_settings" aria-controls="operaCard">Opera · <bdi id="dnsReserve">—</bdi> <span aria-hidden="true">↗</span></button>
             </div>
+            <div class="warn-txt" id="dnsCacheStatus" hidden></div>
             <div class="dns-body">
               <div class="dns-quick">
                 <div class="dns-switch"><span data-i18n="aiServices">Сервисы ИИ</span><button type="button" disabled id="qt-ai" class="toggle-btn off" role="switch" aria-checked="false" data-act="quick_dns" data-v1="ai_enabled" data-i18n-aria-label="aiServices"><span class="toggle-knob"></span></button></div>
@@ -2386,14 +2402,20 @@
               <h2 data-i18n="systemLimits">Транспорт и системные лимиты</h2>
               <div class="muted" style="font-size:12.5px;margin-top:2px;" id="transportHint" data-i18n="transportHint">В режиме «Авто» туннель работает по HTTP/3 (QUIC), а при блокировке UDP сам переходит на HTTP/2 (TCP).</div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <div class="chip-bar">
+            <div class="transport-actions">
+              <div class="chip-bar" role="group" aria-labelledby="transportHint">
                 <button id="trBtn-auto" class="chip-btn" data-act="transport_mode" data-v1="auto" data-i18n="transportAuto">Авто (H3 → H2)</button>
                 <button id="trBtn-h3" class="chip-btn" data-act="transport_mode" data-v1="h3" data-i18n="h3Only">Только HTTP/3</button>
                 <button id="trBtn-h2" class="chip-btn" data-act="transport_mode" data-v1="h2" data-i18n="h2Only">Только HTTP/2</button>
+                <button id="trBtn-awg" type="button" class="chip-btn" data-act="transport_mode" data-v1="awg" data-i18n="awgBackup" aria-describedby="awgInfo" disabled>Запасной AWG</button>
               </div>
               <button id="warpReconnect" class="btn btn-blue" data-act="warp_reconnect" data-i18n="reconnect">Переподключить WARP</button>
             </div>
+          </div>
+          <div id="awgInfo" hidden>
+            <span id="awgStatus" role="status"></span>
+            <a id="awgTerms" data-i18n="awgActivation" href="https://www.cloudflare.com/application/terms/" target="_blank" rel="noopener noreferrer">Включая AWG, вы принимаете условия Cloudflare WARP. При первом запуске FSR зарегистрирует ключ.</a>
+            <span id="awgMasqueHint" data-i18n="awgMasqueOnly" hidden>Чтобы настроить SNI, узел или страну выхода, выберите транспорт MASQUE.</span>
           </div>
           <div id="expertInfoGrid" class="grid-2" style="font-size:13px;"></div>
           <section id="warpProbeCard" tabindex="-1" class="sub-pill opera-card" aria-labelledby="warpProbeHeading">
@@ -2474,6 +2496,7 @@
               <div>
                 <div id="operaMode" hidden></div>
                 <div id="operaHint" class="muted"></div>
+                <div class="warn-txt" id="operaDnsCache" role="status" hidden></div>
                 <div id="operaInstall" class="warn-txt" hidden></div>
               </div>
               <button type="button" class="btn btn-sm" id="operaCount" data-act="edit_geo" data-i18n-title="editGeo" aria-controls="edGeo"></button>
@@ -2999,6 +3022,10 @@
           <div class="sc-sub" data-i18n="d2kPreview">Готовый Markdown-текст без личных IP/MAC — скопируйте или сразу откройте Issue</div>
         </div>
         <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" onclick="closeD2kIssueModal()">✕</button>
+      </div>
+      <div id="issueScope" role="group" class="chip-bar" data-i18n-aria-label="issueScope" aria-label="Содержание отчёта" hidden>
+        <button type="button" class="chip-btn" id="issueSingle" data-act="issue_scope" data-v1="single" data-i18n="issueSingle">Только этот сайт</button>
+        <button type="button" class="chip-btn" id="issueAll" data-act="issue_scope" data-v1="all" data-i18n="issueAll">Общий отчёт по всем накопленным случаям</button>
       </div>
       <textarea id="d2kIssueText" dir="ltr" class="preset-ed" style="min-height:220px;" readonly></textarea>
       <div class="sc-foot">
@@ -3719,13 +3746,13 @@
         const warp = data.active_tunnel === "usque0" && !u.fail_open && u.up !== false;
         const live = viaOpera || warp;
         const flow = viaOpera ? op : u;
-        const protocol = u.transport === "h2" ? "H2" : u.transport === "h3" ? "H3" : "";
+        const protocol = ["h2","h3","awg"].includes(u.transport) ? u.transport.toUpperCase() : "";
         const exit = [u.loc, u.colo, protocol].filter(Boolean).join(" · ");
         const off = !data.config?.mod_youtube_iptv &&
           !(data.config?.mod_telegram && data.config.tg_backend === "usque");
         const health = viaOpera || (warp && u.health === "ok") ? "ok" :
           u.fail_open || (warp && u.health === "degraded") ? "degraded" : off ? "" : "down";
-        $("channelTitle").textContent = viaOpera ? t("operaTitle") : "WARP MASQUE";
+        $("channelTitle").textContent = viaOpera ? t("operaTitle") : warp && protocol ? (protocol === "AWG" ? "WARP" : "WARP MASQUE") : "WARP";
         $("warpKpi").dataset.health = health;
         $("channelValue").textContent = viaOpera ? ["opera0", region].filter(Boolean).join(" · ") :
           warp ? exit || u.iface || "WARP" : u.fail_open ? t("failOpen") : t(off ? "off" : "disconnected");
@@ -3733,7 +3760,7 @@
         iface.textContent = viaOpera ? "opera0" : warp ? u.iface || "usque0" : u.fail_open ? t("failOpen") : "—";
         iface.dataset.health = health;
         const sni = $("channelSni");
-        const caption = viaOpera ? "SOCKS5 · TCP" : warp ? "SNI · " + (u.active_sni || "—") :
+        const caption = viaOpera ? "SOCKS5 · TCP" : warp && protocol === "AWG" ? "WireGuard · UDP" : warp ? "SNI · " + (u.active_sni || "—") :
           u.fail_open ? t("directWan") : "—";
         if (sni.textContent !== caption) {
           // Prefer domain boundaries when wrapping. Copying the name preserves the exact SNI.
@@ -4074,8 +4101,9 @@
         const rules = t("rules", (viaOpera ? op : u).rules_count || 0);
         $("tunnelHeading").textContent = t(viaOpera ? "operaTunnel" : "warpTunnel");
         $("tg-youtube_iptv").setAttribute("aria-label", viaOpera ? label : t("warpTunnel"));
-        $("flowHeading").textContent = t(viaOpera ? "operaTitle" : "masqueTunnel");
-        $("healthVideoLabel").textContent = viaOpera ? "YouTube" : "YouTube MASQUE";
+        const awg = u.transport === "awg";
+        $("flowHeading").textContent = t(viaOpera ? "operaTitle" : awg ? "awgTunnel" : "masqueTunnel");
+        $("healthVideoLabel").textContent = viaOpera ? "YouTube" : awg ? "YouTube AWG" : "YouTube MASQUE";
         $("healthDnsLabel").textContent = t(viaOpera ? "dnsOpera" : "dnsWarp");
         $("sideTg-usque").textContent = viaOpera ? "Opera" : "WARP";
         for (const id of ["mc-youtube_iptv", "topTunnel", "flColoBadge", "flRules", "hlYt"]) {
@@ -4137,6 +4165,7 @@
       const exitDraft = { mode: "auto", fallback: "usque", dirty: false };
       const exitSecrets = ["exitConfig", "exitAddress", "exitUser", "exitPassword"];
       const exitErrors = {
+        awg_unavailable:"awgUnavailable", awg_reverted:"awgReverted", awg_rollback:"awgRollback", masque_only:"awgMasqueOnly",
         missing_cli: "exitNeedCLI", missing_donor: "exitBad", bad_exit: "exitBad", donor_active: "exitSwitchFirst",
         catalog_unavailable: "exitLegacy", no_servers: "exitLegacy", donor_failed: "exitDonorFailed",
         migration_failed: "exitMigrationFailed", country_mismatch: "exitMismatch", trace_failed: "exitTraceFailed",
@@ -4145,7 +4174,8 @@
         integrity_failed: "apiShaFailed", invalid_binary: "exitInvalidBinary", unsupported: "exitInvalidBinary",
         already_installed: "exitExists", download_failed: "apiDownloadFailed", write_failed: "apiUpdateWrite",
         backup_failed: "apiCheckpoint", arm_failed: "apiTimer", save_failed: "apiFsrSave", config_failed: "apiFsrSave",
-        updater_busy: "apiUpdaterBusy", busy: "apiUpdaterBusy", unmanaged: "apiFsrManaged", updater_missing: "apiUpdaterMissing"
+        updater_busy: "apiUpdaterBusy", busy: "apiUpdaterBusy", unmanaged: "apiFsrManaged", updater_missing: "apiUpdaterMissing",
+        restart_failed: "apiFsrRestart", bad_transport: "apiTransport"
       };
       const exitTasks = {
         warp_cli_install: "exitInstalling",
@@ -4345,6 +4375,47 @@
       }
       window.addEventListener?.("pagehide", clearExitSecrets);
 
+      // The browser receives a rollback token only after the new AWG path
+      // has been verified. Downloading a client alone never changes the tunnel.
+      let transportNotice = "";
+      window.setUsqueTransport = async function (tr) {
+        if (!["auto","h3","h2","awg"].includes(tr) || transportBusy || lastStatus?.rollback_armed ||
+            lastStatus?.usque?.managed !== true || lastStatus.warp_exit?.active) return;
+        const awg = tr === "awg";
+        const install = awg && !lastStatus.warp_exit?.installed && !lastStatus.usque.warp_cli;
+        if (install && !window.confirm(t("awgInstall") + "\n\n" + t("awgActivation"))) return;
+        transportNotice = "";
+        transportBusy = install ? "awg_install" : awg ? "awg_start" : "set_transport";
+        renderWarpControls();
+        renderOpera();
+        try {
+          if (install) {
+            const result = await apiPost("warp_cli_install", {});
+            if (result?.ok !== true || result.installed !== true || result.verified !== true) {
+              transportNotice = result?.code ? exitError(result.code) : "apiShaFailed";
+              return;
+            }
+            (lastStatus.warp_exit ||= {}).installed = true;
+            transportBusy = "awg_start";
+            renderWarpControls();
+          }
+          const r = await apiPost("set_transport", {transport:tr});
+          if (r?.ok !== true || r.transport !== tr) {
+            transportNotice = r?.code ? exitError(r.code) : "connectionError";
+            return;
+          }
+          nodeTest = null;
+          toast(t(awg ? "awgActive" : "awgSelected"));
+        } catch (_) {
+          transportNotice = "connectionError";
+        } finally {
+          transportBusy = "";
+          renderWarpControls();
+          renderOpera();
+          poll();
+        }
+      };
+
       function renderWarpControls() {
         const u = lastStatus.usque || {};
         const locked = !!transportBusy || !!lastStatus.rollback_armed;
@@ -4355,13 +4426,28 @@
         const choice = best || applied;
         const countryActive = !external && lastStatus.warp_exit?.active === true;
         const mode = countryActive ? "h3" : ((lastStatus.config || {}).usque_transport || "auto");
-        $("transportHint").textContent = t(countryActive ? "exitH3" : "transportHint");
-        ["auto", "h3", "h2"].forEach(tr => {
+        const awg = mode === "awg";
+        const checking = transportBusy === "awg_start" || transportBusy === "awg_install";
+        $("transportHint").textContent = t(countryActive ? "exitH3" : awg ? "awgHint" : "transportHint");
+        ["auto", "h3", "h2", "awg"].forEach(tr => {
           const b = $("trBtn-" + tr);
           b.classList.toggle("active", mode === tr);
-          b.disabled = external || locked || countryActive;
-          b.title = external ? t("apiFsrManaged") : countryActive ? t("exitH3") : "";
+          b.setAttribute("aria-pressed", String(mode === tr));
+          b.disabled = external || locked || countryActive || (tr === "awg" && awg);
+          b.title = external ? t("apiFsrManaged") : countryActive ? t("exitH3") : tr === "awg" ? t("awgHint") : "";
         });
+        const noteKey = transportBusy === "awg_install" ? "exitInstalling" : checking ? "awgStarting" :
+          transportBusy === "set_transport" ? "awgSaving" : transportNotice ||
+          (awg ? (u.up && u.transport === "awg" ? "awgActive" : "awgPending") :
+            !u.warp_cli && !lastStatus.warp_exit?.installed ? "awgMissing" : "awgHint");
+        const notice = $("awgStatus");
+        notice.textContent = t(noteKey);
+        notice.dataset.state = transportNotice ? "error" : checking ? "checking" : noteKey === "awgActive" ? "ok" : "";
+        $("awgInfo").hidden = external || countryActive;
+        $("awgTerms").hidden = awg || checking;
+        $("awgMasqueHint").hidden = !awg;
+        $("warpProbeCard").hidden = $("warpDonor").hidden = awg;
+        if (awg && $("warpDonor").open) $("warpDonor").open = false;
         $("warpReconnect").disabled = external || locked;
         const caps = nodeTest && nodeTest.capabilities;
         let note = "";
@@ -4380,8 +4466,8 @@
         $("warpProbe").disabled = external || locked;
         $("warpApply").hidden = external || !best;
         $("warpApply").disabled = external || !best || locked;
-        renderWarpSni(u, external, locked);
-        renderExit(u, external, locked);
+        renderWarpSni(u, external, locked || awg);
+        renderExit(u, external || awg, locked);
       }
 
       // Keep the operation so polls and locale changes can redraw it in the current language.
@@ -4475,7 +4561,7 @@
         if (op && op.installed === true && Number(op.enabled) === 0 && !op.running && !op.fallback_active) {
           actions.sc_opera_enable = "opera_toggle";
         }
-        if (lastStatus.usque && lastStatus.usque.managed === true) actions.sc_warp_probe = "warp_probe";
+        if (lastStatus.usque && lastStatus.usque.managed === true && lastStatus.config?.usque_transport !== "awg") actions.sc_warp_probe = "warp_probe";
         return actions;
       }
 
@@ -4536,6 +4622,16 @@
         const count = Number(op.geo_count) || 0;
         if (routed && actual === "geo" && !count) $("operaMode").textContent = t("geoEmpty");
         const partial = routed && Number(op.geo_routed) < count;
+        const lastAnswer = op.geo_dns_last_success;
+        const usingCache = routed && actual === "geo" && Number.isSafeInteger(lastAnswer) &&
+          lastAnswer > 0 && lastAnswer < 1e10;
+        const cachedTime = usingCache ? new Date(lastAnswer * 1000) : null;
+        const stamp = cachedTime && [cachedTime.getHours(), cachedTime.getMinutes()]
+          .map(n => String(n).padStart(2, "0")).join(":");
+        for (const id of ["operaDnsCache", "dnsCacheStatus"]) {
+          $(id).hidden = !usingCache;
+          $(id).textContent = usingCache ? t("geoDnsCached", stamp) : "";
+        }
         $("operaCount").textContent = partial ? t("geoPartial", Number(op.geo_routed), count) : t("geoCount", count);
         $("operaCount").classList.toggle("warn-txt",partial);
         badge.className = (transparent && !routed) || partial ? "warn-txt" : op.running ? "ok-txt" :
@@ -4732,7 +4828,7 @@
         $("flDl").textContent = "↓ " + Number(flow.dl_mbps || 0).toFixed(1);
         $("flUl").textContent = "↑ " + Number(flow.ul_mbps || 0).toFixed(1);
         $("flTotal").textContent = fmtBytes((flow.rx_bytes || 0) + (flow.tx_bytes || 0));
-        $("flProto").textContent = viaOpera ? "SOCKS5 · TCP" : flow.transport === "h2" ? "HTTP/2 TLS 1.3" : flow.transport === "h3" ? "HTTP/3 QUIC" : "—";
+        $("flProto").textContent = viaOpera ? "SOCKS5 · TCP" : flow.transport === "awg" ? "AWG · UDP" : flow.transport === "h2" ? "HTTP/2 TLS 1.3" : flow.transport === "h3" ? "HTTP/3 QUIC" : "—";
 
         $("flD2kState").textContent = modeName;
         $("navD2kMode").textContent = modeName;
@@ -4918,8 +5014,8 @@
         // Expert Tab: Transport & limits
 
         $("expertInfoGrid").innerHTML = `
-          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(data.warp_exit?.active ? "HTTP/3" : cfg.usque_transport === "auto" ? t("transportAuto") : cfg.usque_transport)}<br>${t("exit")}: <bdi dir="ltr">${esc(viaOpera ? "—" : exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.endpoint ? u.endpoint + (u.port ? ":" + u.port : "") : t("automatic"))}</bdi></div></div>
-          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("policies")}</strong><div class="muted" style="margin-top:6px;">${t("platform")}: <bdi>${esc(platformLabel)}</bdi><br>${t("profile")}: ${esc(sys.profile)}<br>GOMEMLIMIT: ${esc(t("mib", cfg.gomemlimit_mb))}<br>${t("tgBackend")}: ${esc(cfg.tg_backend)}<br>${t("dnsMode")}: <bdi>${esc(dnsName(cfg.smartdns_mode))} ${esc(cfg.external_dns_ip || "")}</bdi><br>${t("panelAccess")}: <bdi>http://${esc(sys.lan_ip)}:${esc(sys.port)}</bdi> (${t("lanOnly")})</div></div>
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t(cfg.usque_transport === "awg" ? "awgTunnel" : "masqueTunnel")}</strong><div class="muted" style="margin-top:6px;">${t("interface")}: <bdi>${esc(u.iface)}</bdi><br>${t("routeTable")}: ${esc(cfg.route_table)}<br>${t("transportName")}: ${esc(u.up && ["h3","h2","awg"].includes(u.transport) ? u.transport.toUpperCase() : "—")}<br>${t("exit")}: <bdi dir="ltr">${esc(viaOpera ? "—" : exitLabel || "—")}</bdi><br>${t("endpoint")}: <bdi>${esc(u.transport !== "awg" && u.endpoint ? u.endpoint + (u.port ? ":" + u.port : "") : t("automatic"))}</bdi></div></div>
+          <div class="sub-pill" style="border-radius:18px;padding:16px;"><strong>${t("policies")}</strong><div class="muted" style="margin-top:6px;">${t("platform")}: <bdi>${esc(platformLabel)}</bdi><br>${t("profile")}: ${esc(sys.profile)}<br>GOMEMLIMIT: ${esc(t("mib", cfg.gomemlimit_mb))}<br>${t("tgBackend")}: ${esc(cfg.tg_backend)}<br>${t("dnsMode")}: <bdi>${esc(dnsName(cfg.smartdns_mode))} ${esc(cfg.smartdns_mode === "external" ? cfg.external_dns_ip || "" : "")}</bdi><br>${t("panelAccess")}: <bdi>http://${esc(sys.lan_ip)}:${esc(sys.port)}</bdi> (${t("lanOnly")})</div></div>
         `;
       }
 
@@ -5551,17 +5647,6 @@
         if (r.ok) { toast(t("selectedProvider", id)); sdnsFormInit = false; poll(); }
       };
 
-      // #9 WARP manual reconnect & auto H3->H2 transport switch
-      window.setUsqueTransport = async function (tr) {
-        const r = await apiPost("set_transport", { transport: tr });
-        if (r.ok) {
-          nodeTest = null;
-          const lbl = tr === "auto" ? t("transportAuto") : (tr === "h2" ? "HTTP/2 (TCP)" : "HTTP/3 (QUIC)");
-          toast(t("transportNext", lbl));
-          poll();
-        } else toast(requestError(r));
-      };
-
       window.reconnectWarp = async function () {
         if (!confirm(t("askReconnect"))) return;
         const r = await apiPost("warp_reconnect");
@@ -5763,28 +5848,83 @@
         }
       };
 
-      let issueRequest = 0;
-      window.closeD2kIssueModal = function () { issueRequest++; $("d2kIssueModal").classList.remove("open"); };
-      window.openD2kIssueModal = async function (targets = []) {
-        const request = ++issueRequest;
-        const domains = [...new Set(targets.filter(flowDomain))];
+      let issueRequest = 0, issueDraft = null;
+      window.closeD2kIssueModal = function () {
+        issueRequest++;
+        issueDraft = null;
+        $("d2kIssueModal").classList.remove("open");
         $("d2kIssueGhLink").removeAttribute("href");
-        $("d2kIssueModal").classList.add("open");
+        $("d2kIssueText").value = "";
+      };
+
+      // Only use the public check outcome. Never attach a URL, path,
+      // arbitrary diagnostic detail or the history of a different host.
+      function issueCheck(probe, domain) {
+        if (!probe || probe.domain !== domain || !Array.isArray(probe.checks)) return "";
+        return ["direct","warp","opera"].map(id => {
+          const c = probe.checks.find(row => row.id === id);
+          if (!c || c.status === "skip") return "";
+          const value = /^[1-5]\d\d$/.test(c.http_code) ? "HTTP " + c.http_code :
+            c.timed_out ? t("timeoutShort") : c.status === "ok" ? t("pass") :
+            c.status === "warn" ? t("warn") : c.status === "fail" ? t("errorLabel") : "";
+          return value && (id === "direct" ? t("issueDirect") : id === "warp" ? "WARP" : "Opera") + " · " + value;
+        }).filter(Boolean).join(" / ");
+      }
+
+      function issueMarkdown(d, domain, draft) {
+        if (d?.ok !== true || d.domain !== domain || !Array.isArray(d.rows)) throw new Error();
+        const cell = value => String(value || "—").replace(/[\r\n\t|`<>]/g, " ").slice(0,512);
+        const rows = d.rows.filter(row => flowDomain(row.domain) && (!domain || row.domain.toLowerCase() === domain));
+        const lines = ["### " + (domain ? t("issueSelectedLabel",domain) : t("issueAll")), "",
+          "- " + t("issueRouter") + " · " + cell(d.model) + " (" + cell(d.arch) + ")",
+          "- D2K · " + cell(d.version) + " (" + cell(d.mode) + ")",
+          "- " + t("issueDate") + " · " + cell(d.at)];
+        const observed = domain && issueCheck(draft.probe,domain);
+        if (observed) lines.push("- " + t("issueProbe") + " · " + observed);
+        if (!domain && draft.domains.length > 1) lines.push("", "### " + t("reportTargets"), "",
+          ...draft.domains.map(host => "- " + host));
+        if (rows.length) {
+          lines.push("", "| " + [t("issueDomain"), "D2K", t("issueDirect"), t("issueSignals")].join(" | ") + " |",
+            "| --- | --- | --- | --- |",
+            ...rows.map(row => "| " + [row.domain,row.version,row.reason,row.boxes].map(cell).join(" | ") + " |"));
+        } else if (!observed) lines.push("", t("issueEmpty"));
+        return lines.join("\n");
+      }
+
+      async function showIssueScope(scope) {
+        const draft = issueDraft;
+        if (!draft || !["single","all"].includes(scope)) return;
+        const request = ++issueRequest;
+        const one = draft.domains.length === 1;
+        const domain = one && scope === "single" ? draft.domains[0] : "";
+        $("issueScope").hidden = !one;
+        for (const [id,selected] of [["issueSingle",!!domain],["issueAll",!domain]]) {
+          $(id).classList.toggle("active",selected);
+          $(id).setAttribute("aria-pressed", String(selected));
+        }
+        $("d2kIssueGhLink").removeAttribute("href");
         $("d2kIssueText").value = t("makingReport");
         try {
-          const r = await fetch("/cgi-bin/api.cgi?action=d2k_issue_report", { cache: "no-store" });
+          const url = "/cgi-bin/api.cgi?action=d2k_issue_report&format=rows" +
+            (domain ? "&domain=" + encodeURIComponent(domain) : "");
+          const r = await fetch(url, {cache:"no-store"});
           const d = await r.json();
           if (request !== issueRequest) return;
-          const context = domains.length ? "### " + t("reportTargets") + "\n\n" +
-            domains.map(domain => "- " + domain).join("\n") + "\n\n" : "";
-          const md = context + ((d && d.markdown) || t("noReport"));
+          const md = issueMarkdown(d,domain,draft);
           $("d2kIssueText").value = md;
-          const title = encodeURIComponent(t("d2kIssue"));
-          const body = encodeURIComponent(md);
-          $("d2kIssueGhLink").href = "https://github.com/necronicle/d2k/issues/new?title=" + title + "&body=" + body;
+          const title = domain ? "D2K · " + domain : t("d2kIssue");
+          $("d2kIssueGhLink").href = "https://github.com/necronicle/d2k/issues/new?title=" +
+            encodeURIComponent(title) + "&body=" + encodeURIComponent(md);
         } catch (_) {
           if (request === issueRequest) $("d2kIssueText").value = t("reportError");
         }
+      }
+      window.openD2kIssueModal = function (targets = [], probe = null) {
+        const domains = [...new Set(targets.filter(flowDomain).map(host => host.toLowerCase()))];
+        if (targets.length && !domains.length) return;
+        issueDraft = {domains,probe};
+        $("d2kIssueModal").classList.add("open");
+        return showIssueScope(domains.length === 1 ? "single" : "all");
       };
       window.copyD2kIssue = function () {
         const txt = $("d2kIssueText").value;
@@ -5905,7 +6045,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.6.5");
+        $("fsrVersion").textContent = "v" + (data.version || "0.7.0");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -6368,7 +6508,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.6.5") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.7.0") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -7152,10 +7292,12 @@
         else if (act === "edit_geo") openGeoEditor();
         else if (act === "recs_open") openWarpSuggestions();
         else if (act === "recs_close") closeWarpSuggestions();
+        else if (act === "issue_scope") showIssueScope(v1);
         else if (act === "d2k_report" && $("probeModal").classList.contains("open")) {
           const targets = siteRun?.service ? siteRun.rows.filter(r => r.eligible).map(r => r.domain) : [v1];
+          const probe = siteRun?.single;
           window.closeProbeModal();
-          window.openD2kIssueModal(targets);
+          window.openD2kIssueModal(targets, probe);
         }
         else if (["recs_any","recs_probe","recs_move","d2k_report"].includes(act)) suggestionAction(act, v1);
         else if (act === "toggle_modules") {
@@ -7214,7 +7356,7 @@
         } else if (["sc_opera_install", "sc_opera_enable", "sc_warp_probe"].includes(act)) {
           if (!btn.disabled) runRecommendation(act);
         } else if (act === "transport_mode") {
-          if (!btn.disabled && ["auto", "h3", "h2"].includes(v1)) window.setUsqueTransport(v1);
+          if (!btn.disabled && ["auto", "h3", "h2", "awg"].includes(v1)) window.setUsqueTransport(v1);
         } else if (act === "warp_reconnect") {
           if (!btn.disabled) window.reconnectWarp();
         } else if (Object.hasOwn(exitTasks, act)) {

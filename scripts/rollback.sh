@@ -59,10 +59,12 @@ if fsr_usque_owned && [ -f "$src/manifest" ] && [ ! -d "$src/takeover" ]; then
   fi
   if [ -d "$src/usque" ]; then
     mkdir -p "$FSR_USQUE_DIR" || exit 1
-    for _name in config.json routes.sh on-connect.sh on-disconnect.sh; do
+    for _name in config.json awg.json routes.sh on-connect.sh on-disconnect.sh; do
       [ -f "$src/usque/$_name" ] || continue
       _mode=700
-      if [ "$_name" = config.json ]; then _mode=600; fi
+      case "$_name" in
+        config.json|awg.json) [ ! -L "$FSR_USQUE_DIR/$_name" ] || exit 1; _mode=600 ;;
+      esac
       fsr_restore_file "$src/usque/$_name" "$FSR_USQUE_DIR/$_name" "$_mode" || exit 1
     done
   fi
@@ -85,8 +87,14 @@ rm -f "$FSR_RUN/geo-resolved" || exit 1
 fsr_load_conf
 "$FSR_SCRIPTS/opera-proxy.sh" apply >/dev/null 2>&1 || ERR=1
 if fsr_usque_managed; then
-  rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/usque-mode" "$FSR_RUN/usque-sni" \
-    "$FSR_RUN/usque-fails" "$FSR_RUN/warp-probe.json" "$FSR_RUN/warp-exit-failed" || ERR=1
+  # The AWG trial leaves the previous transient MASQUE selection intact,
+  # including an automatic H2 fallback and a known working SNI.
+  if [ "${2:-}" != awg ]; then
+    rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/usque-mode" "$FSR_RUN/usque-sni" \
+      "$FSR_RUN/warp-exit-failed" || ERR=1
+  fi
+  rm -f "$FSR_RUN/usque-fails" "$FSR_RUN/warp-probe.json" "$FSR_RUN/awg-failed" \
+    "$FSR_RUN/usque-loc" || ERR=1
   fsr_restart_usque >/dev/null 2>&1 || ERR=1
 fi
 if [ "$(fsr_route_iface)" = opera0 ] || ! fsr_usque_managed; then

@@ -228,7 +228,7 @@ require_post_csrf() {
 arm_rollback() {
   _cp_id="$1"
   if [ -n "$_cp_id" ] && [ -x "$FSR_SCRIPTS/rollback-arm.sh" ]; then
-    "$FSR_SCRIPTS/rollback-arm.sh" arm "$_cp_id" 60 2>/dev/null || echo ""
+    "$FSR_SCRIPTS/rollback-arm.sh" arm "$_cp_id" 60 "${2:-}" 2>/dev/null || echo ""
   fi
 }
 
@@ -267,7 +267,7 @@ restart_panel_later() {
 require_checkpoint_and_arm() {
   _cp="$(fsr_auto_checkpoint "$1")" || _cp=""
   _atok=""
-  if [ -n "$_cp" ]; then _atok="$(arm_rollback "$_cp")"; fi
+  if [ -n "$_cp" ]; then _atok="$(arm_rollback "$_cp" "${2:-}")"; fi
   if [ -z "$_cp" ]; then
     api_error "500 Internal Server Error" backup_failed "Could not create a restore point. Check free disk space. Change canceled."
   fi
@@ -712,7 +712,7 @@ EOF
   [ -n "$D2K_JSON" ] || D2K_JSON="$D2K_DEFAULT"
 
   fsr_warp_location "$IFACE" "$USQUE_UP"
-  if [ "$RX_NOW" != 0 ] && [ "$USQUE_UP" = true ] && [ -z "$USQUE_COLO" ] && [ "$FSR_PLATFORM" != openwrt ] && ! fsr_warp_cli_running && [ -r /tmp/usque.log ]; then
+  if [ "$RX_NOW" != 0 ] && [ "$USQUE_UP" = true ] && [ -z "$USQUE_COLO" ] && [ "$FSR_PLATFORM" != openwrt ] && ! fsr_warp_cli_running && ! fsr_awg_running && [ -r /tmp/usque.log ]; then
     c="$(tail -n 60 /tmp/usque.log 2>/dev/null | awk '/colo=/ { for (i=1;i<=NF;i++) if ($i ~ /^colo=/) { v=$i; break } } END { print v }' | cut -d= -f2 | tr -d '",;')"
     case "$c" in [A-Z][A-Z][A-Z]) USQUE_COLO="$c" ;; esac
   fi
@@ -724,16 +724,23 @@ EOF
   EXIT_ACTIVE=false
   if fsr_usque_managed; then
     USQUE_MANAGED=true
-    if fsr_warp_cli_running; then
-      USQUE_TRANSPORT=h3 fsr_warp_effective
-      if [ "$USQUE_UP" = true ] && [ -n "$USQUE_LOC" ] && [ -n "$USQUE_COLO" ]; then EXIT_ACTIVE=true; fi
+    if fsr_awg_running; then
+      # Neither a requested AWG mode nor an old MASQUE link is evidence.
+      if [ "$USQUE_UP" = true ] && [ -n "$USQUE_LOC" ] && [ -n "$USQUE_COLO" ]; then WARP_MODE=awg; fi
+      WARP_PORT=null
     else
-      fsr_warp_effective
+      if fsr_warp_cli_running; then
+        USQUE_TRANSPORT=h3 fsr_warp_effective
+        if [ "$USQUE_UP" = true ] && [ -n "$USQUE_LOC" ] && [ -n "$USQUE_COLO" ]; then EXIT_ACTIVE=true; fi
+      else
+        fsr_warp_effective
+        WARP_MODE="$(fsr_warp_active_transport)" || WARP_MODE=""
+      fi
+      USQUE_EP="$WARP_IP"
+      USQUE_ACTIVE_SNI="$(fsr_warp_active_sni)" || USQUE_ACTIVE_SNI=""
     fi
-    USQUE_EP="$WARP_IP"
-    USQUE_ACTIVE_SNI="$(fsr_warp_active_sni)" || USQUE_ACTIVE_SNI=""
   fi
-  if [ -z "$USQUE_EP" ] && [ -f "$FSR_USQUE_DIR/config.json" ]; then
+  if [ "$USQUE_TRANSPORT" != awg ] && [ -z "$USQUE_EP" ] && [ -f "$FSR_USQUE_DIR/config.json" ]; then
     USQUE_EP="$(jq -r --arg mode "$WARP_MODE" '
       if $mode=="h2" then (.endpoint_h2_v4 // "162.159.198.2")
       else (.endpoint_v4 // .endpoint // "") end' "$FSR_USQUE_DIR/config.json" 2>/dev/null || echo '')"
@@ -1153,9 +1160,9 @@ case "$ACTION" in
     if [ "$BK" = d2ktg ]; then require_d2k; fi ;;
 esac
 case "$ACTION" in
-  backup|presets|opera_status|opera_enable|opera_region|opera_scope|opera_geo_add|opera_auto_fallback|opera_install|\
+  d2k_issue_report|backup|presets|opera_status|opera_enable|opera_region|opera_scope|opera_geo_add|opera_auto_fallback|opera_install|\
   warp_countries|warp_exit_test|warp_exit_apply|warp_donor_delete|warp_cli_install|\
-  set_warp_sni|warp_probe|warp_apply|warp_migrate_test|\
+  set_transport|set_warp_sni|warp_probe|warp_apply|warp_migrate_test|\
   fsr_update_install|usque_update_install|smartdns_update_install) ;;
   *) DEFER_HEADERS=0; header_json ;;
 esac
@@ -1174,6 +1181,7 @@ case "$ACTION" in
     ;;
   warp_countries|warp_exit_test|warp_exit_apply|warp_donor_delete)
     require_managed_tunnel
+    [ "$USQUE_TRANSPORT" != awg ] || api_error "409 Conflict" masque_only "Select MASQUE first"
     [ ! -e "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
     umask 077
     _exit_dir="$(mktemp -d "$FSR_RUN/exit.XXXXXX")" || config_error
@@ -1258,6 +1266,7 @@ case "$ACTION" in
       "$_atok" "$USQUE_LOC" "$USQUE_COLO"
     ;;
   set_warp_sni|warp_probe|warp_apply|warp_migrate_test)
+    [ "$USQUE_TRANSPORT" != awg ] || api_error "409 Conflict" masque_only "Select MASQUE first"
     if [ "$ACTION" = warp_migrate_test ] &&
        { [ ! -f "$FSR_SBIN/warp-cli" ] || [ ! -x "$FSR_SBIN/warp-cli" ]; }; then
       response_headers
@@ -1726,24 +1735,52 @@ EOF
     restart_tunnel
     ;;
   set_transport)
+    require_managed_tunnel
     BODY="$(read_post_body)"
-    TR="$(printf '%s' "$BODY" | jq -r '.transport // ""' 2>/dev/null)"
-    case "$TR" in
-      auto|h3|h2)
-        require_managed_tunnel
-        require_checkpoint_and_arm "Перед сменой транспорта WARP ($TR)"
-        fsr_set_conf USQUE_TRANSPORT "$TR" || config_error
-        rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/warp-probe.json" || config_error
-        if [ "$TR" = "h2" ]; then echo "h2" > "$FSR_RUN/usque-mode" || config_error
-        else echo "h3" > "$FSR_RUN/usque-mode" || config_error; fi
-        fsr_restart_usque >/dev/null 2>&1 || tunnel_error
-        fsr_log "USQUE_TRANSPORT -> $TR"
-        printf '{"ok":true,"transport":"%s","armed":true,"arm_token":"%s"}\n' "$TR" "$_atok"
-        ;;
-      *)
-        printf '{"ok":false,"error":"Допустимо: auto, h3 или h2"}\n'
-        ;;
-    esac
+    TR="$(printf '%s' "$BODY" | jq -ser '
+      select(length==1) | .[0].transport |
+      select(.=="auto" or .=="h3" or .=="h2" or .=="awg")
+    ' 2>/dev/null)" || api_error "400 Bad Request" bad_transport "Expected auto, h3, h2 or awg"
+    if [ "$TR" = awg ]; then
+      [ ! -e "$FSR_RUN/arm.state" ] || api_error "409 Conflict" busy "Network change pending"
+      fsr_warp_cli_installed || api_error "409 Conflict" missing_cli "Install warp-cli first"
+      [ ! -L "$FSR_USQUE_DIR/awg.json" ] || config_error
+      if [ "$USQUE_TRANSPORT" = awg ]; then
+        fsr_awg_ready || api_error "409 Conflict" awg_unavailable "No verified AWG tunnel"
+        response_headers
+        echo '{"ok":true,"transport":"awg"}'
+        exit 0
+      fi
+      _previous_pid="$(fsr_warp_process_pid)" || _previous_pid=""
+      _exit_start="$(awk '{print int($1)}' /proc/uptime 2>/dev/null)" || config_error
+      require_checkpoint_and_arm "Перед переходом WARP на AWG" awg
+      fsr_set_conf USQUE_TRANSPORT awg || config_error
+      fsr_load_conf
+      rm -f "$FSR_RUN/awg-failed" "$FSR_RUN/usque-loc" "$FSR_RUN/usque-fails" || config_error
+      # No arm token leaves the CGI until the NEW process has published a
+      # verified trace for this ifindex and the routing table is installed.
+      if ! fsr_restart_usque >/dev/null 2>&1 || ! fsr_exit_wait "$_previous_pid" "$_exit_start" ||
+         ! fsr_exit_routes || ! fsr_awg_ready; then
+        # Restore promptly on a definite failure. Keep the independent timer
+        # live if the CGI dies or service recovery itself fails.
+        if "$FSR_SCRIPTS/rollback.sh" "$_cp" awg >/dev/null 2>&1 &&
+           [ "$(awk '{print $1}' "$FSR_RUN/arm.state")" = "$_atok" ] && rm "$FSR_RUN/arm.state"; then
+          api_error "502 Bad Gateway" awg_reverted "AWG was not verified. Previous MASQUE settings restored."
+        fi
+        api_error "502 Bad Gateway" awg_rollback "AWG was not verified. Automatic rollback is armed."
+      fi
+    else
+      require_checkpoint_and_arm "Перед сменой транспорта WARP ($TR)"
+      fsr_set_conf USQUE_TRANSPORT "$TR" || config_error
+      fsr_load_conf
+      rm -f "$FSR_RUN/usque-candidate" "$FSR_RUN/warp-probe.json" "$FSR_RUN/awg-failed" || config_error
+      if [ "$TR" = h2 ]; then fsr_warp_state usque-mode h2 || config_error
+      else fsr_warp_state usque-mode h3 || config_error; fi
+      fsr_restart_usque >/dev/null 2>&1 || api_error "502 Bad Gateway" restart_failed "Cannot restart WARP"
+    fi
+    fsr_log "USQUE_TRANSPORT -> $TR"
+    response_headers
+    printf '{"ok":true,"transport":"%s","armed":true,"arm_token":"%s"}\n' "$TR" "$_atok"
     ;;
   probe_site)
     BODY="$(read_post_body)"
@@ -2055,13 +2092,41 @@ EOF
     printf '{"ok":true,"armed":true,"arm_token":"%s","domain":%s}\n' "$_atok" "$(printf '%s' "$DOM" | jq -Rs .)"
     ;;
   d2k_issue_report)
+    # Match one normalized hostname, never a substring. An invalid or empty
+    # selector must not silently return the accumulated report.
+    REPORT_HOST=""
+    case "&${QUERY_STRING:-}&" in
+      *'&domain='*|*'&domain&'*)
+        REPORT_HOST="$(printf '%s\n' "$QUERY_STRING" | awk -F'&' '
+          {for (i=1;i<=NF;i++) if ($i=="domain" || index($i,"domain=")==1) {
+            count++; h=tolower(substr($i,8))
+          }} END {if (count!=1 || !length(h)) exit 1; print h}')" &&
+          [ "$(printf '%s\n' "$REPORT_HOST" | fsr_geo_filter)" = "$REPORT_HOST" ] ||
+          api_error "400 Bad Request" bad_domain "Invalid report domain" ;;
+    esac
+    response_headers
     MODEL="$(fsr_detect_model)"
     ARCH="$(fsr_detect_arch)"
     D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo 'n/a')"
     D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'apply')"
     FB_FILE="$FSR_ETC/d2k_fallback.tsv"
+    if [ ! -f "$FB_FILE" ] || [ -L "$FB_FILE" ]; then FB_FILE=/dev/null; fi
+    report_rows() {
+      awk -F'\t' -v host="$REPORT_HOST" 'NF>=2 && (host=="" || tolower($2)==host)' "$FB_FILE"
+    }
+    # The offline panel localizes headings itself. Keep the original Markdown
+    # contract for existing clients, with the exact same scope.
+    if [ "$(query_param format)" = rows ]; then
+      report_rows | jq -Rsc --arg domain "$REPORT_HOST" --arg model "$MODEL" --arg arch "$ARCH" \
+        --arg version "$D2K_VER" --arg mode "$D2K_MODE" --arg at "$(date '+%Y-%m-%d %H:%M')" '
+          {ok:true,domain:$domain,model:$model,arch:$arch,version:$version,mode:$mode,at:$at,
+           rows:(split("\n") | map(select(length>0) | split("\t") |
+             {domain:.[1],version:.[2],reason:.[3],boxes:.[4]}))}'
+      exit 0
+    fi
     MD="$( {
-      echo "### Сводка доменов, не сработавших в D2K (временно переведены в WARP)"
+      if [ -n "$REPORT_HOST" ]; then echo "### D2K — $REPORT_HOST"
+      else echo "### Сводка доменов, не сработавших в D2K (временно переведены в WARP)"; fi
       echo ""
       echo "- **Роутер:** $MODEL ($ARCH)"
       echo "- **Версия D2K:** \`$D2K_VER\` (режим \`$D2K_MODE\`)"
@@ -2069,11 +2134,9 @@ EOF
       echo ""
       echo "| Домен | Версия D2K | Симптом напрямую | Сигналы коробок ТСПУ |"
       echo "| --- | --- | --- | --- |"
-      if [ -r "$FB_FILE" ] && [ -s "$FB_FILE" ]; then
-        awk -F'\t' 'NF >= 2 { printf "| `%s` | `%s` | %s | %s |\n", $2, $3, $4, ($5 != "" ? $5 : "—") }' "$FB_FILE"
-      else
-        echo "| *(пока нет записанных доменов)* | — | — | — |"
-      fi
+      report_rows | awk -F'\t' '
+        {printf "| `%s` | `%s` | %s | %s |\n", $2,$3,$4,($5!="" ? $5 : "—")}
+        END {if (!NR) print "| *(нет сохранённых случаев)* | — | — | — |"}'
       echo ""
       echo "_Сформировано автоматически в панели FSR (личные IP и MAC очищены)._"
     } )"

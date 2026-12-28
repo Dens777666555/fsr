@@ -626,6 +626,8 @@ echo 'PASS: foreign trial listener and both EU processes kept on port conflict'
     grep -qx 'store.supercell.com 93.184.216.34' "$FSR_RUN/geo-resolved"
     [ "$(ip rule show | grep -c '^1495:.*93.184.216.34')" = 1 ]
     ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    cgi GET opera_status
+    jq -e '.opera.geo_dns_last_success>1' "$box/json" >/dev/null
     rm "$FSR_RUN/dns-silent"
     echo 'PASS: DNS outage preserves Opera cache and the real LAN rule'
 
@@ -637,6 +639,8 @@ echo 'PASS: foreign trial listener and both EU processes kept on port conflict'
       fsr_set_conf WARP_WATCHDOG "$enabled"
       sed -i '1s/^[0-9]*/1/' "$FSR_RUN/geo-resolved"
       "$watchdog"
+      cgi GET status
+      jq -e '.opera | has("geo_dns_last_success") and .geo_dns_last_success==null' "$box/json" >/dev/null
       ip route get "93.184.216.$new" from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
       ip route get "93.184.216.$old" from 192.0.2.8 iif br-lan | grep -q 'dev wan-test'
       [ "$(cat "$FSR_RUN/opera-tun.pid")" = "$tun_pid" ]
