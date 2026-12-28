@@ -1751,6 +1751,7 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
   assert.match(html,/openD2kIssueModal\(targets, probe\)/);
   for (const lang of languages) {
     const { $, t } = probeFixture(lang);
+    const {message}=load(lang);
     for (const id of ["issueSingle","issueAll"]) {
       $(id).classList.toggle = (name,value) => { $(id)[name] = value; };
       $(id).setAttribute = (name,value) => { $(id)[name] = value; };
@@ -1758,15 +1759,16 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
     const link=$("d2kIssueGhLink");
     link.removeAttribute = key => { delete link[key]; };
     const domain="test.example";
-    const rows=[{domain,reason:"HTTP 451",version:"1.2.3",boxes:2},
+    const rows=[{domain,reason:"HTTP 451 192.0.2.31 https://test.example/private AA:BB:CC:DD:EE:FF",version:"1.2.3",
+      boxes:"нет проблем в коробках D2K"},
       {domain:"other.example",reason:"HTTP 503"},{domain:"sub.test.example",reason:"HTTP 404"}];
     const calls=[];
-    const env={window:{},$,t,fetch:async url=>{
+    const env={window:{},$,t,message,fetch:async url=>{
       const q = new URL(url,"http://fsr").searchParams;
       assert.equal(q.get("format"),"rows");
       calls.push(q.get("domain"));
       // Deliberately include unrelated rows to test both layers of filtering.
-      return {json:async()=>({ok:true,model:"Router",arch:"arm64",version:"1.2.3",mode:"auto",
+      return {json:async()=>({ok:true,model:"Router",arch:"arm64",version:"1.2.3",mode:"apply",
         domain:q.get("domain")||"",rows})};
     }};
     vm.runInNewContext(panelPart("function flowDomain","function protocolBadges")+
@@ -1780,8 +1782,9 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
     assert.equal($("issueSingle")["aria-pressed"],"true");
     assert.ok(body.includes(t("issueSelectedLabel",domain)));
     assert.ok(body.includes(t("timeoutShort")));
+    assert.ok(body.includes(t("noBoxesProblem")) && body.includes(t("applying")));
     assert.match(body,/HTTP 403.+HTTP 200[\s\S]+HTTP 451/);
-    assert.doesNotMatch(body,/forged|127\.0|other\.example|sub\.test|503|404|private|secret/);
+    assert.doesNotMatch(body,/forged|127\.0|192\.0|AA:BB|other\.example|sub\.test|503|404|private|secret/);
     assert.equal(new URL(link.href).searchParams.get("body"),body);
     await env.showIssueScope("all");
     assert.equal(calls[1],null);

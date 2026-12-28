@@ -34,7 +34,19 @@ func TestAWGFlags(t *testing.T) {
 	if err != nil || !o.awg || o.tun != "usque0" || o.config != "awg.json" || o.migrated() || o.timeout != 45*time.Second {
 		t.Fatal("bad AWG defaults")
 	}
-	for _, extra := range [][]string{{"-donor", "127.0.0.1:1"}, {"-wg", "x"}, {"-ovpn", "x"}, {"-sni", "example.com"}, {"-port", "500"}, {"-endpoint", "1.1.1.1"}, {"-config", "/opt/etc/usque/config.json"}, {"-status-file", "awg.json", "-tun", "usque0"}, {"-transport", "h3"}, {"-check-donor"}, {"-expect", "NL"}} {
+	o, err = parseFlags([]string{"-awg", "-status-file", "trace.cache"}, io.Discard)
+	if err != nil || o.tun != "usque0" || o.status != "trace.cache" {
+		t.Fatal("default AWG TUN with trace cache")
+	}
+	profile, err := filepath.Abs("custom.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range [][]string{
+		{"-status-file", "config.json"}, {"-config", "custom.json", "-status-file", profile},
+		{"-config", "custom.json", "-status-file", "awg.json"}, {"-tun", ""},
+		{"-donor", "127.0.0.1:1"}, {"-wg", "x"}, {"-ovpn", "x"}, {"-sni", "example.com"}, {"-port", "500"}, {"-endpoint", "1.1.1.1"}, {"-config", "/opt/etc/usque/config.json"}, {"-status-file", "awg.json", "-tun", "usque0"}, {"-transport", "h3"}, {"-check-donor"}, {"-expect", "NL"},
+	} {
 		if _, err := parseFlags(append([]string{"-awg"}, extra...), io.Discard); err == nil {
 			t.Fatalf("accepted %s", extra[0])
 		}

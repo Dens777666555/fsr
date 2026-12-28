@@ -12,7 +12,15 @@ for app in sh cat chmod basename cp date dirname grep sort head tail cut awk sed
            ip mv rm tr ln mkdir rmdir mktemp env tar gzip unzip sha256sum uname wc sleep touch readlink; do
   ln -s busybox "$root/bin/$app"
 done
-cp -R scripts etc bin www install.sh uninstall.sh "$root/src/"
+cp -R scripts etc bin www uninstall.sh "$root/src/"
+# Some ash builds resolve applets internally even with a fixture on PATH.
+# Pin just df in the test shell. Keep the actual install script byte-for-byte.
+cp install.sh "$root/src/installer"
+cat > "$root/src/install.sh" <<'INSTALL'
+#!/bin/sh
+df() { /bin/df "$@"; }
+. /src/installer
+INSTALL
 run_image() {
   env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$root" "$@"
 }
@@ -92,7 +100,11 @@ for binary in curl jq uhttpd iptables; do
 done
 chmod 755 "$root/usr/sbin/"* "$root/usr/bin/opkg" "$root/etc/rc.common"
 
-run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/plan"
+run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/plan" || {
+  cat "$root/tmp/plan"
+  run_image /bin/df -kP /overlay
+  exit 1
+}
 for key in 'OpenWrt (opkg)' 'arch=arm64' 'RAM=256 МБ' 'свободно: 64 МБ' '/overlay:' \
            'standard (GOMEMLIMIT=16MiB)' D2K SmartDNS WARP 'Панель FSR'; do
   grep -Fq "$key" "$root/tmp/plan" || { cat "$root/tmp/plan"; exit 1; }
@@ -197,7 +209,11 @@ DOWNLOAD
     exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$image" sh /src/install.sh "$@"
   ' sh "$image" "$@" > "$image/tmp/result" 2>&1 || { cat "$image/tmp/result"; exit 1; }
   [ -x "$image/usr/bin/fsr" ] && [ -x "$image/usr/share/fsr/bin/usque" ] &&
-    [ -x "$image/usr/sbin/smartdns" ] && [ ! -e "$image/tmp/unexpected" ] || exit 1
+    [ -x "$image/usr/sbin/smartdns" ] && [ ! -e "$image/tmp/unexpected" ] || {
+      cat "$image/tmp/result"
+      if [ -e "$image/tmp/unexpected" ]; then cat "$image/tmp/unexpected"; fi
+      exit 1
+    }
   grep -qx 'MOD_SMARTDNS="1"' "$image/etc/fsr/fsr.conf"
   if [ "$#" = 0 ]; then
     [ "$(cat "$image/tmp/steps")" = "$(printf 'd2k\n%s:smartdns\nwarp' "$pkg")" ] ||

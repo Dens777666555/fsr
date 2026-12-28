@@ -3030,7 +3030,7 @@
       <textarea id="d2kIssueText" dir="ltr" class="preset-ed" style="min-height:220px;" readonly></textarea>
       <div class="sc-foot">
         <button class="btn btn-blue" onclick="copyD2kIssue()" data-i18n="copyMarkdown">Скопировать Markdown</button>
-        <a id="d2kIssueGhLink" class="btn btn-green" href="https://github.com/necronicle/d2k/issues/new" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;" data-i18n="d2kIssues">Открыть GitHub Issues D2K</a>
+        <a id="d2kIssueGhLink" class="btn btn-green" href="https://github.com/necronicle/d2k/issues/new" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;" data-i18n="d2kIssues">Открыть GitHub Issues D2K</a>
         <button class="btn btn-primary" onclick="closeD2kIssueModal()" data-i18n="close">Закрыть</button>
       </div>
     </div>
@@ -5874,10 +5874,13 @@
       function issueMarkdown(d, domain, draft) {
         if (d?.ok !== true || d.domain !== domain || !Array.isArray(d.rows)) throw new Error();
         const cell = value => String(value || "—").replace(/[\r\n\t|`<>]/g, " ").slice(0,512);
+        const symptom = value => String(message(value) || "—")
+          .replace(/https?:\/\/\S+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}\b/gi, "…");
         const rows = d.rows.filter(row => flowDomain(row.domain) && (!domain || row.domain.toLowerCase() === domain));
         const lines = ["### " + (domain ? t("issueSelectedLabel",domain) : t("issueAll")), "",
           "- " + t("issueRouter") + " · " + cell(d.model) + " (" + cell(d.arch) + ")",
-          "- D2K · " + cell(d.version) + " (" + cell(d.mode) + ")",
+          "- D2K · " + cell(d.version) + " (" + cell(d.mode === "apply" ? t("applying") :
+            d.mode === "monitor" ? t("monitoring") : d.mode === "off" ? t("off") : d.mode) + ")",
           "- " + t("issueDate") + " · " + cell(d.at)];
         const observed = domain && issueCheck(draft.probe,domain);
         if (observed) lines.push("- " + t("issueProbe") + " · " + observed);
@@ -5886,7 +5889,7 @@
         if (rows.length) {
           lines.push("", "| " + [t("issueDomain"), "D2K", t("issueDirect"), t("issueSignals")].join(" | ") + " |",
             "| --- | --- | --- | --- |",
-            ...rows.map(row => "| " + [row.domain,row.version,row.reason,row.boxes].map(cell).join(" | ") + " |"));
+            ...rows.map(row => "| " + [row.domain,row.version,symptom(row.reason),symptom(row.boxes)].map(cell).join(" | ") + " |"));
         } else if (!observed) lines.push("", t("issueEmpty"));
         return lines.join("\n");
       }

@@ -109,6 +109,9 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	if o.expect != "" && !validCode(o.expect, 2) {
 		return o, errors.New("expected a two-letter country code")
 	}
+	if o.awg && !present["tun"] {
+		o.tun = "usque0"
+	}
 	if present["tun"] && !validTunName(o.tun) || present["status-file"] && (o.status == "" || o.tun == "") ||
 		present["route-hook"] && (!filepath.IsAbs(o.hook) || o.status == "") {
 		return o, errTun
@@ -124,14 +127,20 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		if !present["config"] {
 			o.config = "awg.json"
 		}
-		if !present["tun"] {
-			o.tun = "usque0"
-		}
 		if !present["timeout"] {
 			o.timeout = 45 * time.Second
 		}
-		if filepath.Base(o.config) == "config.json" || filepath.Clean(o.config) == filepath.Clean(o.status) {
+		if filepath.Base(o.config) == "config.json" {
 			return o, errAWGProfile
+		}
+		if o.status != "" {
+			// Publishing the trace must never replace either transport's profile.
+			config, err1 := filepath.Abs(o.config)
+			status, err2 := filepath.Abs(o.status)
+			if err1 != nil || err2 != nil || status == config ||
+				filepath.Base(status) == "config.json" || filepath.Base(status) == "awg.json" {
+				return o, errAWGProfile
+			}
 		}
 		return o, nil
 	}
