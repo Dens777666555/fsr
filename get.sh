@@ -127,7 +127,7 @@ fetch_url() {
   url="$1"
   out="$2"
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 -o "$out" "$url"
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 -o "$out" "$url"
   elif command -v wget >/dev/null 2>&1; then
     wget -q -T 30 -O "$out" "$url"
   else
@@ -151,10 +151,9 @@ if [ -z "$VER" ]; then
   VER="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$WORK/latest.json" | head -n 1)"
 fi
 
-case "$VER" in
-  v[0-9]*.[0-9]*.[0-9]*) ;;
-  *) die "Некорректная версия релиза: ${VER:-пусто}." ;;
-esac
+if ! printf '%s\n' "$VER" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ { ok=1 } END { exit !ok }'; then
+  die "Некорректная версия релиза: ${VER:-пусто}."
+fi
 
 ARCHIVE="fsr-${VER}.tar.gz"
 log "Скачиваю $ARCHIVE и SHA256SUMS..."
@@ -164,7 +163,7 @@ fetch_url "$DL_BASE/$VER/SHA256SUMS" "$WORK/SHA256SUMS" || die "Не удало�
 log "Проверяю контрольную сумму SHA-256..."
 (
   cd "$WORK"
-  grep "  $ARCHIVE\$" SHA256SUMS > "$WORK/check.sha256" || die "В SHA256SUMS нет записи для $ARCHIVE."
+  awk -v f="$ARCHIVE" '$2 == f { print; found=1 } END { exit !found }' SHA256SUMS > "$WORK/check.sha256" || die "В SHA256SUMS нет записи для $ARCHIVE."
   sha256sum -c "$WORK/check.sha256"
 ) || die "Контрольная сумма $ARCHIVE не совпала! Установка остановлена."
 
@@ -173,13 +172,15 @@ tar -xzf "$WORK/$ARCHIVE" -C "$WORK/src" || die "Не удалось распа�
 
 log "Запускаю установщик FSR $VER..."
 cd "$WORK/src"
-# Strip --reinstall (handled by get.sh) before passing args to install.sh
-if [ "$REINSTALL" -eq 1 ]; then
-  if [ "$DRY_RUN" -eq 1 ]; then
-    sh ./install.sh --dry-run
-  else
-    sh ./install.sh
+# Strip --reinstall while preserving all install.sh flags (--dry-run, --skip-d2k, --adopt, etc.).
+n="$#"
+i=0
+while [ "$i" -lt "$n" ]; do
+  arg="$1"
+  shift
+  if [ "$arg" != "--reinstall" ]; then
+    set -- "$@" "$arg"
   fi
-else
-  sh ./install.sh "$@"
-fi
+  i=$((i + 1))
+done
+sh ./install.sh "$@"
