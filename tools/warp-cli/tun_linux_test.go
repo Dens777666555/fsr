@@ -41,6 +41,48 @@ func TestLinuxTun(t *testing.T) {
 		other.Close()
 		t.Fatal("attached to existing interface")
 	}
+	// Exercise a read already waiting on the kernel fd. An unattached
+	// /dev/net/tun can signal POLLERR if added to epoll before TUNSETIFF.
+	if err := exec.Command("ip", "route", "add", "192.0.2.9/32", "dev", iface.Name).Run(); err != nil {
+		t.Fatal(err)
+	}
+	udp, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(192, 0, 2, 9), Port: 8111})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	const probe = "readable"
+	read := make(chan error, 1)
+	go func() {
+		b := make([]byte, mtu)
+		for {
+			n, err := dev.Read(b)
+			if err != nil {
+				read <- err
+				return
+			}
+			if n >= 28+len(probe) && b[0]>>4 == 4 && b[9] == 17 && string(b[n-len(probe):n]) == probe {
+				read <- nil
+				return
+			}
+		}
+	}()
+	select {
+	case err := <-read:
+		t.Fatalf("TUN read completed before write: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	if _, err = udp.Write([]byte(probe)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("TUN read was not woken by a UDP packet")
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

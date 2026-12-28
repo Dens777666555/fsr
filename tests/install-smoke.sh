@@ -5,7 +5,8 @@ set -eu
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' 0
 mkdir -p "$root/bin" "$root/sbin" "$root/usr/bin" "$root/usr/sbin" "$root/etc/init.d" \
-  "$root/etc/config" "$root/etc/ssl/certs" "$root/lib/functions" "$root/tmp" "$root/dev" "$root/src"
+  "$root/etc/config" "$root/etc/ssl/certs" "$root/lib/functions" "$root/tmp" "$root/dev" "$root/src" \
+  "$root/proc/net"
 cp "$(command -v busybox)" "$root/bin/busybox"
 for app in sh cat chmod basename cp date dirname grep sort head tail cut awk sed ls \
            ip mv rm tr ln mkdir rmdir mktemp env tar gzip unzip sha256sum uname wc sleep touch readlink; do
@@ -38,7 +39,6 @@ printf 'owner\n' > "$root/etc/config/firewall"
 
 # Simulate procfs in the chroot. Use short-lived real children for kill -0
 # and TERM. No host daemon or host /proc is visible to these scripts.
-mkdir -p "$root/proc/net"
 : > "$root/proc/net/tcp"
 : > "$root/proc/net/udp"
 cat > "$root/bin/netstat" <<'NETSTAT'
