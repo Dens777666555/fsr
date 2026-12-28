@@ -18,6 +18,35 @@ log() {
   printf '[FSR] %s\n' "$1"
 }
 
+usage() {
+  cat <<'EOF'
+Usage: get.sh [--dry-run] [--reinstall] [--skip-d2k] [--adopt] [--help]
+
+  --dry-run     Показать план без установки пакетов и без изменений на роутере
+  --reinstall   Запустить полную установку даже если FSR уже установлен
+  --skip-d2k    Пропустить автоматическую установку D2K
+  --adopt       Подключить внешний туннель usque0 без передачи управления
+  --help, -h    Показать эту справку
+EOF
+}
+
+DRY_RUN=0
+REINSTALL=0
+for arg in "$@"; do
+  case "$arg" in
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      ;;
+    --reinstall)
+      REINSTALL=1
+      ;;
+  esac
+done
+
 [ "$(id -u)" -eq 0 ] || die "Запустите установку от имени root."
 
 PLATFORM="unknown"
@@ -39,16 +68,19 @@ fi
 [ "$PLATFORM" != "unknown" ] || die "Не найден OpenWrt или Entware (/opt/bin/opkg)."
 
 # Update existing installation in place unless --reinstall is passed.
-REINSTALL=0
-for arg in "$@"; do
-  [ "$arg" = "--reinstall" ] && REINSTALL=1
-done
-
 if [ "$REINSTALL" -eq 0 ]; then
   if [ "$PLATFORM" = "keenetic_entware" ] && [ -x /opt/share/fsr/scripts/updater.sh ] && [ -f /opt/etc/fsr/fsr.conf ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      log "DRY-RUN: обнаружен установленный FSR ($PLATFORM) — при обычном запуске будет выполнено обновление через /opt/share/fsr/scripts/updater.sh fsr (без потери настроек)."
+      exit 0
+    fi
     log "FSR уже установлен — запускаю штатное обновление без потери настроек..."
     exec /opt/share/fsr/scripts/updater.sh fsr
   elif [ "$PLATFORM" = "openwrt" ] && [ -x /usr/share/fsr/scripts/updater.sh ] && [ -f /etc/fsr/fsr.conf ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      log "DRY-RUN: обнаружен установленный FSR ($PLATFORM) — при обычном запуске будет выполнено обновление через /usr/share/fsr/scripts/updater.sh fsr (без потери настроек)."
+      exit 0
+    fi
     log "FSR уже установлен — запускаю штатное обновление без потери настроек..."
     exec /usr/share/fsr/scripts/updater.sh fsr
   fi
@@ -63,6 +95,16 @@ ensure_tools() {
     need_update=1
   fi
   if [ "$need_update" -eq 1 ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      log "DRY-RUN: для загрузки и распаковки потребуются базовые пакеты ($PKG: curl/wget, ca-certificates, tar). В режиме --dry-run пакеты не устанавливаются."
+      if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        die "В режиме --dry-run отсутствует curl/wget; установите их или запустите без --dry-run."
+      fi
+      if ! command -v tar >/dev/null 2>&1; then
+        die "В режиме --dry-run отсутствует tar; установите его или запустите без --dry-run."
+      fi
+      return 0
+    fi
     log "Обновляю список пакетов и ставлю базовые утилиты ($PKG)..."
     case "$PKG" in
       apk)
@@ -131,4 +173,13 @@ tar -xzf "$WORK/$ARCHIVE" -C "$WORK/src" || die "Не удалось распа�
 
 log "Запускаю установщик FSR $VER..."
 cd "$WORK/src"
-sh ./install.sh "$@"
+# Strip --reinstall (handled by get.sh) before passing args to install.sh
+if [ "$REINSTALL" -eq 1 ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    sh ./install.sh --dry-run
+  else
+    sh ./install.sh
+  fi
+else
+  sh ./install.sh "$@"
+fi
