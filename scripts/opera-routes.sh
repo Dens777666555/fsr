@@ -220,6 +220,7 @@ fsr_geo_refresh() (
     if [ "$pending" = 4 ]; then wait; pending=0; fi
   done
   wait
+  reuse="$cached"
   [ "$cached" != 0 ] || cached="$now"
   printf '%s %s\n' "$cached" "$srv" > "$dir/map" || exit 1
   set +f
@@ -229,12 +230,42 @@ fsr_geo_refresh() (
   cat "$dir"/[0-9]* > "$dir/answers" || exit 1
   previous=/dev/null
   if [ -s "$map" ]; then previous="$map"; fi
-  awk -v names="$hosts" '
+  # Keep per-host success times and reuse state in this same atomic map.
+  # Address rows remain exactly "host IPv4". Old two-column caches use
+  # their original header time until the next successful lookup.
+  awk -v names="$hosts" -v now="$now" -v reuse="$reuse" '
     BEGIN {n=split(names,h); for (i=1;i<=n;i++) active[h[i]]=1}
-    FILENAME==ARGV[1] {fresh[$1]=1; print; next}
-    FNR>1 && NF==2 && ($1 in active) && !($1 in fresh) && ++kept[$1]<=8 {print $1,$2}
+    FILENAME==ARGV[1] {answer[$1]=1; print; next}
+    FNR==1 {previous=$1; next}
+    $1=="#dns" && $3~/^[0-9]+$/ {time[$2]=$3; stale[$2]=($4==1); next}
+    NF==2 && ($1 in active) {
+      prior[$1]=1
+      if (!($1 in answer) && ++kept[$1]<=8) print $1,$2
+    }
+    END {
+      for (name in active) {
+        if (!(name in answer) && !(name in prior)) continue
+        cached=(name in prior) && (reuse || !(name in answer))
+        ts=cached ? (name in time ? time[name] : previous) : now
+        if (ts~/^[0-9]+$/) print "#dns",name,ts,(!(name in answer) || (cached && stale[name]))+0
+      }
+    }
   ' "$dir/answers" "$previous" >> "$dir/map" || exit 1
   mv -f "$dir/map" "$map"
+)
+
+# Report only the oldest retained answer that still has live Opera rules.
+# Never expose the names or addresses to the polling endpoint.
+fsr_geo_last_good() (
+  file="$FSR_RUN/geo-resolved"
+  [ -n "$1" ] && [ -f "$file" ] && [ ! -L "$file" ] || exit 0
+  awk -v routed="$1" '
+    BEGIN {n=split(routed,h); for (i=1;i<=n;i++) live[h[i]]=1}
+    $1=="#dns" && ($2 in live) && $4==1 && $3~/^[1-9][0-9]*$/ && length($3)<=10 {
+      if (!min || $3+0<min) min=$3+0
+    }
+    END {if (min) printf "%.0f",min}
+  ' "$file"
 )
 
 fsr_geo_addresses() (

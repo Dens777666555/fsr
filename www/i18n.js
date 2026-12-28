@@ -3,6 +3,36 @@
   "use strict";
   const languages = ["ru", "en", "zh", "ar", "fa"];
   const messages = {
+    // WARP fallback, DNS cache and scoped D2K reports
+    awgBackup: ["Запасной AWG","AWG fallback","备用 AWG","اتصال AWG الاحتياطي","اتصال پشتیبان AWG"],
+    awgHint: ["AWG использует WireGuard через UDP. Если за 60 с связь не подтвердится, FSR вернёт прежний транспорт.","AWG uses WireGuard over UDP. FSR restores the previous transport if the connection is not confirmed within 60 seconds.","AWG 使用基于 UDP 的 WireGuard。若 60 秒内未确认连接，FSR 将恢复原来的传输方式。","يستخدم AWG بروتوكول WireGuard عبر UDP. يعيد FSR الاتصال السابق إذا لم يتأكد الاتصال خلال 60 ثانية.","AWG از WireGuard روی UDP استفاده می‌کند. اگر اتصال در ۶۰ ثانیه تأیید نشود، FSR به روش قبلی برمی‌گردد."],
+    awgInstall: ["Для AWG нужен warp-cli. Скачать его с проверкой SHA-256 и включить AWG?","AWG requires warp-cli. Download it, verify its SHA-256 checksum and switch to AWG?","AWG 需要 warp-cli。是否下载并验证 SHA-256 后切换到 AWG？","يتطلب AWG أداة warp-cli. هل تريد تنزيلها والتحقق من SHA-256 وتشغيل AWG؟","برای AWG به warp-cli نیاز است. آن را دانلود کنیم، SHA-256 را بررسی کنیم و AWG را فعال کنیم؟"],
+    awgStarting: ["Проверяю узлы AWG и выход WARP…","Checking AWG endpoints and the WARP exit…","正在检查 AWG 节点和 WARP 出口…","جارٍ فحص خوادم AWG ومخرج WARP…","در حال بررسی سرورهای AWG و خروجی WARP…"],
+    awgActive: ["AWG активен","AWG is active","AWG 已启用","‏AWG نشط","AWG فعال است"],
+    awgUnavailable: ["Выход через AWG не подтверждён. Проверьте версию warp-cli и доступность UDP.","AWG could not be verified. Check your warp-cli version and UDP connectivity.","无法确认 AWG 出口。请检查 warp-cli 版本和 UDP 连接。","تعذّر تأكيد اتصال AWG. تحقّق من إصدار warp-cli واتصال UDP.","خروجی AWG تأیید نشد. نسخهٔ warp-cli و اتصال UDP را بررسی کنید."],
+    awgReverted: ["AWG не прошёл проверку. FSR восстановил прежние настройки MASQUE.","AWG verification failed. FSR restored the previous MASQUE settings.","AWG 验证失败。FSR 已恢复原来的 MASQUE 设置。","فشل التحقق من AWG. استعاد FSR إعدادات MASQUE السابقة.","بررسی AWG ناموفق بود. FSR تنظیمات قبلی MASQUE را برگرداند."],
+    awgRollback: ["AWG не подтверждён. Автооткат остаётся включённым.","AWG is unconfirmed. Automatic rollback is still armed.","AWG 尚未确认。自动回滚仍然有效。","لم يُؤكّد AWG. لا يزال الرجوع التلقائي مفعّلًا.","AWG تأیید نشده است. بازگشت خودکار همچنان فعال است."],
+    awgMasqueOnly: ["Чтобы настроить SNI, узел или страну выхода, выберите транспорт MASQUE.","Select a MASQUE transport to change the SNI, endpoint or exit country.","如需更改 SNI、节点或出口国家，请选择 MASQUE 传输方式。","اختر اتصال MASQUE لتغيير SNI أو الخادم أو بلد الخروج.","برای تغییر SNI، سرور یا کشور خروجی یک روش MASQUE را انتخاب کنید."],
+    awgSelected: ["Транспорт WARP изменён","WARP transport changed","已更改 WARP 传输方式","تم تغيير اتصال WARP","روش اتصال WARP تغییر کرد"],
+    awgSaving: ["Переключаю транспорт…","Switching transport…","正在切换传输方式…","جارٍ تبديل الاتصال…","در حال تغییر روش اتصال…"],
+    geoDnsCached: ["Используется последний успешный ответ DNS ({0})","Using the last successful DNS response ({0})","正在使用上次成功的 DNS 响应（{0}）","يُستخدم آخر رد ناجح من DNS ‏({0})","آخرین پاسخ موفق DNS استفاده می‌شود (‎{0}‎)"],
+    issueSingle: ["Только этот сайт","This site only","仅此网站","هذا الموقع فقط","فقط همین سایت"],
+    issueAll: ["Общий отчёт по всем накопленным случаям","Full report of all saved cases","所有已记录问题的汇总报告","تقرير شامل لكل الحالات المحفوظة","گزارش کامل همهٔ موارد ذخیره‌شده"],
+    issueDomain: ["Домен","Domain","域名","النطاق","دامنه"],
+    issueDate: ["Дата отчёта","Report date","报告日期","تاريخ التقرير","تاریخ گزارش"],
+    issueSignals: ["Сигналы ТСПУ","DPI signals","DPI 信号","مؤشرات فحص الحزم","نشانه‌های بازرسی بسته‌ها"],
+    timeoutShort: ["Тайм-аут","Timeout","超时","انتهت المهلة","پایان مهلت"],
+    issueDirect: ["Напрямую","Direct","直连","مباشر","مستقیم"],
+    issueEmpty: ["Сохранённых случаев нет","No saved cases","暂无记录","لا توجد حالات محفوظة","موردی ذخیره نشده است"],
+    issueProbe: ["Проверка в FSR","FSR site check","FSR 网站检测","فحص الموقع في FSR","بررسی سایت در FSR"],
+    issueScope: ["Содержание отчёта","Report scope","报告范围","نطاق التقرير","دامنهٔ گزارش"],
+    beforeAwg: ["Перед переходом WARP на AWG","Before switching WARP to AWG","将 WARP 切换到 AWG 前","قبل تحويل WARP إلى AWG","پیش از تغییر WARP به AWG"],
+    issueRouter: ["Роутер","Router","路由器","الموجّه","روتر"],
+    awgActivation: ["Включая AWG, вы принимаете условия Cloudflare WARP. При первом запуске FSR зарегистрирует ключ.","Enabling AWG accepts the Cloudflare WARP terms. FSR registers a key on first use.","启用 AWG 即表示同意 Cloudflare WARP 条款。FSR 将在首次启动时注册密钥。","بتشغيل AWG توافق على شروط Cloudflare WARP. يسجّل FSR مفتاحًا عند أول تشغيل.","با فعال کردن AWG شرایط Cloudflare WARP را می‌پذیرید. FSR در نخستین اجرا کلید را ثبت می‌کند."],
+    awgTunnel: ["Туннель AWG","AWG tunnel","AWG 隧道","نفق AWG","تونل AWG"],
+    awgPending: ["Ожидаю ответа AWG","Waiting for AWG","正在等待 AWG 响应","بانتظار استجابة AWG","در انتظار پاسخ AWG"],
+    issueSelectedLabel: ["Отчёт по домену {0}","Report for {0}","{0} 的报告","تقرير عن {0}","گزارش برای {0}"],
+    awgMissing: ["Для AWG нужен warp-cli. При включении FSR предложит скачать его и проверить SHA-256.","AWG requires warp-cli. FSR will offer to download it and verify its SHA-256 checksum.","AWG 需要 warp-cli。启用时 FSR 将提示下载并检查 SHA-256。","يحتاج AWG إلى warp-cli. سيعرض FSR تنزيله والتحقق من SHA-256.","برای AWG به warp-cli نیاز است. FSR هنگام فعال‌سازی دانلود و بررسی SHA-256 را پیشنهاد می‌کند."],
     // Dashboard
     panelOverview: ["Обзор сети", "Network overview", "网络概览", "نظرة على الشبكة", "نمای کلی شبکه"],
     modulesShort: ["Модули", "Modules", "模块", "الوحدات", "ماژول‌ها"],
@@ -561,10 +591,10 @@
     apiWarpGroups: ["Группам нужен работающий WARP. Проверьте туннель и режим маршрутизации.", "WARP group routing is unavailable", "WARP 分组路由不可用，请检查隧道和路由模式。", "التوجيه عبر WARP غير متاح للمجموعات. تحقّق من النفق ووضع التوجيه.", "مسیریابی گروه‌ها با WARP در دسترس نیست. تونل و حالت مسیریابی را بررسی کنید."],
     gameGroup: ["Добавим в группу «{0}» известные адреса. Доменов к добавлению — {1}.", "Add known addresses to the {0} group. Domains to add — {1}.", "将已知地址加入“{0}”组，共 {1} 个域名。", "ستُضاف العناوين المعروفة إلى مجموعة «{0}». عدد النطاقات المطلوب إضافتها {1}.", "نشانی‌های شناخته‌شده به گروه «{0}» اضافه می‌شوند. تعداد دامنه‌ها {1} است."],
     gameEnable: ["Включить WARP для {0}", "Enable WARP for {0}", "为 {0} 启用 WARP", "تفعيل WARP لـ {0}", "فعال‌سازی WARP برای {0}"],
-    gameH3: ["Сейчас активен H2. Для матчей по UDP выберите WARP H3.", "H2 is active. Select WARP H3 for UDP matches.", "当前使用 H2。UDP 对战请选择 WARP H3。", "يعمل H2 حاليًا. اختر WARP H3 للمباريات عبر UDP.", "اکنون H2 فعال است. برای بازی‌های UDP از WARP H3 استفاده کنید."],
+    gameH3: ["Сейчас активен H2. Для матчей по UDP выберите WARP H3 или AWG.", "H2 is active. Select WARP H3 or AWG for UDP matches.", "当前使用 H2。UDP 对战请选择 WARP H3 或 AWG。", "يعمل H2 حاليًا. اختر WARP H3 أو AWG للمباريات عبر UDP.", "اکنون H2 فعال است. برای بازی‌های UDP از WARP H3 یا AWG استفاده کنید."],
     gameActive: ["Маршруты проверенных адресов через WARP активны.", "The checked addresses are routed through WARP.", "已检查的地址正通过 WARP 路由。", "تُوجَّه العناوين التي تم فحصها عبر WARP.", "نشانی‌های بررسی‌شده از مسیر WARP می‌گذرند."],
     gamePartial: ["Не все маршруты через WARP подтверждены. Повторите проверку.", "Some WARP routes are unconfirmed. Check again.", "部分 WARP 路由尚未确认，请重新检查。", "لم يتم تأكيد كل مسارات WARP. أعد الفحص.", "همهٔ مسیرهای WARP تأیید نشدند. دوباره بررسی کنید."],
-    svcUdp: ["Проверены только веб-узлы. Для матчей по UDP нужен WARP H3. Opera передаёт только TCP. Адрес сервера матча назначает игра, его маршрут здесь не проверяется.", "Only web endpoints were checked. UDP matches need WARP H3. Opera carries TCP only. The game assigns the match server and its route is not tested here.", "仅检测了网页节点。UDP 对战需要 WARP H3，Opera 只传输 TCP。对战服务器由游戏分配，此处无法检查其路由。", "اختُبرت خوادم الويب فقط. تحتاج مباريات UDP إلى WARP H3. تنقل Opera بيانات TCP فقط. تُعيّن اللعبة خادم المباراة ولا يُفحص مساره هنا.", "فقط سرویس‌های وب بررسی شدند. بازی‌های UDP به WARP H3 نیاز دارند. Opera فقط TCP را منتقل می‌کند. بازی سرور مسابقه را تعیین می‌کند و مسیر آن اینجا بررسی نمی‌شود."],
+    svcUdp: ["Проверены только веб-узлы. Для матчей по UDP нужен WARP H3 или AWG. Opera передаёт только TCP. Адрес сервера матча назначает игра, его маршрут здесь не проверяется.", "Only web endpoints were checked. UDP matches need WARP H3 or AWG. Opera carries TCP only. The game assigns the match server and its route is not tested here.", "仅检测了网页节点。UDP 对战需要 WARP H3 或 AWG，Opera 只传输 TCP。对战服务器由游戏分配，此处无法检查其路由。", "اختُبرت خوادم الويب فقط. تحتاج مباريات UDP إلى WARP H3 أو AWG. تنقل Opera بيانات TCP فقط. تُعيّن اللعبة خادم المباراة ولا يُفحص مساره هنا.", "فقط سرویس‌های وب بررسی شدند. بازی‌های UDP به WARP H3 یا AWG نیاز دارند. Opera فقط TCP را منتقل می‌کند. بازی سرور مسابقه را تعیین می‌کند و مسیر آن اینجا بررسی نمی‌شود."],
     preview: ["Предпросмотр очищенного отчёта (IPv6, MAC, ключи и секреты скрыты автоматически)", "Redacted report preview (IPv6, MAC addresses, keys and secrets hidden automatically)", "脱敏报告预览（自动隐藏 IPv6、MAC 地址、密钥及敏感信息）", "معاينة التقرير المنقّح (تُخفى عناوين IPv6 وMAC والمفاتيح والأسرار تلقائيًا)", "پیش‌نمایش گزارش با پنهان‌سازی خودکار نشانی‌های IPv6 و MAC، کلیدها و اطلاعات محرمانه"],
     privacy: ["внешний IP не запрашивается, а IPv6, MAC-адреса и токены замаскированы. Скачайте файл и прикрепите его к GitHub Issue.", "Your public IP is never requested. IPv6 addresses, MAC addresses and tokens are masked. Download the file and attach it to a GitHub issue.", "不会查询公网 IP。IPv6 地址、MAC 地址和令牌已隐藏。请下载文件并附到 GitHub Issue。", "لا يُطلب عنوان IP الخارجي وتُحجب عناوين IPv6 وMAC والرموز المميّزة. نزّل الملف وأرفقه ببلاغ على GitHub.", "نشانی IP عمومی شما هرگز درخواست نمی‌شود. نشانی‌های IPv6 و MAC و توکن‌ها پنهان می‌شوند. فایل را دانلود و به گزارش مشکل در GitHub پیوست کنید."],
     reviewBefore: ["Проверьте отчёт перед отправкой:", "Review the report before sending:", "发送前请检查报告：", "راجع التقرير قبل إرساله:", "پیش از ارسال، گزارش را بازبینی کنید"],
@@ -886,8 +916,8 @@
     check_panel: ["Веб-панель FSR", "FSR web panel", "FSR 网页面板", "لوحة FSR على الويب", "پنل وب FSR"],
     help_panel: ["Процесс lighttpd панели FSR запущен и слушает LAN", "The panel’s lighttpd process is running and listening on the LAN", "FSR 面板的 lighttpd 进程正在运行并监听局域网", "عملية lighttpd الخاصة باللوحة تعمل وتستمع على الشبكة المحلية", "فرایند lighttpd پنل در حال اجراست و اتصال‌های شبکهٔ محلی را می‌پذیرد"],
     help_uhttpd: ["Процесс uhttpd панели FSR запущен и слушает LAN", "The panel’s uhttpd process is running and listening on the LAN", "FSR 面板的 uhttpd 进程正在运行并监听局域网", "عملية uhttpd الخاصة باللوحة تعمل وتستمع على الشبكة المحلية", "فرایند uhttpd پنل در حال اجراست و اتصال‌های شبکهٔ محلی را می‌پذیرد"],
-    check_usque_proc: ["Процесс usque (MASQUE)", "usque process (MASQUE)", "usque 进程 (MASQUE)", "عملية usque \u200f(MASQUE)", "فرایند usque \u200f(MASQUE)"],
-    help_usque_proc: ["Клиент Cloudflare WARP MASQUE запущен", "The Cloudflare WARP MASQUE client is running", "Cloudflare WARP MASQUE 客户端正在运行", "عميل Cloudflare WARP MASQUE يعمل", "کارخواه MASQUE سرویس Cloudflare WARP در حال اجراست"],
+    check_usque_proc: ["Процесс WARP","WARP process","WARP 进程","عملية WARP","فرایند WARP"],
+    help_usque_proc: ["Клиент Cloudflare WARP запущен","The Cloudflare WARP client is running","Cloudflare WARP 客户端正在运行","عميل Cloudflare WARP يعمل","برنامهٔ Cloudflare WARP در حال اجراست"],
     check_usque_iface: ["Интерфейс {0}", "Interface {0}", "接口 {0}", "الواجهة {0}", "رابط {0}"],
     help_usque_iface: ["Туннельный интерфейс поднят и получил адрес", "The tunnel interface is up and has an IP address", "隧道接口已启用并获得 IP 地址", "واجهة النفق نشطة وحصلت على عنوان IP", "رابط تونل فعال است و نشانی IP دارد"],
     check_routes: ["Маршруты туннеля", "Tunnel routes", "隧道路由", "مسارات النفق", "مسیرهای تونل"],
@@ -1012,7 +1042,7 @@
     apiExternal: ["Внешний DNS в настройках роутера не обнаружен", "No external DNS in router settings", "路由器设置中未发现外部 DNS", "لم يُعثر على DNS خارجي في إعدادات الموجّه", "در تنظیمات روتر هیچ DNS خارجی یافت نشد"],
     apiEmpty: ["Пустой домен", "Empty domain", "域名为空", "النطاق فارغ", "نام دامنه خالی است"],
     apiUsque: ["S97usque не найден", "S97usque not found", "未找到 S97usque", "لم يُعثر على S97usque", "S97usque یافت نشد"],
-    apiTransport: ["Допустимо: auto, h3 или h2", "Allowed: auto, h3 or h2", "允许的值：auto、h3 或 h2", "المسموح: auto أو h3 أو h2", "فقط auto، h3 یا h2 مجاز است"],
+    apiTransport: ["Выберите auto, h3, h2 или awg", "Select auto, h3, h2 or awg", "请选择 auto、h3、h2 或 awg", "اختر auto أو h3 أو h2 أو awg", "یکی از auto،‏ h3،‏ h2 یا awg را انتخاب کنید"],
     apiDomain: ["Введите корректный домен (например: x.com)", "Enter a valid domain (e.g. x.com)", "请输入有效域名（如 x.com）", "أدخل نطاقًا صالحًا (مثل x.com)", "دامنه‌ای معتبر مانند x.com وارد کنید"],
     apiUpdate: ["d2k-update.sh не найден", "d2k-update.sh not found", "未找到 d2k-update.sh", "لم يُعثر على d2k-update.sh", "فایل d2k-update.sh یافت نشد"],
     noLiveD2k: ["Нет данных D2K", "No D2K data", "无 D2K 数据", "لا توجد بيانات D2K", "داده‌ای از D2K موجود نیست"],
@@ -1142,6 +1172,13 @@
     ["Switch the live tunnel first", "exitSwitchFirst"],
     ["Invalid or missing exit settings", "exitBad"],
     ["Install warp-cli first", "exitNeedCLI"],
+    ["Cannot restart WARP", "apiFsrRestart"],
+    ["Invalid report domain", "apiDomain"],
+    ["Select MASQUE first", "awgMasqueOnly"],
+    ["Expected auto, h3, h2 or awg", "apiTransport"],
+    ["No verified AWG tunnel", "awgUnavailable"],
+    ["AWG was not verified. Previous MASQUE settings restored.", "awgReverted"],
+    ["AWG was not verified. Automatic rollback is armed.", "awgRollback"],
     ["No servers for this country", "exitLegacy"],
     ["Invalid exit trace", "exitTraceFailed"],
     ["Exit country mismatch", "exitMismatch"],
@@ -1227,6 +1264,8 @@
     const result = {...raw, title: t("check_" + id), what: t("help_" + id), detail: message(detail)};
     if (id === "panel" && (detail + " " + what).includes("uhttpd")) {
       result.what = t("help_uhttpd");
+    } else if (id === "usque_proc" && detail.endsWith(" · не запущен")) {
+      result.detail = detail.split(" · ")[0] + " · " + t("notRunning");
     } else if (id === "usque_iface") {
       const name = /^Интерфейс\s+(\S+)$/.exec(title);
       result.title = name ? t("check_usque_iface", name[1]) : t("interface");

@@ -17,11 +17,10 @@ func openTun(name string, local netip.Addr) (*tunDevice, error) {
 	if err != nil {
 		return nil, err
 	}
-	file := os.NewFile(uintptr(fd), name)
 	ready := false
 	defer func() {
 		if !ready {
-			file.Close()
+			unix.Close(fd)
 		}
 	}()
 	req, err := unix.NewIfreq(name)
@@ -63,6 +62,10 @@ func openTun(name string, local netip.Addr) (*tunDevice, error) {
 	if err = unix.IoctlIfreq(sock, unix.SIOCGIFINDEX, req); err != nil {
 		return nil, err
 	}
+	// Polling the clone descriptor before TUNSETIFF can queue POLLERR
+	// without registering the interface's read wait queue. Hand ownership
+	// to the Go poller only after the interface is fully configured.
+	file := os.NewFile(uintptr(fd), name)
 	ready = true
 	return &tunDevice{file, int(req.Uint32())}, nil
 }

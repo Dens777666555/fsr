@@ -188,9 +188,11 @@ func (p wgProfile) connect(peer, target netip.AddrPort) (*association, error) {
 // A connected UDP socket limits input to the chosen peer and avoids a
 // multi-megabyte Linux batch buffer pool for this one short-lived exchange.
 type peerBind struct {
-	mu   sync.Mutex
-	peer netip.AddrPort
-	udp  *net.UDPConn
+	awg    bool
+	sendMu sync.Mutex
+	mu     sync.Mutex
+	peer   netip.AddrPort
+	udp    *net.UDPConn
 }
 
 func (*peerBind) BatchSize() int       { return 1 }
@@ -233,7 +235,16 @@ func (b *peerBind) Send(bufs [][]byte, ep conn.Endpoint) error {
 	if ep.DstToString() != b.peer.String() {
 		return errDonor
 	}
+	if b.awg {
+		b.sendMu.Lock()
+		defer b.sendMu.Unlock()
+	}
 	for _, buf := range bufs {
+		if b.awg {
+			if err := awgPreamble(c, buf); err != nil {
+				return err
+			}
+		}
 		if _, err := c.Write(buf); err != nil {
 			return err
 		}

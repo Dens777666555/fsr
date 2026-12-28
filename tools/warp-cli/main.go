@@ -30,7 +30,7 @@ type options struct {
 	ovpnRSA, verbose          bool
 	tun, status, hook         string
 	timeout                   time.Duration
-	checkDonor                bool
+	checkDonor, awg           bool
 	openTun                   func(string, netip.Addr) (*tunDevice, error)
 }
 
@@ -50,7 +50,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("warp-cli", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // flag errors can echo input
-	fs.StringVar(&o.config, "config", "config.json", "existing usque profile")
+	fs.BoolVar(&o.awg, "awg", false, "serve WARP over WireGuard with an AWG preamble (register on first use, accepting Cloudflare terms)")
+	fs.StringVar(&o.config, "config", "config.json", "usque profile (with -awg: separate private awg.json)")
 	fs.StringVar(&o.transport, "transport", "auto", "auto (h3 then h2), h3 or h2")
 	fs.StringVar(&o.sni, "sni", defaultSNI, "WARP TLS server name")
 	endpoint := fs.String("endpoint", "", "override the profile's public IPv4 endpoint")
@@ -108,9 +109,40 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	if o.expect != "" && !validCode(o.expect, 2) {
 		return o, errors.New("expected a two-letter country code")
 	}
+	if o.awg && !present["tun"] {
+		o.tun = "usque0"
+	}
 	if present["tun"] && !validTunName(o.tun) || present["status-file"] && (o.status == "" || o.tun == "") ||
 		present["route-hook"] && (!filepath.IsAbs(o.hook) || o.status == "") {
 		return o, errTun
+	}
+	if o.awg {
+		for name := range present {
+			switch name {
+			case "awg", "config", "tun", "status-file", "route-hook", "timeout", "v":
+			default:
+				return o, errAWGProfile
+			}
+		}
+		if !present["config"] {
+			o.config = "awg.json"
+		}
+		if !present["timeout"] {
+			o.timeout = 45 * time.Second
+		}
+		if filepath.Base(o.config) == "config.json" {
+			return o, errAWGProfile
+		}
+		if o.status != "" {
+			// Publishing the trace must never replace either transport's profile.
+			config, err1 := filepath.Abs(o.config)
+			status, err2 := filepath.Abs(o.status)
+			if err1 != nil || err2 != nil || status == config ||
+				filepath.Base(status) == "config.json" || filepath.Base(status) == "awg.json" {
+				return o, errAWGProfile
+			}
+		}
+		return o, nil
 	}
 	kinds := 0
 	for _, name := range []string{"donor", "wg", "ovpn"} {
@@ -160,6 +192,10 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 // request bodies, paths, raw flags, configuration or inherited credentials.
 func reason(err error) string {
 	switch {
+	case errors.Is(err, errRegistration):
+		return "awg_registration_failed"
+	case errors.Is(err, errAWGProfile):
+		return "awg_profile_failed"
 	case errors.Is(err, errPeer):
 		return "peer_mismatch"
 	case errors.Is(err, errMismatch):
@@ -266,10 +302,14 @@ func main() {
 	}
 	if err == nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		var p profile
-		p, err = loadProfile(o.config)
-		if err == nil {
-			err = run(ctx, p, o, os.Stdout, os.Stderr)
+		if o.awg {
+			err = o.runAWG(ctx, os.Stderr)
+		} else {
+			var p profile
+			p, err = loadProfile(o.config)
+			if err == nil {
+				err = run(ctx, p, o, os.Stdout, os.Stderr)
+			}
 		}
 		stopped := ctx.Err() != nil
 		stop()

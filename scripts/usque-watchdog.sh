@@ -80,7 +80,7 @@ manual_current() (
     fsr_geo_refresh && [ "$old" = "$(fsr_geo_addresses)" ] || exit 1
     # A missing DNS answer is retried on the next tick. Leave working WARP
     # and Opera rules intact unless an address or a live rule has changed.
-    [ "$live" = "$(awk 'NR>1 {print $1}' "$map" | sort -u)" ] || exit 1
+    [ "$live" = "$(awk 'NR>1 && NF==2 {print $1}' "$map" | sort -u)" ] || exit 1
   fi
 )
 
@@ -128,7 +128,7 @@ probe_again() {
 }
 
 EXIT_POLICY=0
-if [ "$MANAGED" = true ] && [ "$WARP_EXIT_MODE" != auto ]; then
+if [ "$MANAGED" = true ] && [ "$USQUE_TRANSPORT" != awg ] && [ "$WARP_EXIT_MODE" != auto ]; then
   . "$SCRIPT_DIR/warp-country.sh"
   EXIT_POLICY=1
   if last="$(fsr_exit_failure)"; then
@@ -206,6 +206,13 @@ fi
 [ "$MANAGED" = true ] || exit 0
 # Allow another complete check after each restart. Never override a pending edit.
 [ $((fails % 2)) = 0 ] && [ ! -e "$FSR_RUN/arm.state" ] || exit 0
+if [ "$USQUE_TRANSPORT" = awg ]; then
+  # A fresh AWG launch selects its own endpoint. Do not rotate MASQUE
+  # transport, SNI or country settings on a WireGuard failure.
+  fsr_log "watchdog: reconnect $IFACE (awg)"
+  fsr_restart_usque >/dev/null 2>&1
+  exit $?
+fi
 fsr_warp_effective
 next="$WARP_MODE"
 if [ "$USQUE_TRANSPORT" = auto ]; then

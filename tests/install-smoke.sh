@@ -5,19 +5,41 @@ set -eu
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' 0
 mkdir -p "$root/bin" "$root/sbin" "$root/usr/bin" "$root/usr/sbin" "$root/etc/init.d" \
-  "$root/etc/config" "$root/etc/ssl/certs" "$root/lib/functions" "$root/tmp" "$root/dev" "$root/src"
+  "$root/etc/config" "$root/etc/ssl/certs" "$root/lib/functions" "$root/tmp" "$root/dev" "$root/src" \
+  "$root/proc/net"
 cp "$(command -v busybox)" "$root/bin/busybox"
 for app in sh cat chmod basename cp date dirname grep sort head tail cut awk sed ls \
-           ip mv rm tr ln mkdir rmdir mktemp unzip sha256sum uname wc sleep touch readlink; do
+           ip mv rm tr ln mkdir rmdir mktemp env tar gzip unzip sha256sum uname wc sleep touch readlink; do
   ln -s busybox "$root/bin/$app"
 done
-cp -R scripts etc bin www install.sh uninstall.sh "$root/src/"
+cp -R scripts etc bin www uninstall.sh "$root/src/"
+# Some ash builds resolve applets internally even with a fixture on PATH.
+# Pin just df in the test shell. Keep the actual install script byte-for-byte.
+cp install.sh "$root/src/installer"
+cat > "$root/src/install.sh" <<'INSTALL'
+#!/bin/sh
+df() { /bin/df "$@"; }
+. /src/installer
+INSTALL
 run_image() {
   env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$root" "$@"
 }
 : > "$root/dev/null"
 printf '%032d' 1 > "$root/dev/urandom"
-printf '24.10\n' > "$root/etc/openwrt_release"
+printf '23.05\n' > "$root/etc/openwrt_release"
+memory() {
+  printf 'MemTotal: %d kB\nMemFree: 65536 kB\n' "$(($1 * 1024))" > "$root/proc/meminfo"
+}
+memory 256
+mkdir "$root/overlay"
+cat > "$root/bin/df" <<'DF'
+#!/bin/sh
+[ "$1" = -kP ] || exit 1
+echo 'Filesystem 1024-blocks Used Available Capacity Mounted'
+echo "flash 500000 100000 $(cat /tmp/free-kb) 20% $2"
+DF
+chmod 755 "$root/bin/df"
+echo 400000 > "$root/tmp/free-kb"
 printf 'fixture\n' > "$root/etc/ssl/certs/ca-certificates.crt"
 printf 'owner\n' > "$root/etc/config/uhttpd"
 printf 'owner\n' > "$root/etc/config/firewall"
@@ -25,7 +47,6 @@ printf 'owner\n' > "$root/etc/config/firewall"
 
 # Simulate procfs in the chroot. Use short-lived real children for kill -0
 # and TERM. No host daemon or host /proc is visible to these scripts.
-mkdir -p "$root/proc/net"
 : > "$root/proc/net/tcp"
 : > "$root/proc/net/udp"
 cat > "$root/bin/netstat" <<'NETSTAT'
@@ -78,6 +99,154 @@ for binary in curl jq uhttpd iptables; do
   printf '#!/bin/sh\necho "$0" >> /tmp/unexpected\nexit 1\n' > "$root/usr/sbin/$binary"
 done
 chmod 755 "$root/usr/sbin/"* "$root/usr/bin/opkg" "$root/etc/rc.common"
+
+run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/plan" || {
+  cat "$root/tmp/plan"
+  run_image /bin/df -kP /overlay
+  exit 1
+}
+for key in 'OpenWrt (opkg)' 'arch=arm64' 'RAM=256 МБ' 'свободно: 64 МБ' '/overlay:' \
+           'standard (GOMEMLIMIT=16MiB)' D2K SmartDNS WARP 'Панель FSR'; do
+  grep -Fq "$key" "$root/tmp/plan" || { cat "$root/tmp/plan"; exit 1; }
+done
+echo 20479 > "$root/tmp/free-kb"
+for mode in --dry-run ''; do
+  if run_image /bin/sh /src/install.sh --adopt $mode > "$root/tmp/rejected" 2>&1; then exit 1; fi
+  grep -q '20 МБ' "$root/tmp/rejected"
+  if [ "$mode" = --dry-run ]; then
+    for key in D2K SmartDNS WARP 'Панель FSR'; do grep -Fq "$key" "$root/tmp/rejected"; done
+  fi
+done
+[ ! -e "$root/tmp/fsr-run" ] && [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/tmp/unexpected" ] || exit 1
+echo 20480 > "$root/tmp/free-kb"
+run_image /bin/sh /src/install.sh --dry-run --adopt >/dev/null
+echo 400000 > "$root/tmp/free-kb"
+echo 'PASS: OpenWrt 23.05 opkg, standard profile and 20 MiB preflight before writes'
+
+# Exercise both clean OpenWrt paths in fresh PID and network namespaces.
+# The panel, package manager and two local release archives are fixtures.
+# Use real jq, BusyBox tar/sha256sum and the normal five-stage installer.
+clean_stack() (
+  image="$(mktemp -d)"
+  trap 'rm -rf "$image"' 0
+  cp -R "$root/." "$image/"
+  printf '%s\n' "$1" > "$image/etc/openwrt_release"
+  pkg="$2"
+  shift 2
+  cp -L "$(command -v jq)" "$image/usr/sbin/jq"
+  ldd "$(command -v jq)" | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' |
+    while IFS= read -r dep; do
+      mkdir -p "$image$(dirname "$dep")"
+      cp -L "$dep" "$image$dep"
+    done
+  cat > "$image/usr/bin/$pkg" <<'MANAGER'
+#!/bin/sh
+case "$*" in
+  print-architecture) echo 'arch aarch64_generic 10' ;;
+  --print-arch) echo aarch64_generic ;;
+  'list-installed smartdns') exit 0 ;;
+  'info -e smartdns') exit 1 ;;
+  update|'add kmod-tun'|'install kmod-tun') [ -s /etc/fsr/backup/initial/fsr.conf ] ;;
+  'install smartdns'|'add smartdns')
+    echo "${0##*/}:smartdns" >> /tmp/steps
+    cp /tmp/smartdns-fixture /usr/sbin/smartdns
+    chmod 755 /usr/sbin/smartdns ;;
+  *) echo "$*" >> /tmp/unexpected; exit 1 ;;
+esac
+MANAGER
+  chmod 755 "$image/usr/bin/$pkg"
+  # An isolated, short-lived process with the exact private command line
+  # and a matching loopback socket inode in the fixture's synthetic procfs.
+  cat > "$image/tmp/smartdns-fixture" <<'SMARTDNS'
+#!/bin/sh
+set -eu
+[ "$*" = "-c /etc/fsr/smartdns.conf -p /tmp/fsr-run/smartdns.pid" ]
+grep -qx 'bind 127.0.0.1:5354' "$2"
+sleep 30 </dev/null >/dev/null 2>&1 &
+pid=$!
+mkdir -p "/proc/$pid/fd"
+printf '%s\0' "$0" "$@" > "/proc/$pid/cmdline"
+ln -s 'socket:[53540]' "/proc/$pid/fd/4"
+echo '0: 0100007F:14EA 00000000:0000 07 0:0 0:0 0 0 0 53540' > /proc/net/udp
+echo "$pid" > "$4"
+SMARTDNS
+  (
+    cd "$image/tmp"
+    mkdir scripts
+    cat > scripts/install.sh <<'D2K'
+#!/bin/sh
+set -e
+[ "$D2K_SOURCE" = local ] && [ "$D2K_RELEASE_ID" = d2k-test ] && [ -s "$D2K_LOCAL/scripts/install.sh" ] || exit 1
+mkdir -p /opt/d2k
+echo "$D2K_RELEASE_ID" > /opt/d2k/release-id
+echo d2k >> /tmp/steps
+D2K
+    tar -czf d2k-arm64.tar.gz scripts/install.sh
+    printf '{"release_id":"d2k-test","assets":{"arm64":{"sha256":"%s"}}}\n' \
+      "$(sha256sum d2k-arm64.tar.gz | awk '{print $1}')" > latest.json
+    cat > usque <<'USQUE'
+#!/bin/sh
+[ "$1" = register ] || exit 1
+echo warp >> /tmp/steps
+echo '{}' > config.json
+USQUE
+    zip -q usque_test_linux_arm64.zip usque
+    sha256sum usque_test_linux_arm64.zip > checksums.txt
+  )
+  cat > "$image/usr/sbin/curl" <<'DOWNLOAD'
+#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    https://*) url="$1" ;;
+    -o) shift; out="$1" ;;
+  esac
+  shift
+done
+case "$url" in
+  https://github.com/necronicle/d2k/releases/latest/download/latest.json|\
+  https://github.com/necronicle/d2k/releases/download/d2k-test/d2k-arm64.tar.gz)
+    echo fetch >> /tmp/d2k.calls ;;
+  https://api.github.com/repos/Diniboy1123/usque/releases/latest)
+    echo '{"assets":[{"name":"usque_test_linux_arm64.zip","browser_download_url":"https://fixture/usque_test_linux_arm64.zip"},{"name":"checksums.txt","browser_download_url":"https://fixture/checksums.txt"}]}'
+    exit 0 ;;
+  https://fixture/*) ;;
+  *) echo unknown >> /tmp/unexpected; exit 1 ;;
+esac
+cp "/tmp/${url##*/}" "$out"
+DOWNLOAD
+  chmod 755 "$image/usr/sbin/curl"
+  unshare --net --pid --fork sh -ec '
+    ip link set lo up
+    ip link add br-lan type dummy
+    ip address add 192.0.2.1/24 dev br-lan
+    ip link set br-lan up
+    image=$1; shift
+    exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$image" sh /src/install.sh "$@"
+  ' sh "$image" "$@" > "$image/tmp/result" 2>&1 || { cat "$image/tmp/result"; exit 1; }
+  [ -x "$image/usr/bin/fsr" ] && [ -x "$image/usr/share/fsr/bin/usque" ] &&
+    [ -x "$image/usr/sbin/smartdns" ] && [ ! -e "$image/tmp/unexpected" ] || {
+      cat "$image/tmp/result"
+      if [ -e "$image/tmp/unexpected" ]; then cat "$image/tmp/unexpected"; fi
+      exit 1
+    }
+  grep -qx 'MOD_SMARTDNS="1"' "$image/etc/fsr/fsr.conf" &&
+    grep -qx 'SMARTDNS_MODE="local"' "$image/etc/fsr/fsr.conf" &&
+    grep -Fq 'SmartDNS запущен на 127.0.0.1:5354' "$image/tmp/result" ||
+    { cat "$image/tmp/result"; exit 1; }
+  if [ "$#" = 0 ]; then
+    [ "$(cat "$image/tmp/steps")" = "$(printf 'd2k\n%s:smartdns\nwarp' "$pkg")" ] ||
+      { cat "$image/tmp/result"; cat "$image/tmp/steps"; exit 1; }
+    grep -qx 'MOD_D2K="1"' "$image/etc/fsr/fsr.conf"
+  else
+    [ ! -e "$image/tmp/d2k.calls" ] && [ ! -e "$image/opt/d2k" ] || exit 1
+    grep -qx 'MOD_D2K="0"' "$image/etc/fsr/fsr.conf"
+    [ "$(cat "$image/tmp/steps")" = "$(printf '%s:smartdns\nwarp' "$pkg")" ] || exit 1
+  fi
+  echo "PASS: OpenWrt $pkg clean installation $*"
+)
+clean_stack 23.05 opkg
+clean_stack 25.12 apk
+clean_stack 25.12 apk --skip-d2k
 
 if run_image /bin/sh /src/install.sh --takeover-usque --dry-run >/dev/null 2>&1; then exit 1; fi
 # Refuse to adopt a same-named file or a non-FSR installation.
@@ -187,6 +356,7 @@ mkdir -p "$root/opt/d2k"
 printf 'MODE=apply\n' > "$root/opt/d2k/config"
 run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/apk-plan"
 grep -Fq '(apk): ca-bundle' "$root/tmp/apk-plan"
+grep -Fq 'OpenWrt (apk)' "$root/tmp/apk-plan"
 grep -q 'D2K .*подхватить' "$root/tmp/apk-plan"
 [ ! -e "$root/tmp/apk.calls" ] && [ ! -e "$root/etc/fsr" ] || exit 1
 # Empty first-install directories are resumable, never a valid snapshot.
@@ -258,9 +428,15 @@ mkdir -p "$root/opt/etc/init.d" "$root/opt/sbin" "$root/opt/bin" "$root/opt/etc/
 cat > "$root/opt/bin/opkg" <<'OPKG'
 #!/bin/sh
 case "$1" in
-  print-architecture) echo 'arch mipsel_24kc 10' ;;
+  print-architecture) echo "arch $(cat /tmp/cpu) 10" ;;
   list-installed) for p in lighttpd lighttpd-mod-cgi jq curl ca-bundle; do echo "$p - 1"; done ;;
   status) exit 0 ;;
+  update) echo "$*" >> /tmp/smart.calls ;;
+  install)
+    [ "$2" = smartdns ] || exit 1
+    echo "$*" >> /tmp/smart.calls
+    printf '#!/bin/sh\nexit 1\n' > /opt/sbin/smartdns
+    chmod 755 /opt/sbin/smartdns ;;
   *) echo "unexpected opkg: $*" >> /tmp/unexpected; exit 1 ;;
 esac
 OPKG
@@ -270,6 +446,26 @@ cat > "$root/opt/sbin/lighttpd" <<'LIGHTTPD'
 fake-panel /opt/var/run/fsr-lighttpd.pid "$0" "$@" </dev/null >/dev/null 2>&1 &
 LIGHTTPD
 chmod 755 "$root/opt/bin/opkg" "$root/opt/sbin/lighttpd"
+for row in 'aarch64_generic arm64 arm64 512 full 24' 'arm_cortex-a7 armv7 arm 256 standard 16' \
+           'mips_24kc mips mips 128 lite 12' 'mipsel_24kc mipsle mipsel 128 lite 12'; do
+  set -- $row
+  echo "$1" > "$root/tmp/cpu"
+  memory "$4"
+  run_image /bin/sh /src/install.sh --dry-run > "$root/tmp/plan"
+  for key in "Keenetic / Entware (opkg)" "arch=$2" "RAM=$4 МБ" "/opt:" \
+             "$5 (GOMEMLIMIT=${6}MiB)" "d2k-$3.tar.gz" SmartDNS WARP 'Панель FSR'; do
+    grep -Fq "$key" "$root/tmp/plan" || { cat "$root/tmp/plan"; exit 1; }
+  done
+done
+echo x86_64 > "$root/tmp/cpu"
+run_image /bin/sh /src/install.sh --dry-run > "$root/tmp/plan"
+grep -Fq 'нет сборки для amd64' "$root/tmp/plan"
+grep -Fq 'Панель FSR' "$root/tmp/plan"
+echo mipsel_24kc > "$root/tmp/cpu"
+run_image /bin/sh /src/install.sh --dry-run --skip-d2k > "$root/tmp/plan"
+grep -Fq 'пропустить (--skip-d2k)' "$root/tmp/plan"
+[ ! -e "$root/tmp/smart.calls" ] && [ ! -e "$root/opt/d2k" ] && [ ! -e "$root/tmp/unexpected" ] || exit 1
+echo 'PASS: Entware inventory, full/standard/lite, all D2K assets and --skip-d2k'
 busy_port
 [ ! -e "$root/opt/etc/fsr" ] && [ ! -e "$root/opt/share/fsr" ] || exit 1
 run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/udp-plan"
@@ -338,6 +534,7 @@ case "$*" in
   *) echo 'unrestricted curl' >> /tmp/unexpected; exit 1 ;;
 esac
 case "$*" in
+  *necronicle/d2k/*) echo "$*" >> /tmp/gate.fetch; exit 7 ;;
   *https://api.github.com/*) echo '{}' ;;
   *https://fixture/*) cp "/tmp/${7##*/}" "$9" ;;
   *) exit 1 ;;
@@ -353,7 +550,19 @@ case "$*" in
 esac
 JQ
 chmod 755 "$root/opt/bin/curl" "$root/opt/bin/jq"
-run_image /bin/sh /src/install.sh
+run_image /bin/sh /src/install.sh > "$root/tmp/soft" 2>&1 || { cat "$root/tmp/soft"; exit 1; }
+grep -q 'latest.json' "$root/tmp/gate.fetch"
+grep -q 'D2K не установлен' "$root/tmp/soft"
+grep -qx 'install smartdns' "$root/tmp/smart.calls"
+# This package deliberately exits at launch. Do not persist a failed
+# resolver as active, or an unrelated later rollback will restart it.
+grep -Fq 'SmartDNS установлен, но запуск не подтверждён' "$root/tmp/soft"
+grep -qx 'MOD_SMARTDNS="0"' "$root/opt/etc/fsr/fsr.conf"
+grep -q '^SMARTDNS_MODE="standby"' "$root/opt/etc/fsr/fsr.conf"
+grep -qx 'MOD_D2K="0"' "$root/opt/etc/fsr/fsr.conf"
+grep -qx 'PROFILE="lite"' "$root/opt/etc/fsr/fsr.conf"
+[ -x "$root/opt/bin/fsr" ] && [ ! -e "$root/opt/d2k" ] || exit 1
+echo 'PASS: D2K network failure still installs SmartDNS, verified WARP and the FSR panel'
 grep -qx 'Managed by FSR' "$root/opt/etc/fsr/usque.owned"
 cmp "$root/tmp/usque" "$root/opt/sbin/usque"
 failed_removal opt/etc/init.d/S97usque

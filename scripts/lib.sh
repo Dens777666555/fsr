@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.6.5
+FSR_VERSION=0.7.0
 FSR_GEO_TTL=60
 FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 
@@ -260,7 +260,7 @@ fsr_load_conf() {
       OPERA_ENABLED)           case "$_v" in 0|1) OPERA_ENABLED="$_v" ;; esac ;;
       OPERA_REGION)            case "$_v" in EU|AM|AS) OPERA_REGION="$_v" ;; esac ;;
       WARP_WATCHDOG)           WARP_WATCHDOG="$_v" ;;
-      USQUE_TRANSPORT)         case "$_v" in h3|h2|auto) USQUE_TRANSPORT="$_v" ;; esac ;;
+      USQUE_TRANSPORT)         case "$_v" in h3|h2|auto|awg) USQUE_TRANSPORT="$_v" ;; esac ;;
       USQUE_ENDPOINT)          if fsr_warp_ip "$_v"; then USQUE_ENDPOINT="$_v"; fi ;;
       USQUE_PORT)              if fsr_valid_port "$_v"; then USQUE_PORT="$_v"; fi ;;
       USQUE_SNI)
@@ -346,13 +346,13 @@ fsr_detect_arch() {
       _oa="$(opkg print-architecture 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
     fi
     case "$_oa" in
-      *aarch64*) echo "arm64"; return ;;
+      *aarch64*|*arm64*) echo "arm64"; return ;;
       *armv7*|*arm_cortex-a*)   echo "armv7"; return ;;
       *armv6*)   echo "armv6"; return ;;
       *armv5*)   echo "armv5"; return ;;
       *mips64el*) echo "mips64le"; return ;;
-      *mipsel*)  echo "mipsle"; return ;;
-      *mips-*|*mips_*)   echo "mips"; return ;;
+      *mipsel*|*mipsle*)  echo "mipsle"; return ;;
+      *mips-*|*mips_*|mips|"mips "*)   echo "mips"; return ;;
       *x86_64*|*x64*) echo "amd64"; return ;;
     esac
   fi
@@ -364,7 +364,7 @@ fsr_detect_arch() {
     armv5*) echo "armv5" ;;
     mips64el) echo "mips64le" ;;
     mips64) echo "mips64" ;;
-    mipsel) echo "mipsle" ;;
+    mipsel|mipsle) echo "mipsle" ;;
     mips*) echo "mips" ;;
     x86_64) echo "amd64" ;;
     *) echo "$u" ;;
@@ -506,7 +506,7 @@ fsr_snapshot_manifest() (
   LC_ALL=C; export LC_ALL
   for _file in fsr.conf presets/*.list fsr-smartdns.conf lighttpd.conf S97usque \
       warp-exit.files warp-donor.wg warp-donor.env \
-      usque/config.json usque/routes.sh usque/on-connect.sh usque/on-disconnect.sh \
+      usque/config.json usque/awg.json usque/routes.sh usque/on-connect.sh usque/on-disconnect.sh \
       takeover/on-connect.sh takeover/on-disconnect.sh takeover/adopt takeover/usque.owned; do
     [ ! -L "$_file" ] || exit 1
     [ -e "$_file" ] || continue
@@ -590,7 +590,7 @@ fsr_backup_create() (
     [ -s "$stage/S97usque" ] || exit 1
   elif fsr_usque_owned; then
     mkdir "$stage/usque" || exit 1
-    for _name in config.json routes.sh on-connect.sh on-disconnect.sh; do
+    for _name in config.json awg.json routes.sh on-connect.sh on-disconnect.sh; do
       fsr_backup_file "$FSR_USQUE_DIR/$_name" "$stage/usque/$_name" 600 || exit 1
     done
     if [ "$FSR_PLATFORM" = keenetic_entware ]; then
@@ -778,6 +778,8 @@ fsr_owns_pid() {
       prev=="-c" && ($0==dir "/config.json" || $0==run "/usque-profile.json") {cfg=1}
       prev=="--on-connect" && $0==dir "/on-connect.sh" {hook=1}
       $0=="nativetun" {tun=1}
+      $0=="--http2" {http2=1}
+      exe==cli && first=="-awg" {arg[NR]=$0}
       exe==cli && NR%2==0 {
         if ($0 !~ /^-(config|tun|status-file|route-hook|sni|port|endpoint|transport|timeout|donor|ovpn|ovpn-route|wg|expect)$/) bad=1
         if ($0!="-ovpn" && ++seen[$0]>1) bad=1
@@ -795,7 +797,20 @@ fsr_owns_pid() {
         if (kind=="watchdog") exit !((exe==wd && first=="loop") ||
           ((name=="sh" || name=="ash") && first==wd && second=="loop"))
         owned_cli=(exe==cli && !bad && NR%2==1 && profile==1 && device==1 && status==1 && callback==1)
+        # Exact foreground AWG command, distinct from donor and preview clients.
+        awg=(exe==cli && NR==10 && first=="-awg" && second=="-config" && arg[4]==dir "/awg.json" &&
+          arg[5]=="-tun" && arg[6]==iface && arg[7]=="-status-file" && arg[8]==run "/usque-loc" &&
+          arg[9]=="-route-hook" && arg[10]==event)
         if (kind=="warp-cli") exit !owned_cli
+        if (kind=="awg") exit !awg
+        if (kind=="usque_transport") {
+          if (awg) print "awg"
+          else if (owned_cli) print "h3"
+          else if (exe==bin && cfg && hook && tun) print (http2 ? "h2" : "h3")
+          else exit 1
+          exit 0
+        }
+        if (kind=="usque" && awg) exit 0
         if (kind=="usque" || kind=="usque_sni") {
           if (!owned_cli && !(exe==bin && cfg && hook && tun)) exit 1
           if (kind=="usque_sni") {
@@ -846,7 +861,7 @@ fsr_stop_pid() (
 # Runtime flags and probe candidates are private, atomic and never sourced.
 fsr_warp_state() (
   umask 077
-  case "$1" in warp-exit-failed|usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-endpoint|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
+  case "$1" in awg-failed|warp-exit-failed|usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-endpoint|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
   [ ! -d "$FSR_RUN/$1" ] || exit 1
   tmp="$(mktemp "$FSR_RUN/$1.XXXXXX")" || exit 1
   trap 'rm -f "$tmp"' 0
@@ -891,6 +906,7 @@ fsr_route_active() {
 
 fsr_warp_effective() {
   WARP_MODE="$USQUE_TRANSPORT"
+  if [ "$WARP_MODE" = awg ]; then WARP_IP=""; WARP_PORT=""; return 0; fi
   WARP_IP="$USQUE_ENDPOINT"
   WARP_PORT="$USQUE_PORT"
   if [ "$WARP_MODE" = auto ]; then
@@ -931,6 +947,25 @@ fsr_warp_cli_running() (
   fsr_pid_running "$_pidfile" warp-cli
 )
 
+fsr_awg_running() (
+  fsr_warp_pidfile
+  fsr_pid_running "$_pidfile" awg
+)
+
+fsr_awg_ready() (
+  [ "$USQUE_TRANSPORT" = awg ] && fsr_usque_managed &&
+    fsr_awg_running && fsr_warp_link_up "$USQUE_IFACE" || exit 1
+  USQUE_LOC=""; USQUE_COLO=""
+  fsr_read_warp_trace "$USQUE_IFACE" && [ -n "$_warp" ] &&
+    [ -n "$USQUE_LOC" ] && [ -n "$USQUE_COLO" ]
+)
+
+fsr_warp_active_transport() (
+  fsr_warp_pidfile
+  mode="$(fsr_pid_running "$_pidfile" usque_transport)" || exit 1
+  printf '%s\n' "$mode"
+)
+
 fsr_warp_process_pid() (
   if fsr_usque_managed; then
     fsr_warp_pidfile
@@ -946,6 +981,15 @@ fsr_exec_usque() {
   fsr_usque_managed && fsr_valid_ifname "$USQUE_IFACE" && fsr_ensure_run_dir || return 1
   umask 077
   export GOMEMLIMIT="${GOMEMLIMIT_MB}MiB"
+  if [ "$USQUE_TRANSPORT" = awg ]; then
+    fsr_warp_cli_installed && [ ! -L "$FSR_USQUE_DIR/awg.json" ] || return 1
+    if [ -z "${SSL_CERT_FILE:-}" ] && [ -r /opt/etc/ssl/certs/ca-certificates.crt ]; then
+      export SSL_CERT_FILE=/opt/etc/ssl/certs/ca-certificates.crt
+    fi
+    exec "$FSR_SBIN/warp-cli" -awg -config "$FSR_USQUE_DIR/awg.json" \
+      -tun "$USQUE_IFACE" -status-file "$FSR_RUN/usque-loc" \
+      -route-hook "$FSR_SCRIPTS/warp-country.sh"
+  fi
   if [ "$WARP_EXIT_MODE" != auto ] && [ ! -e "$FSR_RUN/warp-exit-failed" ]; then
     . "$FSR_SCRIPTS/warp-country.sh" || return 1
     # A preparation failure must not leave the router without its regular tunnel.
@@ -1057,14 +1101,14 @@ fsr_warp_location() {
   USQUE_LOC=""
   USQUE_COLO=""
   if [ "$2" != true ]; then
-    if fsr_warp_cli_running; then return 0; fi
+    if fsr_warp_cli_running || fsr_awg_running; then return 0; fi
     [ ! -f "$FSR_RUN/usque-loc" ] || rm -f "$FSR_RUN/usque-loc"
     return 0
   fi
   if ! fsr_read_warp_trace "$1"; then
     # A newly created CLI TUN publishes its own already-verified observation.
     # Do not race it with a second curl between interface creation and publish.
-    if [ ! -s "$FSR_RUN/usque-loc" ] && fsr_warp_cli_running; then return 0; fi
+    if [ ! -s "$FSR_RUN/usque-loc" ] && { fsr_warp_cli_running || fsr_awg_running; }; then return 0; fi
     # Write a short-lived negative entry before the request so a stalled
     # request cannot cause a new probe from every concurrent browser poll.
     fsr_cache_warp_trace "$1" "" || return 1
