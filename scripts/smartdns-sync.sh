@@ -72,7 +72,7 @@ generate_conf() {
     if [ "${SMARTDNS_AI_ENABLED:-1}" = "1" ]; then
       echo "# AI Services DoH provider (${SMARTDNS_AI_PROVIDER:-comss}) + built-in SmartDNS failover"
       echo "server-https ${AI_URL} -group ai -exclude-default-group"
-      for _fb_p in comss dns-ai geohide-eu; do
+      for _fb_p in comss magicdns dagami; do
         [ "$_fb_p" = "${SMARTDNS_AI_PROVIDER:-comss}" ] && continue
         echo "server-https $(provider_doh_url "$_fb_p") -group ai -exclude-default-group"
       done
