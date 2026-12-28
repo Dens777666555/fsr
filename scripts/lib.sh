@@ -704,8 +704,8 @@ fsr_smartdns_answer() (
     END {exit !found}'
 )
 
-# Check every listener that can compete for 127.0.0.1 on the configured
-# port. Compare kernel inodes, not process names or installed packages.
+# Reserve the DNS port for one owner, including LAN-only and IPv6 binds.
+# Check socket inodes because several processes can share a name or a port.
 fsr_smartdns_state() (
   port="$(printf '%04X' "$(fsr_smartdns_port)")" || { echo unknown; exit; }
   set -- /proc/net/udp /proc/net/tcp
@@ -715,10 +715,7 @@ fsr_smartdns_state() (
   sockets="$(awk -v p="$port" '
     ($4=="07" && FILENAME~/udp/) || ($4=="0A" && FILENAME~/tcp/) {
       split($2, a, ":")
-      if (a[2]!=p) next
-      if (a[1]~/^0+$/ || a[1]~/^(0100007F|7F000001)$/ ||
-          a[1]~/^0000000000000000(0000FFFF0100007F|FFFF00007F000001)$/)
-        print $10, $4, a[1]
+      if (a[2]==p) print $10, $4, a[1]
     }' "$@" 2>/dev/null)" || { echo unknown; exit; }
   if [ -z "$sockets" ]; then echo free; exit; fi
   fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns || { echo foreign; exit; }

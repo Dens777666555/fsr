@@ -111,6 +111,10 @@ grep -q 'начальную резервную копию' "$root/tmp/rejected"
 [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] && [ ! -e "$root/etc/init.d/fsr" ] || exit 1
 echo 'PASS: dry-run rejects occupied rules and port, first backup failure aborts installation'
 mkdir "$root/etc/fsr"
+# A listener bound specifically to another local address still owns the port.
+printf '0: 00000000000000000000000001000000:14EA 00000000000000000000000000000000:0000 0A 0:0 0:0 0 0 0 9732\n' > "$root/proc/net/tcp6"
+run_image /bin/sh /src/install.sh --adopt --dry-run | grep -Fq '5354 занят'
+: > "$root/proc/net/tcp6"
 # A non-FSR listener, even on a wildcard bind, makes this an external setup.
 printf '0: 00000000:14EA 00000000:0000 07 0:0 0:0 0 0 0 9731\n' > "$root/proc/net/udp"
 run_image /bin/sh /src/install.sh --adopt --dry-run | grep -Fq '5354 занят'

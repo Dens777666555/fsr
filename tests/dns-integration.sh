@@ -87,5 +87,12 @@ MOCKS
   check_dns fail
   kill -USR1 "$server"
   check_dns ok
+  # The router may have only BusyBox, without dig or BIND's nslookup.
+  mkdir "$box/applets"
+  for tool in busybox awk cat mktemp rm sleep true; do
+    ln -s "$(command -v busybox)" "$box/applets/$tool"
+  done
+  PATH="$box/applets" SMARTDNS_PORT=5354 fsr_smartdns_answer
+  echo 'PASS: genuine BusyBox nslookup receives A from the isolated port'
   echo 'PASS: foreign SmartDNS on 5354 preserved, own silent socket fails until an actual DNS reply'
 )

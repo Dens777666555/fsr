@@ -515,7 +515,23 @@ OBSERVE
       done
     fi
 
-    # A failed SurfEasy discovery must not stop either active EU process.
+    # A foreign trial listener is never reused, stopped or published as ours.
+"$proxy" -bind-address 127.0.0.1:18081 -country EU -server-selection first >/dev/null 2>&1 &
+foreign_trial=$!
+sleep 1
+kill -0 "$foreign_trial"
+cgi POST opera_region '{"region":"AM"}'
+expect_failure 409
+jq -e '.code=="region_probe_busy" and .opera.tun_up and .opera.active_region=="EU"' "$box/json" >/dev/null
+[ "$op_pid" = "$(cat "$FSR_RUN/opera-proxy.pid")" ]
+[ "$tun_pid" = "$(cat "$FSR_RUN/opera-tun.pid")" ]
+[ ! -e "$FSR_RUN/arm.state" ]
+kill -0 "$foreign_trial"
+kill "$foreign_trial"
+wait "$foreign_trial" 2>/dev/null || true
+echo 'PASS: foreign trial listener and both EU processes kept on port conflict'
+
+# A failed SurfEasy discovery must not stop either active EU process.
     touch "$FSR_RUN/opera/reject-trial"
     cp "$FSR_CONF" "$box/eu.conf"
     cp "$FSR_RUN/opera-warp.applied" "$box/eu.service"
