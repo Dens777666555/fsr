@@ -57,10 +57,19 @@ nft list table inet fsr_masque >/dev/null
 fsr_cache_warp_trace usque0 "$(printf 'warp=on\nloc=NL\ncolo=AMS\n')"
 
 # CGI checks using real jq. No external DNS, proxy account or network required.
+# Real process RSS from the same lite status the dashboard polls.
+check_rss() {
+  jq -e --arg name "$1" --argjson pid "$2" '
+    [.processes[] | select(.name==$name)] | length==1 and .[0].pid==$pid and
+    (.[0] | if $pid==0 then .running==false and .rss_kb==0 and .rss_mb==0
+      else .running and .rss_kb>0 and ((.rss_kb/1024-.rss_mb) as $d | $d > -0.051 and $d < 0.051) end)' "$box/json" >/dev/null
+}
 
 cgi GET status
 jq -e '.system.platform=="openwrt" and .usque.loc=="NL" and .usque.colo=="AMS" and .opera.installed==false' "$box/json" >/dev/null
 jq -e '.opera.last_reason=="" and .opera.log_tail==[]' "$box/json" >/dev/null
+check_rss opera-proxy 0
+check_rss hev-socks5-tunnel 0
 
 # Check observed SNI through a real /proc command line and the shared launcher.
 # The stand-in never opens a socket. Pending preferences must not change status.
@@ -79,13 +88,32 @@ fsr_warp_running true
 fsr_set_conf USQUE_SNI vk.com
 cgi GET status
 jq -e '.usque.managed and .usque.active_sni=="ya.ru" and .usque_sni=="vk.com"' "$box/json" >/dev/null
+check_rss usque "$warp_pid"
 fsr_stop_pid "$FSR_RUN/usque.pid" usque
 wait "$warp_pid" 2>/dev/null || true
 cgi GET status
 jq -e '.usque.managed and .usque.active_sni=="" and .usque_sni=="vk.com"' "$box/json" >/dev/null
+# The same managed PID file can refer to the foreground AWG client.
+[ "$FSR_SBIN" = "$box/bin" ] || exit 1
+cp "$FSR_USQUE_BIN" "$FSR_SBIN/warp-cli"
+fsr_set_conf USQUE_TRANSPORT awg
+"$FSR_SCRIPTS/usque-openwrt.sh" &
+warp_pid=$!
+echo "$warp_pid" > "$FSR_RUN/usque.pid"
+for delay in 1 2 3; do fsr_awg_running && break; sleep 1; done
+fsr_awg_running
+fsr_cache_warp_trace usque0 "$(printf 'warp=on\nloc=NL\ncolo=AMS\n')"
+cgi GET status
+jq -e '.usque.transport=="awg"' "$box/json" >/dev/null
+check_rss usque "$warp_pid"
+fsr_stop_pid "$FSR_RUN/usque.pid" usque
+wait "$warp_pid" 2>/dev/null || true
+rm "$FSR_SBIN/warp-cli"
+fsr_set_conf USQUE_TRANSPORT auto
 fsr_set_conf USQUE_SNI ''
 rm "$FSR_RUN/usque-sni" "$FSR_ETC/usque.owned" "$FSR_USQUE_DIR/config.json" "$FSR_USQUE_BIN"
 echo 'PASS: observed SNI follows the live owned PID, not a pending configuration'
+echo 'PASS: lite status reports VmRSS under usque for both MASQUE and warp-cli -awg'
 
 # Even an otherwise valid line must not be read through a foreign symlink.
 printf 'Init complete\n' > "$box/foreign.log"
@@ -399,6 +427,8 @@ OBSERVE
   check_tun
   cgi GET status
   jq -e '.active_tunnel=="opera0" and .opera.rules_count==4 and .usque.rules_count==0 and .usque.health!="ok"' "$box/json" >/dev/null
+  check_rss opera-proxy "$op_pid"
+  check_rss hev-socks5-tunnel "$tun_pid"
   jq -e '.routed=={youtube:1,iptv:1,telegram:1,custom:1} and .presets.excluded==1' "$box/json" >/dev/null
   ip rule del from 192.0.2.0/24 to 198.51.101.0/24 lookup 199 priority 1500
   cgi GET status
@@ -439,14 +469,19 @@ OBSERVE
   [ "$tun_pid" = "$(cat "$FSR_RUN/opera-tun.pid")" ]
   cgi GET status
   jq -e '.active_tunnel=="opera0" and .opera.fallback_active and .opera.active_region=="AS" and .usque.fail_open' "$box/json" >/dev/null
+  check_rss opera-proxy "$op_pid"
+  check_rss hev-socks5-tunnel "$tun_pid"
   touch "$FSR_RUN/working"
   "$watchdog"
   check_stopped
   cgi GET status
   jq -e '.active_tunnel=="usque0" and (.opera.running|not) and (.usque.fail_open|not)' "$box/json" >/dev/null
+  check_rss opera-proxy 0
+  check_rss hev-socks5-tunnel 0
   [ ! -e "$FSR_RUN/foreign-restart" ] && [ ! -e "$FSR_ETC/usque.owned" ] || exit 1
   "$routes" down
   echo 'PASS: real route switching on automatic Opera fallback and external WARP recovery'
+  echo 'PASS: Opera and HEV VmRSS tracks managed PIDs, automatic fallback and shutdown'
 
   # Split egress. Exercise the kernel's LAN lookup, local SO_BINDTODEVICE
   # lookup, service source selection and exact ledger cleanup on both stacks.

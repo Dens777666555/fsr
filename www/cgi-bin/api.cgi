@@ -278,26 +278,51 @@ require_checkpoint_and_arm() {
 }
 
 proc_info_json() {
-  name="$1"
-  match_pat="${2:-$1}"
-  if [ "$name" = "$FSR_HTTPD" ]; then
-    pid=""
-    if fsr_pid_running "$FSR_PID" panel; then pid="$(cat "$FSR_PID")"; fi
-  elif [ "$name" = smartdns ]; then
-    pid=""
-    if [ "$FSR_DNS_STATE" = owned ] && fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns; then pid="$_fsr_pid"; fi
-  elif [ "$name" = usque ]; then
-    pid="$(fsr_warp_process_pid)"
-  else
-    pid="$(pidof "$match_pat" 2>/dev/null | awk '{print $1}')"
+  _proc_pid=""
+  case "$1" in
+    "$FSR_HTTPD")
+      if fsr_pid_running "$FSR_PID" panel; then _proc_pid="$_fsr_pid"; fi ;;
+    smartdns)
+      if [ "$FSR_DNS_STATE" = owned ] && fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns; then
+        _proc_pid="$_fsr_pid"
+      fi ;;
+    usque)
+      # Keep one logical slot for MASQUE, the exit client or warp-cli -awg.
+      _proc_pid="$(fsr_warp_process_pid)" || _proc_pid="" ;;
+    opera-proxy)
+      if [ -f "$FSR_RUN/opera-proxy.pid" ] && fsr_opera_owned; then _proc_pid="$_op_pid"; fi ;;
+    hev-socks5-tunnel)
+      if [ -f "$FSR_RUN/opera-tun.pid" ] && fsr_hev_owned; then _proc_pid="$_hev_pid"; fi ;;
+    d2kd|d2kc|d2ktg)
+      _proc_pid="$(pidof "$1" 2>/dev/null | awk '{print $1}')" ;;
+    *) return 1 ;;
+  esac
+  case "$_proc_pid" in ''|0*|1|*[!0-9]*) _proc_pid="" ;; esac
+  # One read, including for lite polls. Keep rss_mb for older panels but
+  # sum the original KiB on the client. A process can disappear mid-poll.
+  if [ -n "$_proc_pid" ] && [ -r "/proc/$_proc_pid/status" ] &&
+     LC_ALL=C awk -v name="$1" -v pid="$_proc_pid" '
+       $1=="VmRSS:" && $2~/^[0-9]+$/ {
+         printf "{\"name\":\"%s\",\"running\":true,\"pid\":%s,\"rss_mb\":%.1f,\"rss_kb\":%.0f}", name,pid,$2/1024,$2
+         seen=1; exit
+       }
+       END { if (!seen) exit 1 }
+     ' "/proc/$_proc_pid/status" 2>/dev/null; then
+    return 0
   fi
-  if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
-    rss_kb="$(awk '/^VmRSS:/ {print $2; exit}' "/proc/$pid/status" 2>/dev/null || echo 0)"
-    rss_mb="$(awk -v k="${rss_kb:-0}" 'BEGIN { printf "%.1f", k / 1024 }')"
-    printf '{"name":"%s","running":true,"pid":%s,"rss_mb":%s}' "$name" "$pid" "$rss_mb"
-  else
-    printf '{"name":"%s","running":false,"pid":0,"rss_mb":0}' "$name"
-  fi
+  printf '{"name":"%s","running":false,"pid":0,"rss_mb":0,"rss_kb":0}' "$1"
+}
+
+processes_json() {
+  set -- "$FSR_HTTPD" smartdns opera-proxy hev-socks5-tunnel
+  if [ "$D2K_PRESENT" = true ]; then set -- d2kd d2kc d2ktg "$@"; fi
+  printf '['
+  proc_info_json usque
+  for _proc do
+    printf ','
+    proc_info_json "$_proc"
+  done
+  printf ']'
 }
 
 list_entries_json() {
@@ -540,14 +565,13 @@ EOF
   [ -n "$FWD_PKTS" ] || FWD_PKTS=0
 
   read_d2k_update
+  PROCS_JSON="$(processes_json)"
   D2K_CONTROL=false
   if [ "$D2K_PRESENT" = true ]; then
     if fsr_d2k_controller >/dev/null; then D2K_CONTROL=true; fi
-    PROCS_JSON="[$(proc_info_json usque),$(proc_info_json d2kd),$(proc_info_json d2kc),$(proc_info_json d2ktg),$(proc_info_json "$FSR_HTTPD" fsr-none),$(proc_info_json smartdns)]"
     D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'off')"
     D2K_QUEUE="$(awk -F= '/^QUEUE_NUM=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo '2000')"
   else
-    PROCS_JSON="[$(proc_info_json usque),$(proc_info_json "$FSR_HTTPD" fsr-none),$(proc_info_json smartdns)]"
     D2K_MODE=off; D2K_QUEUE=2000
   fi
   [ -n "$D2K_MODE" ] || D2K_MODE=off

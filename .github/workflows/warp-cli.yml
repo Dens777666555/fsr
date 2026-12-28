@@ -2,7 +2,7 @@ name: WARP CLI
 
 on:
   push:
-    branches: [main, feat/v060-warp-exit-country, feat/v064-reliability-and-mobile, fix/v065-dns-probes-and-d2k, feat/v070-stack-and-awg]
+    branches: [main, feat/v060-warp-exit-country, feat/v064-reliability-and-mobile, fix/v065-dns-probes-and-d2k, feat/v070-stack-and-awg, feat/v071-service-ram]
   pull_request:
     branches: [main]
     paths:

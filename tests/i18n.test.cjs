@@ -1161,6 +1161,94 @@ const panelPart = (start, end) => {
   return html.slice(at, until);
 };
 
+test("the service RAM panel follows status in all five languages and counts each process once", () => {
+  const section = html.slice(html.indexOf('id="railContent"'), html.indexOf('<section class="router-panel">'));
+  assert.match(section, /data-act="check_updates"[\s\S]+id="serviceRam"[\s\S]+data-i18n="serviceRam"/);
+  for (const key of ["D2K", "Warp", "Telegram", "Fsr", "Dns", "Opera"]) {
+    assert.ok(section.includes('id="ram' + key + '"'));
+  }
+  assert.match(html, /function render\(data,[\s\S]+?renderServiceRam\(data\);/);
+  assert.match(html, /function showDisconnected\(\)[\s\S]+?renderServiceRam\(\{\}\);/);
+  const code = panelPart("function processKb", "function renderMetrics");
+  const headings = new Set(), via = new Set();
+  for (const lang of languages) {
+    const { t, root } = load(lang);
+    headings.add(t("serviceRam"));
+    via.add(t("ramViaWarp"));
+    assert.equal(root.dir, ["fa", "ar"].includes(lang) ? "rtl" : "ltr");
+    const fields = {};
+    const $ = id => fields[id] ||= {
+      classList: { toggle(key, on) { this[key] = on; } },
+      querySelector(selector) { return $(id + selector); }, style: {}
+    };
+    const env = { $, t };
+    vm.runInNewContext(code, env);
+    const amount = key => $("ram" + key + ".ram-amount").textContent;
+    const bar = key => $("ram" + key + "i").style.width;
+    const rss = {
+      d2kd: 1060, d2kc: 1060, usque: 4096, d2ktg: 512, lighttpd: 1024,
+      smartdns: 1024, "opera-proxy": 2048, "hev-socks5-tunnel": 1024
+    };
+    const processes = Object.entries(rss).map(([name, rss_kb]) =>
+      ({ name, running: true, rss_kb, rss_mb: +(rss_kb / 1024).toFixed(1) }));
+    const data = { processes, config: { tg_backend: "d2ktg", smartdns_mode: "local", smartdns_socket: "owned" },
+      usque: { transport: "h3" }, opera: { enabled: 1 } };
+    env.renderServiceRam(data);
+    assert.equal($("serviceRam").hidden, false);
+    assert.equal($("ramTotal").textContent, t("mb", "11.6"));
+    assert.equal(amount("D2K"), t("mb", "2.1")); // Round only after adding the two RSS values.
+    assert.equal(parseFloat(bar("D2K")), 100 * 2120 / 4096);
+    assert.equal($("ramTransport").textContent, "H3");
+    assert.equal(bar("Warp"), "100%");
+    assert.equal(amount("Telegram"), t("mb", "0.5"));
+    assert.equal(bar("Telegram"), "12.5%");
+    assert.equal(amount("Fsr"), t("mb", "1.0"));
+    assert.equal($("ramDns").hidden, false);
+    assert.equal(amount("Dns"), t("mb", "1.0"));
+    assert.equal($("ramOpera").hidden, false);
+    assert.equal(amount("Opera"), t("mb", "3.0"));
+    assert.equal(bar("Opera"), "75%");
+
+    // A stale d2ktg, foreign DNS, and stopped Opera must not inflate the total.
+    data.system = { platform: "openwrt" };
+    processes.find(p => p.name === "lighttpd").name = "uhttpd";
+    for (const p of processes) if (p.name === "opera-proxy" || p.name === "hev-socks5-tunnel") p.running = false;
+    data.config = { tg_backend: "usque", smartdns_mode: "external", smartdns_socket: "foreign" };
+    data.usque.transport = "awg";
+    data.opera.enabled = 0;
+    env.renderServiceRam(data);
+    assert.equal($("ramTransport").textContent, "AWG");
+    assert.equal(amount("Warp"), t("mb", "4.0"));
+    assert.equal(amount("Telegram"), t("ramViaWarp"));
+    assert.equal($("ramTelegram").classList["ram-shared"], true);
+    assert.equal(bar("Telegram"), "0%");
+    assert.equal($("ramDns").hidden, true);
+    assert.equal($("ramOpera").hidden, true);
+    assert.equal($("ramTotal").textContent, t("mb", "7.1"));
+
+    data.usque.transport = "h2";
+    data.config.tg_backend = "d2ktg";
+    data.processes = [{ name: "usque", running: true, rss_mb: 2.5 }];
+    env.renderServiceRam(data);
+    assert.equal($("ramTransport").textContent, "H2");
+    assert.equal($("ramTelegram").classList["ram-shared"], false);
+    assert.equal($("ramTotal").textContent, t("mb", "2.5"));
+    data.usque.transport = "";
+    data.warp_exit = { active: true };
+    env.renderServiceRam(data);
+    assert.equal($("ramTransport").textContent, "H3");
+    data.processes[0].running = false;
+    env.renderServiceRam(data);
+    assert.equal($("ramTransport").textContent, "");
+    assert.equal(bar("Warp"), "0%");
+    assert.equal($("ramTotal").textContent, t("mb", "0.0"));
+    env.renderServiceRam({});
+    assert.equal($("serviceRam").hidden, true);
+  }
+  assert.equal(headings.size, 5);
+  assert.equal(via.size, 5);
+});
+
 test("D2K search preserves original family indexes, matches binding protocols and sorts the live sample", () => {
   const env = {};
   vm.runInNewContext(panelPart("function protocolTag", "function renderD2kOverview"), env);
@@ -2942,7 +3030,7 @@ test("all five guides use the packaged version, the same installation commands a
     for (const keyword of ["WireGuard", "SOCKS5"]) assert.ok(intro.includes(keyword), file + " -> " + keyword);
     for (const name of ["autopilot-dark", "autopilot-light", "expert-d2k", "health-issues",
                         "country-dark", "country-light", "country-mobile", "country-rtl",
-                        "expert-mobile", "mobile-fa", "snow-globe-dark", "snow-globe-light", "snow-globe-shake",
+                        "expert-mobile", "desktop-ar", "desktop-fa", "mobile-fa", "snow-globe-dark", "snow-globe-light", "snow-globe-shake",
                         "winter-d2k", "probe-cs2", "probe-fa",
                         "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl",
                         "awg-home-dark", "awg-home-light", "awg-transport-dark", "awg-transport-light",
