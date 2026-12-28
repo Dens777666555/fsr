@@ -37,7 +37,7 @@ FSR объединяет D2K, WARP и DNS на **Keenetic / Netcraze с Entware*
 
 ## Быстрая установка одной командой
 
-Подключитесь к роутеру по SSH (`root`) и выполните одну команду — скрипт сам обновит пакеты, скачает последний релиз FSR, проверит `SHA256SUMS`, определит модель/CPU/RAM и поэтапно установит **D2K → SmartDNS → WARP → панель FSR** (а если FSR уже стоит — обновит его без потери настроек):
+Подключитесь к роутеру по SSH (`root`) и выполните одну команду — скрипт сам обновит пакеты, скачает последний релиз (`fsr-v0.7.0.tar.gz`), проверит `SHA256SUMS`, определит модель/CPU/RAM и поэтапно установит **D2K → SmartDNS → WARP → панель FSR** (а если FSR уже стоит — обновит его без потери настроек):
 
 ```sh
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
@@ -57,24 +57,26 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.
 <details>
 <summary><strong>Если GitHub не открывается с роутера (ручная / офлайн установка)</strong></summary>
 
-Скачайте на компьютер из [релиза v0.7.0](https://github.com/Dens777666555/fsr/releases) оба файла — `fsr-v0.7.0.tar.gz` и `SHA256SUMS`, скопируйте их в `/tmp/` роутера и запустите установку вручную:
+Скачайте на компьютер из [релиза v0.7.0](https://github.com/Dens777666555/fsr/releases) оба файла — `fsr-v0.7.0.tar.gz` и `SHA256SUMS`. Для Keenetic / Entware (пример с портом `222`):
 
 ```sh
-# Keenetic / Entware (пример с портом 222):
 scp -O -P 222 fsr-v0.7.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
+```
 
-# OpenWrt:
+Для OpenWrt:
+
+```sh
 scp -O fsr-v0.7.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
-На роутере по SSH:
+На роутере по SSH проверьте сумму и план, затем выполните `sh install.sh`:
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
 mkdir -m 700 fsr-0.7.0 && tar -xzf fsr-v0.7.0.tar.gz -C fsr-0.7.0 &&
-cd fsr-0.7.0 && sh install.sh --dry-run && sh install.sh
+cd fsr-0.7.0 && sh install.sh --dry-run
 ```
 
 </details>
