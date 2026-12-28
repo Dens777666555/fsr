@@ -27,6 +27,7 @@ printf 'owner\n' > "$root/etc/config/firewall"
 # and TERM. No host daemon or host /proc is visible to these scripts.
 mkdir -p "$root/proc/net"
 : > "$root/proc/net/tcp"
+: > "$root/proc/net/udp"
 cat > "$root/bin/netstat" <<'NETSTAT'
 #!/bin/sh
 if [ -s /proc/net/tcp ]; then echo 'tcp 0 0 0.0.0.0:8095 0.0.0.0:* LISTEN'; fi
@@ -109,7 +110,17 @@ if run_image /bin/sh -c 'FSR_BACKUP=/dev/null/blocked sh /src/install.sh --adopt
 grep -q 'начальную резервную копию' "$root/tmp/rejected"
 [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] && [ ! -e "$root/etc/init.d/fsr" ] || exit 1
 echo 'PASS: dry-run rejects occupied rules and port, first backup failure aborts installation'
+mkdir "$root/etc/fsr"
+# A non-FSR listener, even on a wildcard bind, makes this an external setup.
+printf '0: 00000000:14EA 00000000:0000 07 0:0 0:0 0 0 0 9731\n' > "$root/proc/net/udp"
+run_image /bin/sh /src/install.sh --adopt --dry-run | grep -Fq '5354 занят'
+[ ! -e "$root/etc/fsr/backup" ] || exit 1
 run_image /bin/sh /src/install.sh --adopt
+grep -qx 'SMARTDNS_MODE="external"' "$root/etc/fsr/fsr.conf"
+grep -qx 'MOD_SMARTDNS="0"' "$root/etc/fsr/fsr.conf"
+grep -q '9731' "$root/proc/net/udp"
+: > "$root/proc/net/udp"
+echo 'PASS: interrupted before backup directory, external port 5354 left alone'
 [ -s "$root/etc/fsr/backup/initial/fsr.conf" ]
 echo 'Checking procd parameters and installed settings'
 grep -q 'command /usr/sbin/uhttpd .* -p 192.0.2.1:8095 -p 127.0.0.1:8095 -h /usr/share/fsr/www .* -x /cgi-bin' "$root/tmp/params" ||
@@ -174,6 +185,26 @@ run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/apk-plan"
 grep -Fq '(apk): ca-bundle' "$root/tmp/apk-plan"
 grep -q 'D2K .*подхватить' "$root/tmp/apk-plan"
 [ ! -e "$root/tmp/apk.calls" ] && [ ! -e "$root/etc/fsr" ] || exit 1
+# Empty first-install directories are resumable, never a valid snapshot.
+mkdir "$root/etc/fsr"
+run_image /bin/sh /src/install.sh --adopt --dry-run >/dev/null
+[ ! -e "$root/etc/fsr/backup" ] || exit 1
+ln -s /tmp/foreign "$root/etc/fsr/backup"
+if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
+[ -L "$root/etc/fsr/backup" ] || exit 1
+rm "$root/etc/fsr/backup"
+mkdir "$root/etc/fsr/backup"
+for path in .foreign backup/.unfinished backup/previous; do
+  printf 'keep\n' > "$root/etc/fsr/$path"
+  if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
+  grep -qx keep "$root/etc/fsr/$path"
+  rm "$root/etc/fsr/$path"
+done
+mkdir "$root/etc/fsr/backup/initial"
+if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
+rmdir "$root/etc/fsr/backup/initial"
+[ ! -e "$root/tmp/apk.calls" ] || exit 1
+echo 'PASS: empty first-install paths accepted, foreign, hidden, linked and incomplete backups preserved'
 # Issue #16: an interrupted first install after creating backup/initial must
 # resume safely while keeping the intact initial snapshot, yet still reject
 # foreign files or a corrupted initial snapshot.

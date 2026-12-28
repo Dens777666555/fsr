@@ -26,8 +26,7 @@ render_conf() {
 }
 
 start_watchdog() {
-  # In --adopt the loop is idle until the user enables fallback.
-  [ "${WARP_WATCHDOG:-1}" = 1 ] || return 0
+  # Shared minute tick also refreshes Opera geo routes independently of WARP.
   fsr_pid_running "$WD_PID" watchdog && return 0
   [ ! -L "$WD_PID" ] && [ ! -d "$WD_PID" ] || return 1
   "$FSR_SCRIPTS/usque-watchdog.sh" loop </dev/null >/dev/null 2>&1 &
@@ -55,7 +54,7 @@ start() {
   sleep 1
   if fsr_pid_running "$FSR_PID" panel; then
     start_watchdog || return 1
-    [ -x /opt/share/fsr/scripts/smartdns-sync.sh ] && /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || true
+    /opt/share/fsr/scripts/smartdns-sync.sh apply >/dev/null 2>&1 || fsr_log "FSR: local DNS unavailable"
     fsr_log "web panel started on http://$(fsr_detect_lan_ip "$LAN_IFACE"):$FSR_PORT (pid $(cat "$FSR_PID"))"
     echo "fsr web started (pid $(cat "$FSR_PID"))"
   else

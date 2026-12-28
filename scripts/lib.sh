@@ -4,7 +4,8 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.6.3
+FSR_VERSION=0.6.4
+FSR_GEO_TTL=60
 FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 
 fsr_ensure_run_dir() {
@@ -647,11 +648,118 @@ fsr_auto_checkpoint() {
 }
 
 fsr_smartdns_port() {
-  case "${SMARTDNS_PORT:-}" in
-    ''|*[!0-9]*|5353) echo 5354 ;;
-    *) printf '%s\n' "$SMARTDNS_PORT" ;;
-  esac
+  if fsr_valid_port "${SMARTDNS_PORT:-}" && [ "$SMARTDNS_PORT" != 5353 ]; then
+    printf '%s\n' "$SMARTDNS_PORT"
+  else echo 5354; fi
 }
+
+# Always bound DNS on minimal Entware images, too. Both PIDs below are
+# direct children of this subshell, never values read from a PID file.
+fsr_dns_watch() (
+  umask 077
+  reply="$(mktemp "$FSR_RUN/dns.XXXXXX")" || exit 1
+  trap 'rm -f "$reply"' 0
+  "$@" > "$reply" 2>/dev/null &
+  resolver=$!
+  (
+    sleep 3 &
+    timer=$!
+    trap 'kill "$timer" 2>/dev/null || :; exit 0' TERM
+    if wait "$timer"; then kill -KILL "$resolver" 2>/dev/null || :; fi
+  ) </dev/null >/dev/null 2>&1 &
+  guard=$!
+  trap 'kill "$resolver" "$guard" 2>/dev/null || :; exit 1' HUP INT TERM
+  rc=0
+  wait "$resolver" 2>/dev/null || rc=$?
+  kill "$guard" 2>/dev/null || :
+  wait "$guard" 2>/dev/null || :
+  [ "$rc" = 0 ] && cat "$reply"
+)
+
+fsr_dns_run() {
+  if command -v timeout >/dev/null 2>&1; then timeout 3 "$@"
+  elif busybox timeout 1 true >/dev/null 2>&1; then busybox timeout 3 "$@"
+  else fsr_dns_watch "$@"; fi
+}
+
+# Require an A answer for the question. A Server/Address header alone,
+# the router's default resolver and a successful exit with no answer do not count.
+fsr_smartdns_answer() (
+  port="$(fsr_smartdns_port)"
+  if command -v dig >/dev/null 2>&1; then
+    answer="$(fsr_dns_run dig -r @127.0.0.1 -p "$port" +tries=1 +time=2 +short example.com. A 2>/dev/null)" || exit 1
+  else
+    if command -v nslookup >/dev/null 2>&1; then set -- nslookup
+    else set -- busybox nslookup; fi
+    raw="$(fsr_dns_run "$@" -type=A "-port=$port" example.com. 127.0.0.1 2>/dev/null)" || exit 1
+    answer="$(printf '%s\n' "$raw" | awk '
+      $1=="Name:" {ok=($2=="example.com" || $2=="example.com."); next}
+      ok && $1=="Address:" {print $2}')"
+  fi
+  printf '%s\n' "$answer" | awk -F. '
+    NF==4 && /^[0-9.]+$/ {
+      for (i=1;i<=4;i++) if ($i=="" || length($i)>3 || $i>255) next
+      if ($1>0 && $1!=127 && $1<224) found=1
+    }
+    END {exit !found}'
+)
+
+# Check every listener that can compete for 127.0.0.1 on the configured
+# port. Compare kernel inodes, not process names or installed packages.
+fsr_smartdns_state() (
+  port="$(printf '%04X' "$(fsr_smartdns_port)")" || { echo unknown; exit; }
+  set -- /proc/net/udp /proc/net/tcp
+  for file in /proc/net/udp6 /proc/net/tcp6; do
+    [ ! -e "$file" ] || set -- "$@" "$file"
+  done
+  sockets="$(awk -v p="$port" '
+    ($4=="07" && FILENAME~/udp/) || ($4=="0A" && FILENAME~/tcp/) {
+      split($2, a, ":")
+      if (a[2]!=p) next
+      if (a[1]~/^0+$/ || a[1]~/^(0100007F|7F000001)$/ ||
+          a[1]~/^0000000000000000(0000FFFF0100007F|FFFF00007F000001)$/)
+        print $10, $4, a[1]
+    }' "$@" 2>/dev/null)" || { echo unknown; exit; }
+  if [ -z "$sockets" ]; then echo free; exit; fi
+  fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns || { echo foreign; exit; }
+  ls -l "/proc/$_fsr_pid/fd" 2>/dev/null | awk -v listeners="$sockets" '
+    {fd[$NF]=1}
+    END {
+      n=split(listeners, rows, "\n")
+      for (i=1;i<=n;i++) {
+        split(rows[i], s, " ")
+        if (!(("socket:[" s[1] "]") in fd)) {print "foreign"; exit}
+        if (s[2]=="07" && s[3]~/^(0100007F|7F000001)$/) udp=1
+      }
+      print udp ? "owned" : "unknown"
+    }'
+)
+
+# Read-only projection for status and diagnostics. Never write during a poll.
+fsr_dns_effective() {
+  FSR_DNS_STATE="$(fsr_smartdns_state)"
+  if [ "$FSR_DNS_STATE" = foreign ]; then
+    SMARTDNS_MODE=external
+    MOD_SMARTDNS=0
+  fi
+}
+
+# Installation and startup can persist the non-managing mode. A diagnostic
+# request only computes the effective state above. Publish both keys together.
+fsr_dns_park() (
+  [ "${SMARTDNS_MODE:-}" != external ] || [ "${MOD_SMARTDNS:-0}" != 0 ] || exit 0
+  fsr_in_operation || fsr_begin_operation || exit 1
+  fsr_load_conf
+  [ "$FSR_CONF_LOADED" = 1 ] && [ ! -L "$FSR_CONF" ] && [ "$(fsr_smartdns_state)" = foreign ] || exit 1
+  (
+    umask 077
+    dest="$FSR_CONF"
+    FSR_CONF="$(mktemp "$FSR_RUN/dns-conf.XXXXXX")" || exit 1
+    trap 'rm -f "$FSR_CONF"' 0
+    cp "$dest" "$FSR_CONF" && fsr_set_conf SMARTDNS_MODE external &&
+      fsr_set_conf MOD_SMARTDNS 0 && fsr_restore_file "$FSR_CONF" "$dest" 600
+  )
+)
 
 # PID files can survive a crash and the kernel may reuse a process number.
 # Match both private arguments even when opkg replaced the executable on disk.

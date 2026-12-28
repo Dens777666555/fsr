@@ -283,6 +283,9 @@ proc_info_json() {
   if [ "$name" = "$FSR_HTTPD" ]; then
     pid=""
     if fsr_pid_running "$FSR_PID" panel; then pid="$(cat "$FSR_PID")"; fi
+  elif [ "$name" = smartdns ]; then
+    pid=""
+    if [ "$FSR_DNS_STATE" = owned ] && fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns; then pid="$_fsr_pid"; fi
   elif [ "$name" = usque ]; then
     pid="$(fsr_warp_process_pid)"
   else
@@ -446,6 +449,7 @@ route_summary() {
 }
 
 emit_status() {
+  fsr_dns_effective
   IFACE="${USQUE_IFACE:-usque0}"
   TABLE="${ROUTE_TABLE:-199}"
   NOW_UP="$(awk '{print $1}' /proc/uptime 2>/dev/null || echo 0)"
@@ -861,7 +865,8 @@ EOF
     "smartdns_ai_provider": $SDNS_PROV_JSON,
     "smartdns_doh_enabled": ${SMARTDNS_DOH_ENABLED:-0},
     "smartdns_gaming_enabled": ${SMARTDNS_GAMING_ENABLED:-0},
-    "smartdns_port": ${SMARTDNS_PORT:-5354},
+    "smartdns_port": $(fsr_smartdns_port),
+    "smartdns_socket": "$FSR_DNS_STATE",
     "log_verbose": ${FSR_LOG_VERBOSE:-0},
     "warp_auto_failover": ${WARP_AUTO_FAILOVER:-0},
     "usque_transport": "$USQUE_TRANSPORT",
@@ -999,6 +1004,14 @@ run_d2k_action() {
 }
 
 authorize_action
+require_dns_port() {
+  case "$(SMARTDNS_PORT="$1" fsr_smartdns_state)" in
+    foreign) api_error "409 Conflict" dns_external "The DNS port belongs to another service" ;;
+    free|owned) ;;
+    *) api_error "503 Service Unavailable" dns_unknown "Cannot verify DNS port ownership" ;;
+  esac
+}
+
 # Check presence after CSRF and the shared write lock, before emitting headers.
 case "$ACTION" in
   d2k_start) run_d2k_action start ;;
@@ -1012,13 +1025,23 @@ case "$ACTION" in
     MOD="$(printf '%s' "$BODY" | jq -r '.module // ""' 2>/dev/null)"
     EN="$(printf '%s' "$BODY" | jq -r '.enable // 0' 2>/dev/null)"
     case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
+    if [ "$MOD" = smartdns ] && [ "$EN" = 1 ]; then require_dns_port "$(fsr_smartdns_port)"; fi
     if [ "$MOD" = d2k ]; then
       if [ "$EN" = 1 ]; then run_d2k_action start; else run_d2k_action stop; fi
     fi ;;
   service_restart)
     BODY="$(read_post_body)"
     SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
+    if [ "$SVC" = smartdns ]; then
+      require_dns_port "$(fsr_smartdns_port)"
+      [ "$SMARTDNS_MODE" = local ] && [ "$MOD_SMARTDNS" = 1 ] ||
+        api_error "409 Conflict" dns_inactive "Local SmartDNS is off"
+    fi
     case "$SVC" in d2k|d2kd|d2kc|d2ktg) run_d2k_action restart ;; esac ;;
+  smartdns)
+    BODY="$(read_post_body)"
+    SMODE="$(printf '%s' "$BODY" | jq -r '.mode // ""' 2>/dev/null)"
+    if [ "${SMODE:-$SMARTDNS_MODE}" = local ]; then require_dns_port "$(fsr_smartdns_port)"; fi ;;
   set_tg_backend)
     BODY="$(read_post_body)"
     BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
@@ -1258,7 +1281,7 @@ EOF
     if [ "$_rc" != 0 ]; then
       # For these failures the manager has already preserved the old state.
       case "$_rc" in
-        2|3|4|5|7|8|9|10|11) "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
+        2|3|4|5|7|8|9|10|11|12|13) "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
       esac
       case "$_rc" in
         2) api_error "400 Bad Request" bad_input "Invalid Opera Proxy settings" ;;
@@ -1271,6 +1294,8 @@ EOF
         9) api_error "422 Unprocessable Entity" geo_unresolved "Could not route all requested domains" ;;
         10) api_error "409 Conflict" warp_required "A working WARP link is required" ;;
         11) api_error "503 Service Unavailable" tun_required "Opera requires a working transparent tunnel" ;;
+        12) api_error "502 Bad Gateway" region_preserved "Opera region unavailable, previous tunnel retained" ;;
+        13) api_error "409 Conflict" region_probe_busy "Opera region check port is busy" ;;
         *) api_error "500 Internal Server Error" manager_failed "Opera Proxy manager failed" ;;
       esac
     fi
@@ -2127,8 +2152,6 @@ EOF
     printf '{"ok":true,"armed":true,"arm_token":"%s","name":"%s","entry":%s}\n' "$_atok" "$LIST" "$(printf '%s' "$ENTRY" | jq -Rs .)"
     ;;
   smartdns)
-    BODY="$(read_post_body)"
-    SMODE="$(printf '%s' "$BODY" | jq -r '.mode // ""' 2>/dev/null)"
     EXTIP="$(printf '%s' "$BODY" | jq -r '.external_dns_ip // ""' 2>/dev/null | tr -d ' \t\r\n')"
     AI_EN="$(printf '%s' "$BODY" | jq -r '.ai_enabled // ""' 2>/dev/null)"
     AI_PROV="$(printf '%s' "$BODY" | jq -r '.ai_provider // ""' 2>/dev/null)"
@@ -2142,7 +2165,7 @@ EOF
           fsr_set_conf SMARTDNS_MODE "$SMODE" || config_error
           if [ "$SMODE" = "local" ]; then
             fsr_set_conf MOD_SMARTDNS "1" || config_error
-          elif [ "$SMODE" = "system" ]; then
+          else
             fsr_set_conf MOD_SMARTDNS "0" || config_error
           fi
           ;;
@@ -2424,6 +2447,7 @@ EOF
             *" $NP "*) printf '{"ok":false,"error":"Порт %s уже занят на роутере"}\n' "$NP"; exit 0 ;;
           esac
         fi
+        require_dns_port "$NP"
         require_checkpoint_and_arm "Перед сменой порта SmartDNS ($NP)"
         fsr_set_conf SMARTDNS_PORT "$NP" || config_error
         fsr_load_conf

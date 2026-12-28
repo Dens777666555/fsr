@@ -84,6 +84,7 @@ fsr_update_smartdns_version() {
 # Package hooks may stop or start the system service. Refuse an upgrade if
 # another instance is active or the OpenWrt system instance is configured on.
 fsr_update_dns_safe() {
+  [ "$(fsr_smartdns_state)" != foreign ] || return 1
   _pids="$(pidof smartdns 2>/dev/null)" || [ "$?" = 1 ] || return 1
   for _pid in $_pids; do
     [ "$_pid" = "$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null)" ] &&
@@ -468,20 +469,9 @@ fsr_update_usque() {
   fsr_log "updater: usque $UPD_TAG installed"
 }
 
-# Match the UDP listener to the FSR process, not just any daemon on this port.
-# /proc/net/udp encodes the IPv4 loopback address in host byte order.
-fsr_update_dns_socket() (
-  _pid="$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null)" && fsr_owns_smartdns "$_pid" || exit 1
-  _port="$(printf '%04X' "$(fsr_smartdns_port)")" || exit 1
-  ls -l "/proc/$_pid/fd" 2>/dev/null | awk -v port="$_port" '
-    FILENAME!="-" {
-      if (($2=="0100007F:" port || $2=="7F000001:" port) && $4=="07")
-        listener["socket:[" $10 "]"]=1
-      next
-    }
-    $NF in listener {found=1}
-    END {exit !found}' /proc/net/udp - 2>/dev/null
-)
+fsr_update_dns_socket() {
+  [ "$(fsr_smartdns_state)" = owned ]
+}
 
 fsr_update_smartdns() {
   _before="$(fsr_update_smartdns_version)" && [ -n "$_before" ] || return 5

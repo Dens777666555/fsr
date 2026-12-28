@@ -39,6 +39,36 @@ TEST_HEXDUMP="$(command -v hexdump || true)"
 FSR_LIB="$ROOT_DIR/scripts/lib.sh"
 . "$FSR_LIB"
 
+if (
+  . "$ROOT_DIR/scripts/opera-routes.sh"
+  FSR_RUN="$TMP_TEST/ttl"; FSR_PRESETS="$FSR_RUN"
+  mkdir "$FSR_RUN"
+  echo store.supercell.com > "$FSR_PRESETS/geo_exit.list"
+  EXTERNAL_DNS_IP=127.0.0.1
+  date() { printf '%s\n' "$tick"; }
+  fsr_dns_run() { printf 'Name: %s\nAddress: %s\n' "$2" "$ip"; }
+  tick=100; ip=93.184.216.34
+  fsr_geo_refresh || exit 1
+  tick=159; ip=93.184.216.35
+  fsr_geo_refresh && grep -qx 'store.supercell.com 93.184.216.34' "$FSR_RUN/geo-resolved" || exit 1
+  tick=160
+  fsr_geo_refresh && grep -qx 'store.supercell.com 93.184.216.35' "$FSR_RUN/geo-resolved"
+); then ok "Opera geo cache hits at 59s and expires at 60s"; else fail "Opera geo cache TTL"; fi
+
+if (
+  SMARTDNS_PORT=5354
+  dig() { :; }
+  fsr_dns_run() {
+    [ "$1 $2 $3 $4 $5" = 'dig -r @127.0.0.1 -p 5354' ] || return 2
+    printf '%s\n' "$answer"
+  }
+  for answer in '' 'Address: 127.0.0.1#5354' 999.999.999.999 0.0.0.0; do
+    if fsr_smartdns_answer; then exit 1; fi
+  done
+  answer=93.184.216.34
+  fsr_smartdns_answer
+); then ok "SmartDNS needs a real A answer on the configured loopback port"; else fail "DNS answer"; fi
+
 # 3. Command injection safety + inline comments in fsr_load_conf
 PWN_MARKER="$TMP_TEST/pwned"
 cat > "$FSR_CONF" <<EOF

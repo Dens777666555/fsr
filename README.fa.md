@@ -1,6 +1,6 @@
 <div dir="rtl">
 
-# FSR v0.6.3 — Free Smart Router
+# FSR v0.6.4 — Free Smart Router
 
 <p align="center" dir="ltr">
   <a href="README.md">Русский</a> ·
@@ -35,7 +35,7 @@
 
 ## نصب سریع
 
-از تنظیمات روتر نسخهٔ پشتیبان بگیرید. پس از انتشار v0.6.3، دو فایل `fsr-v0.6.3.tar.gz` و `SHA256SUMS` را از [همان نسخه](https://github.com/Dens777666555/fsr/releases) بگیرید. در پوشهٔ دانلود دستورهای سکوی خود را با نشانی و درگاه SSH روتر اجرا کنید.
+از تنظیمات روتر نسخهٔ پشتیبان بگیرید. پس از انتشار v0.6.4، دو فایل `fsr-v0.6.4.tar.gz` و `SHA256SUMS` را از [همان نسخه](https://github.com/Dens777666555/fsr/releases) بگیرید. در پوشهٔ دانلود دستورهای سکوی خود را با نشانی و درگاه SSH روتر اجرا کنید.
 
 ### Keenetic / Netcraze · Entware
 
@@ -44,7 +44,7 @@
 <div dir="ltr">
 
 ```sh
-scp -O -P 222 fsr-v0.6.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.6.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -57,7 +57,7 @@ ssh -p 222 root@192.168.1.1
 <div dir="ltr">
 
 ```sh
-scp -O fsr-v0.6.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.6.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -71,8 +71,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.6.3 && tar -xzf fsr-v0.6.3.tar.gz -C fsr-0.6.3 &&
-cd fsr-0.6.3 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.6.4 && tar -xzf fsr-v0.6.4.tar.gz -C fsr-0.6.4 &&
+cd fsr-0.6.4 && sh install.sh --dry-run
 ```
 
 </div>
@@ -229,14 +229,14 @@ FSR از روی `/opt/d2k/`، ‏`/tmp/d2k/live.json` یا `/etc/init.d/d2k` و�
 <details>
 <summary><strong>نصب از Git، ارتقا با SSH و مدیریت usque</strong></summary>
 
-پس از انتشار برچسب v0.6.3 در Entware می‌توانید به‌جای بایگانی، کد را با Git بگیرید. فضای کافی در `/tmp` و پوشهٔ تازه لازم است. اگر کد را دارید، در ریشهٔ آن `sh install.sh --dry-run` اجرا کنید.
+پس از انتشار برچسب v0.6.4 در Entware می‌توانید به‌جای بایگانی، کد را با Git بگیرید. فضای کافی در `/tmp` و پوشهٔ تازه لازم است. اگر کد را دارید، در ریشهٔ آن `sh install.sh --dry-run` اجرا کنید.
 
 <div dir="ltr">
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.6.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.3 &&
-cd /tmp/fsr-0.6.3 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.6.4 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.4 &&
+cd /tmp/fsr-0.6.4 && sh install.sh --dry-run
 ```
 
 </div>
@@ -265,7 +265,7 @@ sh install.sh --takeover-usque
 
 FSR برای خود و usque با `curl` دارای HTTPS، ‏`jq`، ‏`sha256sum` و `tar` دارای gzip یا `unzip` مقدار SHA-256 را می‌سنجد. در نبود یا ناهماهنگی مقدار، ارتقا متوقف می‌شود. فایل و مجموع از همان انتشار GitHub می‌آیند و امضای منتشرکننده جداگانه بررسی نمی‌شود. D2K و SmartDNS از سازوکار خود استفاده می‌کنند.
 
-- **FSR** بایگانی `fsr-<tag>.tar.gz` را با `SHA256SUMS` می‌سنجد. ‏`install.sh` باید در ریشه یا یک پوشهٔ بالایی مانند `fsr-0.6.3/` باشد. پیوندها، مسیر مطلق، ‏`..` و فایل‌های بیرون ریشه رد می‌شوند. نصب در پس‌زمینه با `--adopt` انجام می‌شود. HTTP 202 به معنی آغاز است و صفحه هشت ثانیه بعد بارگیری می‌شود.
+- **FSR** بایگانی `fsr-<tag>.tar.gz` را با `SHA256SUMS` می‌سنجد. ‏`install.sh` باید در ریشه یا یک پوشهٔ بالایی مانند `fsr-0.6.4/` باشد. پیوندها، مسیر مطلق، ‏`..` و فایل‌های بیرون ریشه رد می‌شوند. نصب در پس‌زمینه با `--adopt` انجام می‌شود. HTTP 202 به معنی آغاز است و صفحه هشت ثانیه بعد بارگیری می‌شود.
 - **D2K** در هر دو سکو از به‌روزرسان خود استفاده می‌کند. وضعیت و یادداشت نسخه از `update.json` دریافت می‌شوند.
 - برای **usque** نشان `$FSR_ETC/usque.owned` لازم است که هنگام نصب یا واگذاری صریح Entware ساخته می‌شود. FSR بستهٔ ZIP مربوط به معماری را با `checksums.txt` می‌سنجد و در شکست راه‌اندازی فایل قبلی را بازمی‌گرداند. تونل بیرونی را با مدیر خودش به‌روز کنید.
 - **SmartDNS** باید از پیش نصب شده باشد. FSR نسخهٔ قبل و بعد از `opkg update` و `opkg upgrade smartdns` یا `apk update` و `apk upgrade smartdns` را مقایسه می‌کند. در حالت محلی فعال، ‏`smartdns-sync.sh apply` را هم اجرا و سوکت UDP فرایند خود را بررسی می‌کند. هنگام وجود نمونهٔ دیگر یا فعال بودن SmartDNS سیستمی OpenWrt دستی به‌روز کنید.
@@ -293,7 +293,7 @@ FSR از POSIX sh، ‏jq و lighttpd یا uhttpd استفاده می‌کند. 
 | Standard | 256 مگابایت | D2K + WARP · `GOMEMLIMIT=16M` · تلگرام به‌طور پیش‌فرض از WARP |
 | Full | 512+ مگابایت | همهٔ ماژول‌ها، تلگرام از WARP یا d2ktg · `GOMEMLIMIT=24M` |
 
-نتایج Netcraze Titan SE از آزمایش‌های میدانی پیشین هستند. بررسی‌های v0.6.3 با دادهٔ آزمایشی و شبکهٔ ایزولهٔ لینوکس انجام می‌شوند.
+نتایج Netcraze Titan SE از آزمایش‌های میدانی پیشین هستند. بررسی‌های v0.6.4 با دادهٔ آزمایشی و شبکهٔ ایزولهٔ لینوکس انجام می‌شوند.
 
 | مؤلفه | وضعیت |
 | --- | --- |
@@ -328,7 +328,7 @@ FSR از POSIX sh، ‏jq و lighttpd یا uhttpd استفاده می‌کند. 
 
 FSR سرویس‌های خود را متوقف و مسیرهای ثبت‌شده، هوک‌های خود و `S97usque` مدیریت‌شده را حذف می‌کند. در صورت شکست توقف یا پاک‌سازی، اسکریپت‌ها برای تلاش دوباره می‌مانند. ‏`opera-proxy` دستی، تونل بیرونی، ‏D2K، ‏AdGuard Home و SmartDNS دیگر حفظ می‌شوند.
 
-**ساخت از مخزن.** اسکریپت نسخه را از `scripts/lib.sh` می‌خواند، فایل‌ها را بر اساس فهرست بسته‌بندی و استخراج را با اعتبارسنج به‌روزرسانی آزمایش می‌کند. خروجی `dist/fsr-v0.6.3.tar.gz` و `dist/SHA256SUMS` است.
+**ساخت از مخزن.** اسکریپت نسخه را از `scripts/lib.sh` می‌خواند، فایل‌ها را بر اساس فهرست بسته‌بندی و استخراج را با اعتبارسنج به‌روزرسانی آزمایش می‌کند. خروجی `dist/fsr-v0.6.4.tar.gz` و `dist/SHA256SUMS` است.
 
 <div dir="ltr">
 

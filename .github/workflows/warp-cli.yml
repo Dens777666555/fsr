@@ -2,7 +2,7 @@ name: WARP CLI
 
 on:
   push:
-    branches: [main, feat/v060-warp-exit-country]
+    branches: [main, feat/v060-warp-exit-country, feat/v064-reliability-and-mobile]
   pull_request:
     branches: [main]
     paths:

@@ -18,6 +18,7 @@ fsr_opera_stamp() {
 }
 
 fsr_opera_owned() {
+  case "${1:-18080}" in 18080|18081) ;; *) return 1 ;; esac
   [ -f "$FSR_RUN/opera-proxy.pid" ] && [ ! -L "$FSR_RUN/opera-proxy.pid" ] &&
     [ -f "$FSR_RUN/opera-proxy.owner" ] && [ ! -L "$FSR_RUN/opera-proxy.owner" ] || return 1
   IFS= read -r _op_pid < "$FSR_RUN/opera-proxy.pid" || return 1
@@ -34,10 +35,10 @@ fsr_opera_owned() {
   _op_first="$(printf '\n%s\n%s' -server-selection first)"
   _op_args="${_op_args%"$_op_first"}"
   for _op_exec in "$FSR_SBIN/opera-proxy" "$FSR_BIN/opera-proxy"; do
-    if [ "$_op_args" = "$(printf '%s\n' "$_op_exec" -bind-address 127.0.0.1:18080 -country "$_op_region")" ]; then
+    if [ "$_op_args" = "$(printf '%s\n' "$_op_exec" -bind-address "127.0.0.1:${1:-18080}" -country "$_op_region")" ]; then
       _op_socks=0
       return 0
-    elif [ "$_op_args" = "$(printf '%s\n' "$_op_exec" -socks-mode -bind-address 127.0.0.1:18080 -country "$_op_region")" ]; then
+    elif [ "$_op_args" = "$(printf '%s\n' "$_op_exec" -socks-mode -bind-address "127.0.0.1:${1:-18080}" -country "$_op_region")" ]; then
       _op_socks=1
       return 0
     fi
@@ -52,8 +53,9 @@ fsr_opera_auto_owned() {
 
 fsr_opera_listening() (
   set +f
-  # 18080 = 0x46A0. Accept both little-endian and big-endian Linux /proc.
-  _op_inode="$(awk '$2 ~ /^(0100007F|7F000001):46A0$/ && $4=="0A" {print $10; exit}' /proc/net/tcp 2>/dev/null)"
+  # The second port is used only inside a private, temporary region probe.
+  case "${2:-18080}" in 18080) hex=46A0 ;; 18081) hex=46A1 ;; *) exit 1 ;; esac
+  _op_inode="$(awk -v p="$hex" '($2=="0100007F:" p || $2=="7F000001:" p) && $4=="0A" {print $10; exit}' /proc/net/tcp 2>/dev/null)"
   [ -n "$_op_inode" ] || return 1
   for _op_fd in "/proc/$1/fd/"*; do
     if [ "$(readlink "$_op_fd" 2>/dev/null)" = "socket:[$_op_inode]" ]; then return 0; fi
@@ -305,6 +307,20 @@ fsr_opera_status() {
   printf '}'
 }
 
+fsr_opera_listener_stop() {
+  if fsr_opera_owned "$_op_port"; then
+    kill -TERM "$_op_pid" 2>/dev/null || { ! fsr_opera_owned "$_op_port" || return 6; }
+    _op_wait=0
+    while fsr_opera_owned "$_op_port"; do
+      [ "$_op_wait" -lt $((5 * _op_hz)) ] || return 6
+      fsr_opera_tick
+      _op_wait=$((_op_wait + 1))
+    done
+  fi
+  # An old PID may now belong to an unrelated process. Never signal it.
+  rm -f "$FSR_RUN/opera-proxy.pid" "$FSR_RUN/opera-proxy.owner" "$FSR_RUN/opera-auto" || return 6
+}
+
 fsr_opera_stop() {
   if [ "$(fsr_route_iface)" = opera0 ]; then
     "$FSR_SCRIPTS/routes-sync.sh" down opera0 || return 6
@@ -316,19 +332,9 @@ fsr_opera_stop() {
     fi
   fi
   fsr_hev_stop || return 6
-  if fsr_opera_owned; then
-    kill -TERM "$_op_pid" 2>/dev/null || { ! fsr_opera_owned || return 6; }
-    _op_wait=0
-    while fsr_opera_owned; do
-      [ "$_op_wait" -lt $((5 * _op_hz)) ] || return 6
-      fsr_opera_tick
-      _op_wait=$((_op_wait + 1))
-    done
-  fi
+  fsr_opera_listener_stop || return 6
   fsr_opera_service_clear || return 6
   rm -f "$FSR_RUN/opera-endpoint" || return 6
-  # An old PID may now belong to an unrelated process. Never signal it.
-  rm -f "$FSR_RUN/opera-proxy.pid" "$FSR_RUN/opera-proxy.owner" "$FSR_RUN/opera-auto" || return 6
 }
 
 # Route only verified SOCKS + HEV pairs. A plain listener is never a route.
@@ -349,6 +355,32 @@ fsr_opera_select() {
   fi
 }
 
+# Validate discovery and SOCKS startup while the current listener, HEV,
+# endpoint and routing ledgers are still live. No request can select this
+# private port or publish probe state as a running instance.
+fsr_opera_region_probe() (
+  _live="$FSR_RUN"
+  _op_port=18081
+  if awk '$2 ~ /^(00000000|0100007F|7F000001):46A1$/ && $4=="0A" {busy=1} END {exit !busy}' /proc/net/tcp; then
+    exit 13
+  fi
+  fsr_opera_binary || exit 3
+  _op_real="$(readlink -f "$_op_bin")" || exit 3
+  _trial_dir="$(mktemp -d "$_live/opera.lock/trial.XXXXXX")" || exit 8
+  FSR_RUN="$_trial_dir"
+  trap 'fsr_opera_listener_stop || exit 6; rm -rf "$_trial_dir"' 0
+  trap 'exit 6' HUP INT TERM
+  _start_reason=""
+  _rc=0
+  fsr_opera_session "$1" || _rc=$?
+  [ "$_rc" != 0 ] || exit 0
+  [ "$_rc" != 6 ] || exit 6
+  _tail="$(fsr_opera_log_tail)"
+  (FSR_RUN="$_live"; fsr_warp_state opera-last.log "$_tail") || exit 7
+  (FSR_RUN="$_live"; fsr_warp_state opera-last-reason "${_start_reason:-start_failed} $1") || exit 7
+  exit 12
+)
+
 fsr_opera_start() {
   fsr_opera_binary || return 3
   _op_real="$(readlink -f "$_op_bin")" || return 3
@@ -358,7 +390,12 @@ fsr_opera_start() {
       return 0
     fi
   fi
-  fsr_opera_stop || return 6
+  if [ "$_keep_tun" = 1 ]; then
+    fsr_hev_ready && fsr_opera_listener_stop || return 6
+    rm -f "$FSR_RUN/opera-endpoint" || return 6
+  else
+    fsr_opera_stop || return 6
+  fi
   _start_rc=0
   _start_reason=""
   if [ "${2:-}" != restore ]; then
@@ -413,6 +450,13 @@ fsr_opera_try() {
   read -r _op_can_socks _op_can_first <<EOF
 $(fsr_opera_capabilities)
 EOF
+  if [ "$_op_port" = 18081 ] || [ "$_keep_tun" = 1 ]; then
+    # A plain HTTP fallback would leave the retained TUN without a SOCKS peer.
+    [ "$_op_can_socks" = 1 ] || return 5
+    fsr_opera_launch "$1" -socks-mode || return $?
+    [ "$_op_port" = 18081 ] || fsr_opera_tun_up || return 6
+    return 0
+  fi
   if [ "$_op_can_socks" = 1 ] && fsr_hev_binary; then
     if ! fsr_opera_tun_free; then
       _start_reason=tun_failed
@@ -436,14 +480,14 @@ EOF
 }
 
 fsr_opera_launch() {
-  fsr_opera_service_sync || return 6
+  [ "$_op_port" = 18081 ] || fsr_opera_service_sync || return 6
   printf '%s\n' 'Starting opera-proxy' >&9
   # Keep any proxy working files private and outside the web root.
   (
     trap '' HUP
     cd "$FSR_RUN/opera" || exit 1
     _country="$1"; shift
-    set -- "$@" -bind-address 127.0.0.1:18080 -country "$_country"
+    set -- "$@" -bind-address "127.0.0.1:$_op_port" -country "$_country"
     if [ "$_op_can_first" = 1 ]; then set -- "$@" -server-selection first; fi
     exec env -i PATH="$PATH" HOME="$FSR_RUN/opera" "$_op_bin" "$@"
   ) </dev/null >&9 2>&1 9>&- &
@@ -461,15 +505,19 @@ fsr_opera_launch() {
   _op_limit=$((12 * _op_hz))
   while [ "$_op_try" -lt "$_op_limit" ]; do
     fsr_opera_tick
-    fsr_opera_owned || break
-    if fsr_opera_listening "$_op_pid"; then
-      fsr_opera_service_sync || return 6
+    fsr_opera_owned "$_op_port" || break
+    if fsr_opera_listening "$_op_pid" "$_op_port"; then
+      [ "$_op_port" = 18081 ] || fsr_opera_service_sync || return 6
       return 0
     fi
     _op_try=$((_op_try + 1))
   done
   if [ "$_op_try" -eq "$_op_limit" ]; then _timed_out=1; fi
-  fsr_opera_stop || return 6
+  if [ "$_op_port" = 18081 ] || [ "$_keep_tun" = 1 ]; then
+    fsr_opera_listener_stop || return 6
+  else
+    fsr_opera_stop || return 6
+  fi
   return 5
 }
 
@@ -507,7 +555,7 @@ fsr_opera_main() {
   fsr_load_conf
   _auto="$OPERA_AUTO_FALLBACK"
   _scope="$OPERA_SCOPE" _pending=0 _requested=""
-  _op_hz=1
+  _op_hz=1 _op_port=18080 _keep_tun=0
   if sleep 0.01 2>/dev/null; then _op_hz=10; fi
   _old_via="$OPERA_VIA_WARP"
   _was_iface="$(fsr_route_iface)"
@@ -548,6 +596,14 @@ fsr_opera_main() {
     if fsr_opera_auto_owned; then _was_auto=1; fi
   fi
   _rc=0
+  if [ -n "$_was" ] && [ "$_region" != "$_was" ] &&
+     { [ "$_want" = 1 ] || { [ "$_auto" = 1 ] && [ -f "$FSR_RUN/usque-failopen" ]; }; } &&
+     fsr_opera_tun_up; then
+    _keep_tun=1
+    fsr_opera_region_probe "$_region" || _rc=$?
+    fsr_opera_tun_up && [ "$_op_region" = "$_was" ] || return 6
+    [ "$_rc" = 0 ] || return "$_rc"
+  fi
   if [ "$_want" = 1 ]; then
     fsr_opera_start "$_region" || _rc=$?
     if [ "$_rc" = 0 ]; then rm -f "$FSR_RUN/opera-auto" || _rc=7; fi
@@ -603,6 +659,10 @@ EOF
       rm -f "$FSR_RUN/opera-auto" || return 6
     fi
     fsr_opera_select || return 6
+    if [ "$_keep_tun" = 1 ]; then
+      fsr_opera_tun_up && [ "$_op_region" = "$_was" ] || return 6
+      if [ "$_rc" = 5 ]; then return 12; fi
+    fi
   fi
   return "$_rc"
 }

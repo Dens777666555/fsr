@@ -875,7 +875,12 @@
     check_dns: ["DNS-резолв", "DNS resolution", "DNS 解析", "تحليل أسماء DNS", "تبدیل نام به نشانی با DNS"],
     help_dns: ["Имена сайтов успешно разрешаются через активный DNS", "The active DNS server resolves site names", "当前 DNS 服务器可解析网站域名", "يحلّ خادم DNS النشط أسماء المواقع", "سرور DNS فعال نام سایت‌ها را به نشانی IP تبدیل می‌کند"],
     check_dns_local: ["Локальный SmartDNS", "Local SmartDNS", "本地 SmartDNS", "\u200fSmartDNS محلي", "SmartDNS محلی"],
-    help_dns_local: ["Локальный резолвер SmartDNS FSR запущен и принимает запросы на {0}", "FSR’s local SmartDNS resolver is running and accepts queries on {0}", "FSR 本地 SmartDNS 解析器正在运行，并在 {0} 接收查询", "محلّل SmartDNS المحلي لـ FSR يعمل ويستقبل الاستعلامات على {0}", "سرویس SmartDNS محلی FSR در حال اجراست و درخواست‌ها را روی {0} می‌پذیرد"],
+    apiDnsExternal: ["Порт DNS занят другой службой", "The DNS port belongs to another service", "DNS 端口已被其他服务占用", "منفذ DNS محجوز لخدمة أخرى", "درگاه DNS در اختیار سرویس دیگری است"],
+    apiDnsUnknown: ["Не удалось проверить, кто занял порт DNS", "Cannot verify DNS port ownership", "无法确认 DNS 端口的使用者", "تعذّر تحديد الخدمة التي تستخدم منفذ DNS", "سرویس مالک درگاه DNS مشخص نشد"],
+    apiRegionKept: ["Регион Opera недоступен. Прежний туннель сохранён.", "Opera region unavailable, previous tunnel retained", "Opera 区域不可用，已保留原有隧道。", "منطقة Opera غير متاحة. تم الاحتفاظ بالنفق السابق.", "منطقهٔ Opera در دسترس نیست. تونل قبلی حفظ شد."],
+    apiRegionBusy: ["Локальный порт для проверки региона Opera занят", "Opera region check port is busy", "Opera 区域检测所需的本地端口已被占用", "المنفذ المحلي لفحص منطقة Opera مشغول", "درگاه محلی آزمون منطقهٔ Opera اشغال است"],
+    dnsOther: ["Порт {0} занят другой службой. FSR работает в режиме external и не меняет её настройки.", "Port {0} is in use by another service. FSR is in external mode and leaves its settings alone.", "端口 {0} 已被其他服务占用。FSR 使用 external 模式，不会修改该服务的设置。", "تستخدم خدمة أخرى المنفذ {0}. يعمل FSR في الوضع الخارجي (external) ويترك إعدادات الخدمة كما هي.", "سرویس دیگری از درگاه {0} استفاده می‌کند. FSR در حالت خارجی (external) تنظیمات آن را تغییر نمی‌دهد."],
+    help_dns_local: ["Проверяем ответ DNS для example.com через {0}", "Check for a DNS answer for example.com on {0}", "通过 {0} 查询 example.com，检查 DNS 应答", "التحقق من إجابة DNS لاسم example.com عبر {0}", "بررسی پاسخ DNS برای example.com از طریق {0}"],
     check_d2k_proc: ["D2K движок", "D2K engine", "D2K 引擎", "محرك D2K", "موتور D2K"],
     help_d2k_proc: ["Процессы d2kd (датапат) и d2kc (контроллер) работают", "Both d2kd (data path) and d2kc (controller) are running", "d2kd（数据路径）和 d2kc（控制器）进程均在运行", "تعمل عمليتا d2kd (مسار البيانات) وd2kc (وحدة التحكم)", "هر دو فرایند d2kd برای انتقال داده و d2kc برای کنترل در حال اجرا هستند"],
     check_d2k_live: ["Свежесть данных D2K", "D2K data freshness", "D2K 数据时效", "حداثة بيانات D2K", "به‌روز بودن داده‌های D2K"],
@@ -1115,7 +1120,7 @@
   for (const [key, row] of Object.entries(messages)) {
     if (row[0].includes("{")) continue;
     byText.set(row[0], key);
-    if (key.startsWith("api") || key === "noD2k") byText.set(row[1], key);
+    if (key.startsWith("api") || key === "noD2k" || key === "localDnsOff") byText.set(row[1], key);
   }
 
 
@@ -1195,6 +1200,8 @@
       const table = /\btable (\d+)\b/.exec(title);
       if (table) result.title = t("check_table", table[1]);
     } else if (id === "dns") {
+      const foreign = /^external: (\d+)$/.exec(detail);
+      if (foreign) return {...result, title:t("externalDns"), detail:t("dnsOther", foreign[1]), what:t("apiDnsExternal")};
       const addr = /127\.0\.0\.1:\d+/.exec(what + " " + detail);
       if (addr || title === messages.check_dns_local[0]) {
         result.title = t("check_dns_local");
