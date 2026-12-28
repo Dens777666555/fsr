@@ -1503,9 +1503,10 @@ test("winter throws from the mitten to each active cell, with a mirrored arc and
   const track = {dataset:{set step(n){this.value=String(n);},get step(){return this.value;}},children:bars,setAttribute(k,v){this[k]=v;}};
   const row = {querySelector:s=>s === ".step-track" ? track : {}};
   const box = {children:[row]};
+  const count = {classList:{toggle(name,on){count.active=on;}}};
   const env = {
-    document:{documentElement:{lang:"ru"}}, $:id=>id==="d2kSearchesBox"?box:{classList:{toggle(){}}},
-    unavailableReason:()=>"", renderEngine(){}, syncSearchTimer(){}, t:k=>k, esc:String,
+    document:{documentElement:{lang:"ru"}}, $:id=>id==="d2kSearchesBox"?box:count,
+    unavailableReason:()=>"", renderEngine(){}, syncSearchTimer(){}, t:(k,n)=>k==="activeSearches"?n:k, esc:String,
     protocolBadges:()=>"", STEP_NAMES:bars.map((_,i)=>"step"+i), searchSignature:""
   };
   vm.runInNewContext(panelPart("function renderSearches","function showDisconnected"),env);
@@ -1513,6 +1514,8 @@ test("winter throws from the mitten to each active cell, with a mirrored arc and
     env.renderSearches({searches:[{target:"test",step}]});
     assert.match(box.innerHTML,/href="#thrower".*href="#throw-mitten"/);
     assert.equal(track["aria-valuenow"],String(step+1));
+    assert.equal(count.textContent, step>0 && step<6 ? 1 : 0);
+    assert.equal(count.active, step>0 && step<6);
     assert.deepEqual(bars.map(b=>b.className), bars.map((_,i)=>i<step?"complete":i===step?"current":""));
     let writes=0;
     const current=bars[step];
@@ -1521,7 +1524,12 @@ test("winter throws from the mitten to each active cell, with a mirrored arc and
     assert.equal(writes,0);
     bars[step]=current;
   }
+  box.children=[row,row,row,row];
+  env.renderSearches({searches:[0,2,4,6].map(step=>({target:"sample"+step,step}))});
+  assert.equal(count.textContent,2);
   env.renderSearches({searches:[]});
+  assert.equal(count.textContent,0);
+  assert.equal(count.active,false);
   assert.match(box.innerHTML,/href="#quiet-winter"/);
 });
 

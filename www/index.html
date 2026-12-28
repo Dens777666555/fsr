@@ -3853,8 +3853,6 @@
         renderEngine(d2k, unavailable);
         const searches = unavailable ? [] : (d2k.searches || []);
         const box = $("d2kSearchesBox"), count = $("searchCountLbl");
-        count.textContent = unavailable ? "" : t("activeSearches", searches.length);
-        count.classList.toggle("active", searches.some(s => Number(s.step) > 0 && Number(s.step) < 6));
         const signature = JSON.stringify([document.documentElement.lang, unavailable,
           searches.map(s => [s.target, s.proto, s.family, s.since])]);
         if (searchSignature !== signature) {
@@ -3899,9 +3897,11 @@
               </article>`).join("");
           }
         }
+        let active = 0;
         searches.forEach((s, index) => {
           const row = box.children[index];
           const step = Math.min(6, Math.max(0, Math.floor(Number(s.step) || 0)));
+          if (step > 0 && step < 6) active++;
           const track = row.querySelector(".step-track");
           if (track.dataset.step !== String(step)) {
             track.dataset.step = step;
@@ -3918,6 +3918,8 @@
           row.querySelector(".attempts").textContent = s.attempts ?? "—";
           row.querySelector(".probes").textContent = s.probes ?? "—";
         });
+        count.textContent = unavailable ? "" : t("activeSearches", active);
+        count.classList.toggle("active", active > 0);
         syncSearchTimer();
       }
 
