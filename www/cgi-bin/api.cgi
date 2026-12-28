@@ -561,9 +561,15 @@ EOF
   fi
 
   D2K_DEFAULT='{"present":false,"live":false,"controllable":false,"confirms_count":0,"probes_used":0,"linked":false,"flows":{"total":0,"moving":0,"receiving":0,"stalled":0,"idle":0,"no_data":0,"passive":0,"in_kbps":0,"top":[]},"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
+  WARP_RECS='[]'
   D2K_JSON=""
   if fsr_d2k_live; then
-    D2K_JSON="$(jq -cse --argjson ctrl "$D2K_CONTROL" --arg ver "$D2K_VER" --arg mode "$D2K_MODE" \
+    # Apply the same exclusions to the dashboard's long searches and
+    # the existing recommendations. No private list leaves the router.
+    IGN_FILE=/dev/null; CUSTOM_FILE=/dev/null
+    if [ -f "$FSR_ETC/ignored_recs.list" ] && [ -r "$FSR_ETC/ignored_recs.list" ]; then IGN_FILE="$FSR_ETC/ignored_recs.list"; fi
+    if [ -f "$FSR_PRESETS/custom.list" ] && [ -r "$FSR_PRESETS/custom.list" ]; then CUSTOM_FILE="$FSR_PRESETS/custom.list"; fi
+    D2K_JSON="$(jq -cse --rawfile ignored "$IGN_FILE" --rawfile custom "$CUSTOM_FILE" --argjson ctrl "$D2K_CONTROL" --arg ver "$D2K_VER" --arg mode "$D2K_MODE" \
       --argjson qnum "$D2K_QUEUE" --argjson age "$D2K_LIVE_AGE" --argjson upd "$D2K_UPDATE" '
       def phase_step($p):
         (($p // "") | ascii_downcase) as $s |
@@ -611,7 +617,31 @@ EOF
           top: (sort_by(-.in_kbps, -.bytes_in, .target) | .[:15] | map(del(.no_data, .passive)))
         };
 
-      select(length==1) | .[0] | select(type=="object") | {
+      # Emit two compact JSON lines from a single read of live.json. Domain
+      # tokens must match exactly (e.g. api.example.org vs example.org).
+      (reduce (($ignored, $custom) | split("\n")[] | split("\t")[] | split("#")[] |
+        split(" ")[] | split("(")[] | split(")")[] | select(contains(".")) | ascii_downcase)
+        as $host ({}; .[$host] = true)) as $excluded |
+      select(length==1) | .[0] | select(type=="object") |
+      (try ((
+        [(.searches // [])[]
+          | select((.attempts // 0) >= 5 and phase_step(.phase) != 6) | {
+          target: (.target // ""),
+          reason: ("D2K не подобрал (" + ((.attempts // 0)|tostring) + " попыток)"),
+          attempts: (.attempts // 0)
+        }]
+        +
+        [(.groups // [])[] | select((.active // false) == false and ((.plan_id // "") == "") and ((.evidence // []) | length) > 0) | {
+          target: ((.suffix // "") | ltrimstr("*.")),
+          reason: ("Нет рабочего плана D2K (" + (((.evidence // []) | length)|tostring) + " обращ.)"),
+          attempts: ((.evidence // []) | length)
+        }]
+      )
+      | map(select((.target | type) == "string" and (.target | length) > 3) | .target |= ascii_downcase)
+      | map(select($excluded[.target] != true))
+      | unique_by(.target)
+      | .[0:12]) catch []),
+      {
         present: true, live: true, controllable: $ctrl,
         flows: flow_summary,
         confirms_count: ((.confirms // []) | if type=="array" then length else (tonumber? // 0) end),
@@ -638,6 +668,7 @@ EOF
           phase: (.phase // "в очереди"),
           step: phase_step(.phase),
           since: (.since // ""),
+          warp_excluded: ($excluded[(.target // "" | tostring | ascii_downcase)] == true),
           attempts: (.attempts // 0),
           probes: (.probes // 0)
         }]),
@@ -666,6 +697,12 @@ EOF
         update: $upd
       }
     ' /tmp/d2k/live.json 2>/dev/null)" || D2K_JSON=""
+    if [ -n "$D2K_JSON" ]; then
+      _nl='
+'
+      WARP_RECS="${D2K_JSON%%"$_nl"*}"
+      D2K_JSON="${D2K_JSON#*"$_nl"}"
+    fi
   fi
   if [ -z "$D2K_JSON" ] && [ "$D2K_PRESENT" = true ]; then
     D2K_JSON="$(printf '%s' "$D2K_DEFAULT" | jq -c --arg ver "$D2K_VER" --argjson upd "$D2K_UPDATE" \
@@ -774,36 +811,6 @@ EOF
   SDNS_INSTALLED=false
   if command -v smartdns >/dev/null 2>&1; then
     SDNS_INSTALLED=true
-  fi
-
-  # D2K -> WARP smart recommendations (candidates where D2K struggled: attempts >= 5 or inactive group without plan)
-  WARP_RECS='[]'
-  if fsr_d2k_live; then
-    IGN_JSON='[]'
-    if [ -r "$FSR_ETC/ignored_recs.list" ]; then
-      IGN_JSON="$(awk 'NF>0 {print $1}' "$FSR_ETC/ignored_recs.list" | jq -R . | jq -cs . 2>/dev/null || echo '[]')"
-    fi
-    CUST_TXT="$(cat "$FSR_PRESETS/custom.list" 2>/dev/null | tr 'A-Z' 'a-z' || echo '')"
-    WARP_RECS="$(jq -c --argjson ign "$IGN_JSON" --arg cust "$CUST_TXT" '
-      (
-        [(.searches // [])[] | select((.attempts // 0) >= 5) | {
-          target: (.target // ""),
-          reason: ("D2K не подобрал (" + ((.attempts // 0)|tostring) + " попыток)"),
-          attempts: (.attempts // 0)
-        }]
-        +
-        [(.groups // [])[] | select((.active // false) == false and ((.plan_id // "") == "") and ((.evidence // []) | length) > 0) | {
-          target: ((.suffix // "") | ltrimstr("*.")),
-          reason: ("Нет рабочего плана D2K (" + (((.evidence // []) | length)|tostring) + " обращ.)"),
-          attempts: ((.evidence // []) | length)
-        }]
-      )
-      | map(select((.target | length) > 3))
-      | map(select((.target | ascii_downcase) as $t | ($ign | index($t)) == null and ($cust | contains($t)) == false))
-      | unique_by(.target)
-      | .[0:12]
-    ' /tmp/d2k/live.json 2>/dev/null || echo '[]')"
-    [ -n "$WARP_RECS" ] || WARP_RECS='[]'
   fi
 
   MODEL_JSON="$(printf '%s' "$MODEL" | jq -Rs . 2>/dev/null || echo '""')"
@@ -971,6 +978,18 @@ apply_list_routes() {
   fi
 }
 
+# A timed-out lookup may have written only part of the answer. Keep the
+# status of nslookup itself, not the final sort or head in the pipeline.
+site_dns_ipv4() (
+  reply="$(fsr_dns_run nslookup "$1" "$2" 2>/dev/null)" || exit 0
+  printf '%s\n' "$reply" | awk '
+    /^Name:/ {answer=1; next}
+    answer && /Address/ {
+      for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i
+    }
+  ' | sort -u | head -n "$3"
+)
+
 site_reachable() {
   case "$1:$2" in ok:200|ok:206|ok:301|ok:302) return 0 ;; *) return 1 ;; esac
 }
@@ -1002,6 +1021,48 @@ site_warp_covered() (
 
 site_has_region_warning() {
   head -c 2048 "$1" | LC_ALL=C grep -Eiq 'block access from your country|not available in your country|geoblock'
+}
+
+# Keep curl's limit and error code. A server can ignore Range and send a
+# valid page larger than the local sample. No other transfer error is OK.
+site_http() {
+  : > "$_html_tmp" || api_error "500 Internal Server Error" probe_failed "Cannot prepare site check"
+  SITE_RC=0
+  _site_out="$(curl -q --proto '=http,https' --proto-redir '=http,https' "$@" \
+    -sL -o "$_html_tmp" --max-filesize 524288 --max-time 6 --range 0-65535 \
+    -w '%{http_code} %{time_total} %{size_download}' "$PAGE" 2>/dev/null)" || SITE_RC=$?
+  IFS=' ' read -r SITE_CODE SITE_MS SITE_KB <<EOF
+$(printf '%s\n' "$_site_out" | awk '{
+  printf "%s %d %d\n", ($1 ~ /^[1-5][0-9][0-9]$/ ? $1 : "000"), $2*1000, $3/1024; exit
+}')
+EOF
+  SITE_GEO=0
+  if [ "$SITE_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then SITE_GEO=1; fi
+  case "$SITE_CODE:$SITE_RC" in
+    000:*) SITE_ST=fail ;;
+    *:0|200:63|206:63|301:63|302:63)
+      case "$SITE_CODE:$SITE_GEO" in
+        [45]??:*|*:1) SITE_ST=warn ;;
+        *) SITE_ST=ok ;;
+      esac ;;
+    *) SITE_ST=fail ;;
+  esac
+  SITE_DET="HTTP $SITE_CODE · $SITE_MS мс"
+  case "$SITE_ST" in
+    ok) SITE_DET="$SITE_DET · $SITE_KB КБ" ;;
+    fail) SITE_DET="обрыв / таймаут (HTTP $SITE_CODE, rc=$SITE_RC, $SITE_MS мс)" ;;
+  esac
+}
+
+# The listener must belong to FSR. A transparent tunnel uses SOCKS5, while
+# older standalone builds speak HTTP. Override NO_PROXY for this request.
+site_opera_proxy() {
+  fsr_opera_owned && fsr_opera_listening "$_op_pid" || return 1
+  case "$_op_socks" in
+    0) site_http -x http://127.0.0.1:18080 --noproxy '' -4 ;;
+    1) site_http -x socks5h://127.0.0.1:18080 --noproxy '' -4 ;;
+    *) return 1 ;;
+  esac
 }
 
 require_d2k() {
@@ -1539,12 +1600,7 @@ EOF
           if [ "$VERIFY" = true ]; then
             IPS="$(fsr_geo_lookup "$DOM" | awk 'NR<=6 {print $2}')"
           else
-            IPS="$(nslookup "$DOM" "$DNS_SRV" 2>/dev/null | awk '
-              /^Name:/ { in_ans=1; next }
-              in_ans && /Address/ {
-                for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i;
-              }
-            ' | sort -u | head -n 6)"
+            IPS="$(site_dns_ipv4 "$DOM" "$DNS_SRV" 6)"
           fi
           if [ -n "$IPS" ]; then
             LBL="${GRP:-$DOM}"
@@ -1634,7 +1690,7 @@ EOF
       _id="$(printf '%s' "$row" | cut -d'|' -f1)"
       _nm="$(printf '%s' "$row" | cut -d'|' -f2)"
       _url="$(printf '%s' "$row" | cut -d'|' -f3)"
-      _res="$(curl -s -o /dev/null -w '%{http_code} %{time_total}' -m 3 -H 'accept: application/dns-json' "$_url?name=openai.com&type=A" 2>/dev/null || echo '000 0')"
+      _res="$(curl -q --proto '=https' --proto-redir '=https' -s -o /dev/null -w '%{http_code} %{time_total}' -m 3 -H 'accept: application/dns-json' "$_url?name=openai.com&type=A" 2>/dev/null || echo '000 0')"
       _code="$(printf '%s' "$_res" | awk '{print $1}')"
       _ms="$(printf '%s' "$_res" | awk '{printf "%d", ($2 + 0) * 1000}')"
       _ok=0
@@ -1718,12 +1774,7 @@ EOF
     # 1. DNS check
     DNS_SRV="127.0.0.1"
     [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
-    DNS_IPS="$(nslookup "$DOM" "$DNS_SRV" 2>/dev/null | awk '
-      /^Name:/ { in_ans=1; next }
-      in_ans && /Address/ {
-        for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i;
-      }
-    ' | sort -u | head -n 4 | tr '\n' ' ' | sed 's/ $//')"
+    DNS_IPS="$(site_dns_ipv4 "$DOM" "$DNS_SRV" 4 | tr '\n' ' ' | sed 's/ $//')"
     DNS_ST="ok"
     DNS_DET="$DNS_IPS (через $DNS_SRV)"
     if [ -z "$DNS_IPS" ]; then
@@ -1764,25 +1815,9 @@ EOF
       DIR_CODE="000"
       DIR_DET="сейчас идёт через WARP ($IFACE) — для прямой проверки верните сайт в D2K"
     else
-      DIR_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' -4 --noproxy '*' -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null; printf ' rc=%d' "$?")"
-      DIR_CODE="$(printf '%s\n' "$DIR_OUT" | awk '{print ($1 ~ /^[1-5][0-9][0-9]$/ ? $1 : "000"); exit}')"
-      DIR_MS="$(printf '%s' "$DIR_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
-      DIR_SZ="$(printf '%s' "$DIR_OUT" | awk '{print $3}')"
-      DIR_RC="$(printf '%s' "$DIR_OUT" | awk -F'rc=' '{print $2}')"
-      DIR_ST="ok"
-      if [ "$DIR_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then
-        DIR_GEO=1
-        DIR_ST="warn"
-        DIR_DET="HTTP $DIR_CODE · ${DIR_MS} мс"
-      elif [ "$DIR_CODE" = 403 ]; then
-        DIR_ST="warn"
-        DIR_DET="HTTP 403 · ${DIR_MS} мс"
-      elif [ "${DIR_CODE:-000}" = "000" ] || [ "${DIR_RC:-0}" != 0 ]; then
-        DIR_ST="fail"
-        DIR_DET="обрыв / таймаут (HTTP ${DIR_CODE:-000}, rc=${DIR_RC:-?}, ${DIR_MS} мс)"
-      else
-        DIR_DET="HTTP $DIR_CODE · ${DIR_MS} мс · $(( ${DIR_SZ:-0} / 1024 )) КБ"
-      fi
+      site_http -4 --noproxy '*'
+      DIR_CODE=$SITE_CODE; DIR_RC=$SITE_RC; DIR_GEO=$SITE_GEO
+      DIR_ST=$SITE_ST; DIR_DET=$SITE_DET
     fi
 
     # 3. WARP (usque0) check + auto-discover linked CDN domains (CSS/JS/images)
@@ -1792,22 +1827,10 @@ EOF
     WARP_GEO=0
     CDN_DOMS=""
     if ip link show "$IFACE" >/dev/null 2>&1; then
-      : > "$_html_tmp"
-      W_OUT="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface "$IFACE" -4 --noproxy '*' -sL -o "$_html_tmp" --max-filesize 524288 -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null; printf ' rc=%d' "$?")"
-      WARP_CODE="$(printf '%s\n' "$W_OUT" | awk '{print ($1 ~ /^[1-5][0-9][0-9]$/ ? $1 : "000"); exit}')"
-      WARP_MS="$(printf '%s' "$W_OUT" | awk '{printf "%d", ($2 + 0) * 1000}')"
-      WARP_SZ="$(printf '%s' "$W_OUT" | awk '{print $3}')"
-      WARP_RC="$(printf '%s' "$W_OUT" | awk -F'rc=' '{print $2}')"
-      if [ "$WARP_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then WARP_GEO=1; fi
-      if [ "${WARP_CODE:-000}" = "000" ] || [ "${WARP_RC:-0}" != 0 ]; then
-        WARP_ST="fail"
-        WARP_DET="нет ответа через WARP (HTTP ${WARP_CODE:-000}, ${WARP_MS} мс)"
-      elif [ "$WARP_CODE" -ge 400 ] 2>/dev/null || [ "$WARP_GEO" = 1 ]; then
-        WARP_ST="warn"
-        WARP_DET="HTTP $WARP_CODE · ${WARP_MS} мс"
-      else
-        WARP_ST="ok"
-        WARP_DET="HTTP $WARP_CODE · ${WARP_MS} мс · $(( ${WARP_SZ:-0} / 1024 )) КБ"
+      site_http --interface "$IFACE" -4 --noproxy '*'
+      WARP_CODE=$SITE_CODE; WARP_RC=$SITE_RC; WARP_GEO=$SITE_GEO
+      WARP_ST=$SITE_ST; WARP_DET=$SITE_DET
+      if [ "$WARP_ST" = ok ]; then
         # Extract linked CSS/JS asset domains (skip analytics/trackers and self)
         if [ -s "$_html_tmp" ]; then
           CDN_DOMS="$(grep -oE 'https?://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/[^"'"'"' <>]+\.(css|js)' "$_html_tmp" 2>/dev/null \
@@ -1820,20 +1843,20 @@ EOF
 
     fi
     OP_CODE=000; OP_ST=skip; OP_DET=""; OP_GEO=0; IN_GEO=0
+    # Fall back only for a missing listener or no HTTP response. A real
+    # denial, server error or region warning is evidence, not a retry.
+    _op_probed=0
+    if site_opera_proxy; then _op_probed=1; fi
     if fsr_opera_tun_up; then
       if fsr_geo_live | grep -Fxq "$DOM"; then IN_GEO=1; fi
-      : > "$_html_tmp"
-      _opera_out="$(curl -q --proto '=http,https' --proto-redir '=http,https' --interface opera0 \
-        -4 --noproxy '*' -sL -o "$_html_tmp" --max-filesize 524288 \
-        -w '%{http_code} %{time_total} %{size_download}' --max-time 6 --range 0-65535 "$PAGE" 2>/dev/null)"
-      _opera_rc=$?
-      OP_CODE="$(printf '%s\n' "$_opera_out" | awk '{print ($1 ~ /^[1-5][0-9][0-9]$/ ? $1 : "000"); exit}')"
-      OP_MS="$(printf '%s' "$_opera_out" | awk '{printf "%d", ($2+0)*1000}')"
-      if [ "$OP_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then OP_GEO=1; fi
-      OP_DET="HTTP ${OP_CODE:-000} · ${OP_MS:-0} мс"
-      if [ "${OP_CODE:-000}" = 000 ] || [ "$_opera_rc" != 0 ]; then OP_ST=fail
-      elif [ "$OP_GEO" = 1 ] || [ "$OP_CODE" -ge 400 ]; then OP_ST=warn
-      else OP_ST=ok; fi
+      if [ "$_op_probed" = 0 ] || [ "$SITE_CODE" = 000 ]; then
+        site_http --interface opera0 -4 --noproxy '*'
+        _op_probed=1
+      fi
+    fi
+    if [ "$_op_probed" = 1 ]; then
+      OP_CODE=$SITE_CODE; _opera_rc=$SITE_RC; OP_GEO=$SITE_GEO
+      OP_ST=$SITE_ST; OP_DET=$SITE_DET
     fi
     # A header alone does not prove success. Do not turn a missing probe,
     # DNS/TLS failure or WAF page into a one-click change of network policy.
@@ -1849,10 +1872,10 @@ EOF
     fi
     COMMON=""
     if [ "$DIR_CODE" = "$WARP_CODE" ] && [ "$DIR_CODE" = "$OP_CODE" ] &&
-       [ "$DIR_RC:$WARP_RC:$_opera_rc" = 0:0:0 ]; then
+       [ "$DIR_RC:$WARP_RC:$_opera_rc" = 0:0:0 ] && [ "$DIR_GEO:$WARP_GEO:$OP_GEO" = 0:0:0 ]; then
       case "$DIR_CODE" in
-        401|404) COMMON=api ;;
-        403) if [ "$DIR_GEO:$WARP_GEO:$OP_GEO" = 0:0:0 ]; then COMMON=waf; fi ;;
+        400|401|404|405) COMMON=api ;;
+        403) COMMON=waf ;;
       esac
     fi
 
@@ -1885,7 +1908,13 @@ EOF
     REC_ACTION="ok"
     REC_TITLE="Сайт доступен напрямую"
     REC_TEXT="DNS и прямой канал отвечают штатно. Дополнительные правила не требуются."
-    if [ "$DNS_ST" = "fail" ] && [ "$DIR_ST" != warn ]; then
+    PRIMARY_CODE=$DIR_CODE
+    if [ "$DIR_ST" = skip ]; then PRIMARY_CODE=$WARP_CODE; fi
+    if [ "$PRIMARY_CODE" -ge 500 ]; then
+      REC_ACTION="server_error"
+      REC_TITLE="Сервер вернул ошибку HTTP $PRIMARY_CODE"
+      REC_TEXT="Сервис временно недоступен. Повторите проверку позже."
+    elif [ "$DNS_ST" = "fail" ] && [ "$DIR_ST" != warn ]; then
       REC_ACTION="dns"
       REC_TITLE="Проблема на уровне DNS"
       REC_TEXT="Домен не разрешается или отдаётся заглушка. Проверьте настройки внешнего DNS / SmartDNS или смените DoH-провайдера."
@@ -1920,12 +1949,16 @@ EOF
         REC_ACTION="geoblock"
         REC_TITLE="Вероятная гео-блокировка (HTTP $DIR_CODE)"
         REC_TEXT="Попробуйте выход с зарубежным IP в стране, где сайт доступен."
-      else
+      elif [ "$DIR_CODE" = 403 ]; then
         REC_ACTION="denied"
         REC_TITLE="Сайт отказал в доступе (HTTP 403)"
         REC_TEXT="Причина не подтверждена. Возможны авторизация, защита от ботов или гео-ограничение."
+      else
+        REC_ACTION="http"
+        REC_TITLE="Ошибка HTTP"
+        REC_TEXT="Сервер ответил с ошибкой. Для некоторых адресов нужен вход или специальный запрос API."
       fi
-      if site_reachable "$WARP_ST" "$WARP_CODE"; then
+      if [ "$REC_ACTION" != http ] && site_reachable "$WARP_ST" "$WARP_CODE"; then
         REC_ACTION="warp"
         REC_TITLE="Сайт открывается через WARP"
         REC_TEXT="Напрямую сайт возвращает HTTP $DIR_CODE, а через WARP открывается (HTTP $WARP_CODE). Добавьте домен в WARP."
@@ -1935,7 +1968,7 @@ EOF
       REC_TITLE="ТСПУ режет поток (16 КБ) — лучше в WARP"
       REC_TEXT="Заголовок может открываться, но D2K зафиксировал обрыв по объёму (~16 КБ). Заверните домен${CDN_DOMS:+ вместе с CDN ($CDN_DOMS)} в WARP."
 
-    elif [ "$DIR_ST" = "fail" ] && [ "$WARP_ST" != "ok" ]; then
+    elif [ "$DIR_ST" = "fail" ]; then
       REC_ACTION="d2k"
       REC_TITLE="Недоступен и напрямую, и через WARP"
       REC_TEXT="Возможен сбой на стороне самого сайта или временный подбор в D2K. Подождите 2–3 минуты или проверьте журнал D2K."
@@ -2165,14 +2198,7 @@ EOF
     fi
     DNS_SRV="127.0.0.1"
     [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
-    IPS="$(nslookup "$DOM" "$DNS_SRV" 2>/dev/null | awk '
-      /^Name:/ { in_ans=1; next }
-      in_ans && /Address/ {
-        for (i=1; i<=NF; i++) {
-          if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i;
-        }
-      }
-    ' | sort -u | head -n 8)"
+    IPS="$(site_dns_ipv4 "$DOM" "$DNS_SRV" 8)"
     if [ -z "$IPS" ]; then
       printf '{"ok":false,"error":"Не удалось определить IPv4 для домена %s"}\n' "$DOM"
       exit 0

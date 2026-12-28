@@ -55,8 +55,16 @@ pidof() {
 }
 ip() { [ "$*" = 'link show wpfixture' ] && [ -s "$FSR_RUN/warp" ]; }
 nslookup() { printf 'Name: example.org\nAddress: 192.0.2.17\n'; }
+timeout() {
+  [ "$1 $2" = '3 nslookup' ] || return 1
+  echo "$3" >> "$FSR_RUN/bounded-dns"
+  shift 2; nslookup "$@"
+  if [ -e "$FSR_RUN/partial-dns" ]; then return 124; fi
+}
 curl() (
   case "$*" in
+    '-q --proto =https --proto-redir =https '*'/dns-query?name=openai.com&type=A')
+      printf '200 0.01'; exit 0 ;;
     *'--proto =http,https --proto-redir =http,https '*'https://example.org') ;;
     *'--proto =http,https --proto-redir =http,https '*'https://store.supercell.com/brawlstars')
       case "$*" in *'--interface opera0 -4 --noproxy '*)
@@ -68,6 +76,13 @@ curl() (
   while [ "$#" -gt 0 ]; do
     case "$1" in
       -o) shift; file=$1 ;;
+      -x)
+        shift
+        [ "$1" = "$(cat "$FSR_RUN/proxy-url")" ] || exit 91
+        printf '%s\n' "$1" >> "$FSR_RUN/proxy-used"
+        [ "$2" = --noproxy ] && [ -z "$3" ] || exit 92
+        if [ -f "$FSR_RUN/proxy-down" ]; then printf '000 0.1 0'; exit 7; fi
+        direct=opera ;;
       --interface)
         shift
         case "$1" in wpfixture) direct=warp ;; opera0) direct=opera ;; *) exit 1 ;; esac ;;
@@ -94,6 +109,19 @@ probe() {
   jq -e '.ok' "$box/json" >/dev/null
   for f in "$FSR_RUN"/probe.*; do [ ! -e "$f" ]; done
 }
+for code in 500 502 503 504 599; do
+  probe "$code" 'busy'
+  jq -e --arg c "$code" '.action=="server_error" and (.title|contains($c)) and
+    .checks[1].status=="warn" and .checks[2].status=="skip" and (.possible_geoblock|not)' "$box/json" >/dev/null
+done
+[ "$(wc -l < "$FSR_RUN/bounded-dns")" -eq 5 ]
+touch "$FSR_RUN/partial-dns"
+probe 200 'partial'
+jq -e '.action=="dns" and .checks[0].status=="fail"' "$box/json" >/dev/null
+rm "$FSR_RUN/partial-dns"
+cgi POST test_ai_providers '{}'
+jq -e '.ok and (.providers|length)>0 and all(.providers[]; .ok)' "$box/json" >/dev/null
+echo 'PASS: 5xx without WARP, bounded site DNS and HTTPS-only DoH'
 probe 403 'Access denied'
 jq -e '.action=="denied" and .title=="Сайт отказал в доступе (HTTP 403)" and
   (.recommendation | contains("не подтверждена") and contains("авторизац")) and
@@ -125,10 +153,16 @@ probe 200 'normal' 451
 jq -e '.geoblock==false and .warp_geoblock and .checks[2].http_code=="451"' "$box/json" >/dev/null
 [ ! -e "$FSR_RUN/used-opera" ]
 jq -e 'all(.checks[]; .id!="opera")' "$box/json" >/dev/null
-# Only the TUN predicate is stubbed here. linux-netns.sh covers the socket,
+# Stub ownership and readiness here. linux-netns.sh covers the socket,
 # argv, PID and real interface checks.
 cat >> "$FSR_SCRIPTS/opera-proxy.sh" <<'TUN'
 fsr_opera_tun_up() { [ -f "$FSR_RUN/owned-tun" ]; }
+fsr_opera_owned() {
+  [ -s "$FSR_RUN/proxy-url" ] || return 1
+  _op_pid=777; _op_socks=0
+  if grep -q '^socks5h:' "$FSR_RUN/proxy-url"; then _op_socks=1; fi
+}
+fsr_opera_listening() { [ "$1" = 777 ] && [ ! -e "$FSR_RUN/proxy-unowned" ]; }
 TUN
 touch "$FSR_RUN/owned-tun"
 echo 200 > "$FSR_RUN/opera"
@@ -152,13 +186,47 @@ echo 000 > "$FSR_RUN/opera"
 : > "$FSR_RUN/opera.body"
 probe 200 'normal' 200
 jq -e '(.possible_geoblock|not) and .checks[4].status=="fail"' "$box/json" >/dev/null
-for code in 401 404 403; do
+for code in 400 401 404 405 403; do
   echo "$code" > "$FSR_RUN/opera"
   probe "$code" 'login required' "$code"
   verdict=api; [ "$code" != 403 ] || verdict=waf
   jq -e --arg v "$verdict" '.action==$v and (.possible_geoblock|not) and
     all(.checks[] | select(.id=="direct" or .id=="warp" or .id=="opera"); .status=="ok")' "$box/json" >/dev/null
 done
+echo 405 > "$FSR_RUN/opera"
+probe 405 'not available in your country' 405
+jq -e '.geoblock and .action!="api"' "$box/json" >/dev/null
+for leg in direct warp opera; do echo 63 > "$FSR_RUN/$leg.rc"; done
+for code in 200 206 301 302; do
+  echo "$code" > "$FSR_RUN/opera"
+  probe "$code" 'large response' "$code"
+  jq -e '.action=="ok" and all(.checks[1,2,4]; .status=="ok" and (.detail|contains("rc=63")|not))' "$box/json" >/dev/null
+done
+echo 307 > "$FSR_RUN/opera"
+probe 307 'limit' 307
+jq -e 'all(.checks[1,2,4]; .status=="fail")' "$box/json" >/dev/null
+for leg in direct warp opera; do rm "$FSR_RUN/$leg.rc"; done
+echo 200 > "$FSR_RUN/opera"
+for proto in http socks5h; do
+  echo "$proto://127.0.0.1:18080" > "$FSR_RUN/proxy-url"
+  rm -f "$FSR_RUN/used-opera"
+  probe 200 ok 200
+  cmp "$FSR_RUN/proxy-used" "$FSR_RUN/proxy-url"
+  jq -e '.checks[4].status=="ok"' "$box/json" >/dev/null
+  rm "$FSR_RUN/proxy-used"
+done
+touch "$FSR_RUN/proxy-down"
+probe 200 ok 200
+[ -s "$FSR_RUN/proxy-used" ]
+jq -e '.checks[4].status=="ok"' "$box/json" >/dev/null
+rm "$FSR_RUN/proxy-used" "$FSR_RUN/proxy-down"
+touch "$FSR_RUN/proxy-unowned"
+probe 200 ok 200
+[ ! -e "$FSR_RUN/proxy-used" ]
+jq -e '.checks[4].status=="ok"' "$box/json" >/dev/null
+rm "$FSR_RUN/proxy-unowned" "$FSR_RUN/proxy-url"
+echo 'PASS: rc 63 limited to accepted statuses, HTTP/SOCKS Opera, owned listener and TUN fallback'
+echo 403 > "$FSR_RUN/opera"
 probe 403 'block access from your country' 403
 jq -e '.action!="waf" and (.possible_geoblock|not)' "$box/json" >/dev/null
 echo 28 > "$FSR_RUN/direct.rc"
@@ -220,8 +288,13 @@ jq -e '.code=="unchanged"' "$box/json" >/dev/null
 echo 'PASS: apk SmartDNS check and scoped upgrade, lock, checkpoint and version verification'
 
 live="$box/traffic/live.json"
+printf '%s\n' 'Hidden.Example' > "$FSR_ETC/ignored_recs.list"
+printf '%s\n' '192.0.2.8 # Games (api.Slow.Example)' > "$FSR_ETC/presets/custom.list"
 jq -n '{
   confirms:[{},{}],probes_used:9,linked:true,
+  searches:[{target:"Slow.Example",attempts:5},{target:"slow.example",attempts:6},
+    {target:"hidden.example",attempts:7},{target:"api.slow.example",attempts:8},
+    {target:"done.example",attempts:9,phase:"подтверждено"}],
   groups:[{suffix:"sample.org",shape:3,active:true,evidence:[{target:"a.sample.org"}]}],
   boxes:[{id:"b1",bindings:[{target:"a.sample.org",shape:3,enabled:true},{target:"192.0.2.7",shape:1}]}],
   flow_health:([range(0;16) | {target:("host"+tostring+".example"),transport:17,shape:3,
@@ -237,6 +310,12 @@ jq -e '.d2k | .present and .live and .controllable==false and .families[0].proto
     (.top|length)==15 and .top[0].target=="b.sample.org" and .top[0].proto=="TLS" and
     .top[1]=={target:"host15.example",proto:"QUIC",family:"IPv6",flows:7,moving:2,
       stalled:0,idle:5,in_kbps:1.04,bytes_in:15})' "$box/json" >/dev/null
+jq -e '(.warp_recommendations | map(.target))==["slow.example"] and
+  (.d2k.searches | map(.warp_excluded))==[false,false,true,true,false]' "$box/json" >/dev/null
+rm "$FSR_ETC/ignored_recs.list" "$FSR_ETC/presets/custom.list"
+cgi GET status
+jq -e '(.warp_recommendations | map(.target))==["api.slow.example","hidden.example","slow.example"]' "$box/json" >/dev/null
+echo 'PASS: D2K suggestions exclude confirmed, ignored and already listed targets by exact hostname'
 cgi POST d2k_start
 expect_failure 503
 jq -e '.code=="d2k_service_missing"' "$box/json" >/dev/null

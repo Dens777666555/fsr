@@ -421,7 +421,7 @@ function controls(lang) {
   const env = { $, document:{documentElement:api.root}, t: api.t, isOpenWrt: false, operaVerified: null, operaChoice: "", transportBusy: "",
     nodeTest: null, lastStatus: { usque: u, opera: op, config: {} },
     lastSelfcheck: null, lastExpertTab: "d2k", activeTab: "expert", check: api.check, SC_ICONS: {}, esc: String,
-    window: { confirm() {return true;}, closeSelfcheck() { env.open = false; }, setMode(mode) { env.mode = mode; } },
+    window: { confirm() {return true;}, closeSelfcheck() { env.open = false; }, setMode(mode,tab,after) { env.mode=mode; env.lastExpertTab=tab; return after?.(); } },
     poll() {}, toast(message) { env.toastText = message; }, requestError: r => api.t("error", api.message(r.error)), apiPost: async (action, body) => {
       actions.push([action, JSON.parse(JSON.stringify(body))]);
       return env.reply;
@@ -1569,7 +1569,7 @@ test("one action requires a measured path and matching API and WAF responses rem
   for(const lang of languages) {
     let sample;
     const p=probeFixture(lang, async()=>sample, true);
-    for (const code of ["401","404","403"]) {
+    for (const code of ["400","401","404","405","403"]) {
       sample=viaOpera(domain,{code,exit:code,action:"warp",possible_geoblock:true},code,"warn");
       const key=code==="403"?"svcWaf":"svcApi";
       const row=p.serviceResult(domain,sample);
@@ -1596,6 +1596,8 @@ test("one action requires a measured path and matching API and WAF responses rem
       assert.ok(p.result().includes(p.t("addWarp")));
       assert.equal((p.result().match(/data-act="probe_/g)||[]).length,1);
       assert.match(p.result(),/data-act="probe_warp"/);
+      assert.match(p.result(),/data-act="d2k_report"/);
+      assert.ok(p.result().includes(p.t("reportD2k")));
     }
     for (const r of [
       siteSample(domain,{code:"403",direct:"warn",warp:"warn",exit:"403"}),
@@ -1604,6 +1606,193 @@ test("one action requires a measured path and matching API and WAF responses rem
       viaOpera(domain,{code:"200",direct:"ok",geoblock:true}),viaOpera(domain,{},"200","fail"),
       ...["000","204","307","403","451"].map(code=>viaOpera(domain,{},code))
     ]) assert.equal(p.serviceResult(domain,r).geo,false);
+  }
+});
+
+test("site checks localize 5xx, keep API replies neutral only without country signals and offer a D2K draft on measured failures",async()=>{
+  for(const lang of languages) {
+    const api=load(lang), domain="test.example";
+    let sample;
+    const p=probeFixture(lang,async()=>sample,true);
+    for(const code of ["500","502","503","504"]) {
+      sample=siteSample(domain,{direct:"warn",code,warp:"skip",exit:"000",action:"server_error",
+        title:"Сервер вернул ошибку HTTP "+code,recommendation:"Сервис временно недоступен. Повторите проверку позже."});
+      await p.run(domain);
+      assert.equal(api.message(sample.title),api.t("serverError",code));
+      assert.equal(api.message(sample.recommendation),api.t("serverErrorHint"));
+      assert.ok(p.result().includes(api.t("serverError",code)));
+      assert.ok(p.result().includes(api.t("serverErrorHint")));
+      assert.doesNotMatch(p.result(),/probe_warp|d2k_report/);
+      assert.equal(p.serviceResult(domain,sample).verdict,"svcServer");
+      // A stale cached title must not mask a new failure on an existing route.
+      sample=siteSample(domain,{in_warp:true,in_geo:true,direct:"skip",warp:"warn",exit:code,
+        action:"in_warp",title:"old success"});
+      await p.run(domain);
+      assert.ok(p.result().includes(api.t("serverError",code)));
+      assert.doesNotMatch(p.result(),/old success|data-act="probe_warp"/);
+    }
+    for(const code of ["400","405"]) {
+      for(const flag of ["geoblock","warp_geoblock","opera_geoblock"]) {
+        const r=viaOpera(domain,{code,exit:code,[flag]:true},code,"warn");
+        assert.equal(p.serviceResult(domain,r).neutral,false);
+      }
+    }
+    const q=probeFixture(lang,async(a,b)=>siteSample(b.domain),true);
+    await q.run("YouTube");
+    assert.match(q.result(),/data-act="probe_add_service"/);
+    assert.match(q.result(),/data-act="d2k_report"/);
+    const ok=probeFixture(lang,async(a,b)=>{
+      const code=b.domain.startsWith("youtubei.")?"405":"200";
+      return viaOpera(b.domain,{action:"ok",direct:"ok",code,warp:"ok",exit:code},code);
+    },true);
+    await ok.run("YouTube");
+    assert.ok(ok.result().includes(api.t("svcHealthy")));
+    assert.doesNotMatch(ok.result(),/class="(fail|warn)"|data-act="d2k_report"/);
+    const env={window:{},$:p.$,t:api.t,fetch:async()=>({json:async()=>({markdown:"## D2K"})})};
+    env.$("d2kIssueGhLink").removeAttribute=function(k){delete this[k];};
+    vm.runInNewContext(panelPart("function flowDomain","function protocolBadges")+
+      panelPart("let issueRequest","window.copyD2kIssue"),env);
+    await env.window.openD2kIssueModal([domain,"bad.name\n# forged","127.0.0.1",domain]);
+    const body=env.$("d2kIssueText").value;
+    assert.ok(body.includes(api.t("reportTargets")));
+    assert.match(body,/test\.example[\s\S]+## D2K/);
+    assert.doesNotMatch(body,/forged|127\.0/);
+    assert.equal(new URL(env.$("d2kIssueGhLink").href).searchParams.get("body"),body);
+  }
+});
+
+test("Expert confirmation precedes every Autopilot shortcut and only persists a checked acceptance",async()=>{
+  assert.match(html,/id="expertWarning"[^>]+role="alertdialog"/);
+  assert.match(html,/id="expertStay"[^>]+data-act="expert_cancel"/);
+  assert.match(html,/id="operaCount"[^>]+data-act="edit_geo"[^>]+aria-controls="edGeo"/);
+  assert.match(html,/id="presetEditor"[\s\S]+?id="edGeo"/);
+  for (const lang of languages) {
+    const api=load(lang), nodes={}, store={};
+    let called=0, focused="", scrolled="", ready;
+    const $=id=>nodes[id]||={classList:{add(){this.open=true;},remove(){this.open=false;},toggle(){}},
+      focus(){focused=id;},scrollIntoView(){scrolled=id;},setAttribute(){}};
+    const window={openTab(id){env.activeTab=id;return ready;}};
+    const env={window,$,activeTab:"overview",document:{activeElement:$("btnExpert")},
+      localStorage:{getItem:k=>store[k],setItem:(k,v)=>store[k]=v}};
+    vm.runInNewContext(panelPart("let lastExpertTab =", "window.openTab =")+
+      panelPart("async function openGeoEditor", "window.openSmartdnsSettings ="), env);
+    const enter=()=>window.setMode("expert","expert",()=>called++);
+    enter();
+    assert.equal(focused,"expertStay");
+    assert.equal(env.activeTab,"overview");
+    assert.equal(called,0);
+    $("expertRemember").checked=true;
+    env.answerExpert(false);
+    assert.deepEqual(store,{});
+    assert.equal(called,0);
+    assert.equal(focused,"btnExpert");
+    enter();
+    assert.equal($("expertRemember").checked,false);
+    env.answerExpert(true);
+    assert.equal(called,1);
+    assert.equal(env.activeTab,"expert");
+    assert.deepEqual(store,{});
+    window.setMode("auto"); enter();
+    $("expertRemember").checked=true;
+    env.answerExpert(true);
+    assert.equal(store.fsr_expert_ack,"1");
+    window.setMode("auto"); enter();
+    assert.equal(called,3);
+    assert.equal($("expertWarning").classList.open,false);
+    env.localStorage={getItem(){throw Error("denied");},setItem(){throw Error("denied");}};
+    window.setMode("auto"); enter();
+    assert.equal(called,3);
+    $("expertRemember").checked=true;
+    env.answerExpert(true);
+    assert.equal(called,4);
+    let finish;
+    ready = new Promise(resolve=>finish=resolve);
+    const link=env.openGeoEditor();
+    assert.equal(env.activeTab,"groups");
+    assert.notEqual($("presetEditor").open,true);
+    finish(); await link;
+    assert.equal($("presetEditor").open,true);
+    assert.equal(focused,"edGeo");
+    assert.equal(scrolled,"edGeo");
+    for (const key of ["expertWarningTitle","expertWarningRisk","expertWarningAuto","expertStay","expertEnter","expertRemember","editGeo"]) {
+      assert.notEqual(api.t(key),key);
+      assert.ok(html.includes('data-i18n="'+key+'"') || html.includes('data-i18n-title="'+key+'"'));
+    }
+  }
+});
+
+test("Autopilot merges long searches and WARP candidates, filters stale and unsafe entries and verifies bulk moves",async()=>{
+  assert.match(html,/id="warpRecsOpen"[^>]+data-act="recs_open"/);
+  for (const lang of languages) {
+    const posts=[], api=load(lang), nodes={}, now=Date.UTC(2026,3,2);
+    const $=id=>nodes[id]||={focus(){},classList:{add(){this.open=true;},remove(){this.open=false;},
+      toggle(){},contains(){return this.open;}},querySelectorAll(){return [];}};
+    const d2k={present:true,live:true,live_age_sec:0,searches:[
+      {target:"slow.example",attempts:1,step:2,since:new Date(now-60000).toISOString()},
+      {target:"short.example",attempts:4,step:1,since:new Date(now-59000).toISOString()},
+      {target:"ready.example",attempts:12,step:6},{target:"hidden.example",attempts:8,warp_excluded:true},
+      {target:"five.example",attempts:5,step:3},{target:"<svg>.example",attempts:7},
+      {target:"192.0.2.8",attempts:7},{target:"bad..example",attempts:7}
+    ]};
+    const data={d2k,usque:{up:true},warp_recommendations:[
+      {target:"Five.Example",reason:"D2K не подобрал (5 попыток)"},
+      {target:"group.example",reason:"Нет рабочего плана D2K (2 обращ.)"}]};
+    const env={$,t:api.t,message:api.message,esc:String,document:{documentElement:api.root},Date:{now:()=>now,parse:Date.parse},
+      serverOffset:0,disconnected:false,siteSaving:false,updateBusy:false,presetsLoaded:true,lastStatus:data,toast(){},poll(){},
+      window:{loadPresets(){},confirm:()=>false,openProbeModal:v=>env.probe=v,runSiteProbe:v=>env.batch=v,
+        openD2kIssueModal:v=>env.report=v},
+      apiPost:async(act,body)=>{posts.push([act,body]);return {ok:true,added:3,errors:0,skipped:0,warp_routed:true};}};
+    vm.runInNewContext(panelPart("const STEP_NAMES", "const TITLES")+
+      panelPart("function flowDomain","function protocolBadges")+panelPart("function searchAge","// Counts describe")+
+      panelPart("function freshD2k", "function collectSamples")+panelPart("function unavailableReason", "// State counts")+
+      panelPart("function serviceSaveMessage","function serviceAdvice")+
+      panelPart("function warpSuggestions", "function renderWarpRecs"),env);
+    env.openWarpSuggestions();
+    assert.equal($("warpRecsOpen").textContent,api.t("warpRecsTitle")+" · 3");
+    const rows=$("warpRecsRows").innerHTML;
+    assert.match(rows,/slow\.example/);
+    assert.match(rows,/1:00/);
+    assert.doesNotMatch(rows,/hidden\.|short\.|ready\.|<svg|192\.0|bad\.\.|onclick=/);
+    for (const key of ["test","recMove","reportD2k"]) assert.ok(rows.includes(api.t(key)));
+    for (const key of ["recCheckAll","recMoveAll","reportD2k"]) assert.ok($("warpRecsActions").innerHTML.includes(api.t(key)));
+    await env.suggestionAction("recs_probe","slow.example");
+    assert.equal(env.probe,"slow.example");
+    env.openWarpSuggestions();
+    await env.suggestionAction("recs_probe","");
+    assert.deepEqual(Array.from(env.batch),["five.example","group.example","slow.example"]);
+    env.openWarpSuggestions();
+    await env.suggestionAction("d2k_report","group.example");
+    assert.deepEqual(Array.from(env.report),["group.example"]);
+    env.openWarpSuggestions();
+    await env.suggestionAction("recs_move","");
+    assert.equal(posts.length,0);
+    data.rollback_armed=true;
+    await env.suggestionAction("recs_move","slow.example");
+    data.rollback_armed=false;
+    data.usque.up=false;
+    await env.suggestionAction("recs_move","five.example");
+    assert.equal(posts.length,0);
+    data.usque.up=true;
+    env.window.confirm=()=>true;
+    // The fourth search has just crossed a minute but was not shown before the click.
+    env.serverOffset=1000;
+    await env.suggestionAction("recs_move","");
+    assert.equal(posts[0][0],"bulk_add");
+    assert.equal(posts[0][1].text,"five.example\ngroup.example\nslow.example");
+    assert.equal(posts[0][1].verify_warp,true);
+    assert.equal(posts.filter(([a])=>a==="d2k_fallback_record").length,3);
+    assert.equal(env.presetsLoaded,false);
+    assert.ok($("warpRecsRows").innerHTML.includes("short.example"));
+    d2k.live_age_sec=60;
+    env.updateWarpSuggestions();
+    assert.equal($("warpRecsHint").textContent,api.t("staleTelemetry"));
+    assert.equal($("warpRecsRows").innerHTML,"");
+    d2k.live_age_sec=1; d2k.searches=[]; data.warp_recommendations=[];
+    env.updateWarpSuggestions();
+    assert.equal($("warpRecsHint").textContent,api.t("warpRecsEmpty"));
+    assert.ok($("warpRecsActions").innerHTML.includes(api.t("recCheckAny")));
+    await env.suggestionAction("recs_any");
+    assert.equal(env.probe,undefined);
   }
 });
 

@@ -178,7 +178,9 @@ fsr_opera_split() {
 # as custom.list. Refuse addresses of the tunnels and of the proxy itself.
 fsr_geo_lookup() (
   host="$1"
-  fsr_dns_run nslookup "$host" "${EXTERNAL_DNS_IP:-127.0.0.1}" 2>/dev/null |
+  # Some resolvers print partial records before exiting with an error.
+  reply="$(fsr_dns_run nslookup "$host" "${EXTERNAL_DNS_IP:-127.0.0.1}" 2>/dev/null)" || exit 0
+  printf '%s\n' "$reply" |
     awk '/^Name:/ {answer=1; next} answer && /Address/ {for(i=1;i<=NF;i++) print $i}' |
     fsr_public_v4 | awk -v host="$host" 'NR<=8 {print host, $1}'
 )
@@ -194,7 +196,7 @@ fsr_geo_refresh() (
     hosts="$(fsr_geo_domains)" || exit 1
   fi
   map="$FSR_RUN/geo-resolved"
-  [ ! -L "$map" ] && [ ! -d "$map" ] || exit 1
+  [ ! -L "$map" ] && { [ ! -e "$map" ] || [ -f "$map" ]; } || exit 1
   if [ -z "$hosts" ]; then rm -f "$map"; exit $?; fi
   now="$(date +%s)" || exit 1
   srv="${EXTERNAL_DNS_IP:-127.0.0.1}"
@@ -221,7 +223,18 @@ fsr_geo_refresh() (
   [ "$cached" != 0 ] || cached="$now"
   printf '%s %s\n' "$cached" "$srv" > "$dir/map" || exit 1
   set +f
-  cat "$dir"/[0-9]* >> "$dir/map" && mv -f "$dir/map" "$map"
+  # The TTL schedules a retry, not removal. Only an active name with no
+  # fresh public A records may keep its own last answer. A successful
+  # answer replaces the entire old set, including after a partial outage.
+  cat "$dir"/[0-9]* > "$dir/answers" || exit 1
+  previous=/dev/null
+  if [ -s "$map" ]; then previous="$map"; fi
+  awk -v names="$hosts" '
+    BEGIN {n=split(names,h); for (i=1;i<=n;i++) active[h[i]]=1}
+    FILENAME==ARGV[1] {fresh[$1]=1; print; next}
+    FNR>1 && NF==2 && ($1 in active) && !($1 in fresh) && ++kept[$1]<=8 {print $1,$2}
+  ' "$dir/answers" "$previous" >> "$dir/map" || exit 1
+  mv -f "$dir/map" "$map"
 )
 
 fsr_geo_addresses() (

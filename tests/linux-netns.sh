@@ -245,6 +245,7 @@ nslookup() {
     faceit.com) echo 'Address: 93.184.216.36' ;;
     api.faceit.com) echo 'Address: 93.184.216.37' ;;
     store.supercell.com)
+      if [ -e "$FSR_RUN/dns-silent" ]; then return 1; fi
       if [ -e "$FSR_RUN/rotated" ]; then echo 'Address: 93.184.216.35'
       else printf 'Address: 93.184.216.34\nAddress: 127.0.0.1\n'; fi ;;
     *) printf 'Address: 172.16.0.3\n' ;;
@@ -260,6 +261,7 @@ curl() {
     case "$1" in
       -o) shift; target="$1" ;;
       --interface) shift; device="$1" ;;
+      -x) shift; [ "$1" = socks5h://127.0.0.1:18080 ] || return 1; device=opera0; touch "$FSR_RUN/proxy-probed" ;;
       https://store.supercell.com*) break ;;
     esac
     shift
@@ -597,6 +599,7 @@ echo 'PASS: foreign trial listener and both EU processes kept on port conflict'
     cgi POST probe_site '{"domain":"store.supercell.com"}'
     jq -e '.ok and .in_geo and .geoblock and .opera_geoblock==false
       and any(.checks[]; .id=="opera" and .status=="ok" and .http_code=="200")' "$box/json" >/dev/null
+    [ -f "$FSR_RUN/proxy-probed" ]
     cgi POST opera_geo_add '{"domains":["store.supercell.com","bad.example"]}'
     expect_failure 422
     if grep -q bad.example "$FSR_PRESETS/geo_exit.list"; then exit 1; fi
@@ -614,6 +617,17 @@ echo 'PASS: foreign trial listener and both EU processes kept on port conflict'
     cgi POST opera_scope '{"scope":"geo"}'
     confirm_change
     check_route usque0
+
+    # Refresh after expiry with a missing DNS answer. The LAN rule and
+    # private map must survive together; the next tick rotates the address.
+    touch "$FSR_RUN/dns-silent"
+    sed -i '1s/^[0-9]*/1/' "$FSR_RUN/geo-resolved"
+    "$watchdog"
+    grep -qx 'store.supercell.com 93.184.216.34' "$FSR_RUN/geo-resolved"
+    [ "$(ip rule show | grep -c '^1495:.*93.184.216.34')" = 1 ]
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    rm "$FSR_RUN/dns-silent"
+    echo 'PASS: DNS outage preserves Opera cache and the real LAN rule'
 
     # Refresh through the normal tick as well as with WARP recovery disabled.
     # Expire just the cache timestamp, never wait a real minute in the suite.
