@@ -18,6 +18,35 @@ log() {
   printf '[FSR] %s\n' "$1"
 }
 
+usage() {
+  cat <<'EOF'
+Usage: get.sh [--dry-run] [--reinstall] [--skip-d2k] [--adopt] [--help]
+
+  --dry-run     Показать план без установки пакетов и без изменений на роутере
+  --reinstall   Запустить полную установку даже если FSR уже установлен
+  --skip-d2k    Пропустить автоматическую установку D2K
+  --adopt       Подключить внешний туннель usque0 без передачи управления
+  --help, -h    Показать эту справку
+EOF
+}
+
+DRY_RUN=0
+REINSTALL=0
+for arg in "$@"; do
+  case "$arg" in
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      ;;
+    --reinstall)
+      REINSTALL=1
+      ;;
+  esac
+done
+
 [ "$(id -u)" -eq 0 ] || die "Запустите установку от имени root."
 
 PLATFORM="unknown"
@@ -39,16 +68,19 @@ fi
 [ "$PLATFORM" != "unknown" ] || die "Не найден OpenWrt или Entware (/opt/bin/opkg)."
 
 # Update existing installation in place unless --reinstall is passed.
-REINSTALL=0
-for arg in "$@"; do
-  [ "$arg" = "--reinstall" ] && REINSTALL=1
-done
-
 if [ "$REINSTALL" -eq 0 ]; then
   if [ "$PLATFORM" = "keenetic_entware" ] && [ -x /opt/share/fsr/scripts/updater.sh ] && [ -f /opt/etc/fsr/fsr.conf ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      log "DRY-RUN: обнаружен установленный FSR ($PLATFORM) — при обычном запуске будет выполнено обновление через /opt/share/fsr/scripts/updater.sh fsr (без потери настроек)."
+      exit 0
+    fi
     log "FSR уже установлен — запускаю штатное обновление без потери настроек..."
     exec /opt/share/fsr/scripts/updater.sh fsr
   elif [ "$PLATFORM" = "openwrt" ] && [ -x /usr/share/fsr/scripts/updater.sh ] && [ -f /etc/fsr/fsr.conf ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      log "DRY-RUN: обнаружен установленный FSR ($PLATFORM) — при обычном запуске будет выполнено обновление через /usr/share/fsr/scripts/updater.sh fsr (без потери настроек)."
+      exit 0
+    fi
     log "FSR уже установлен — запускаю штатное обновление без потери настроек..."
     exec /usr/share/fsr/scripts/updater.sh fsr
   fi
@@ -63,6 +95,16 @@ ensure_tools() {
     need_update=1
   fi
   if [ "$need_update" -eq 1 ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      log "DRY-RUN: для загрузки и распаковки потребуются базовые пакеты ($PKG: curl/wget, ca-certificates, tar). В режиме --dry-run пакеты не устанавливаются."
+      if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        die "В режиме --dry-run отсутствует curl/wget; установите их или запустите без --dry-run."
+      fi
+      if ! command -v tar >/dev/null 2>&1; then
+        die "В режиме --dry-run отсутствует tar; установите его или запустите без --dry-run."
+      fi
+      return 0
+    fi
     log "Обновляю список пакетов и ставлю базовые утилиты ($PKG)..."
     case "$PKG" in
       apk)
@@ -85,7 +127,7 @@ fetch_url() {
   url="$1"
   out="$2"
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 -o "$out" "$url"
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 -o "$out" "$url"
   elif command -v wget >/dev/null 2>&1; then
     wget -q -T 30 -O "$out" "$url"
   else
@@ -109,10 +151,9 @@ if [ -z "$VER" ]; then
   VER="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$WORK/latest.json" | head -n 1)"
 fi
 
-case "$VER" in
-  v[0-9]*.[0-9]*.[0-9]*) ;;
-  *) die "Некорректная версия релиза: ${VER:-пусто}." ;;
-esac
+if ! printf '%s\n' "$VER" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ { ok=1 } END { exit !ok }'; then
+  die "Некорректная версия релиза: ${VER:-пусто}."
+fi
 
 ARCHIVE="fsr-${VER}.tar.gz"
 log "Скачиваю $ARCHIVE и SHA256SUMS..."
@@ -122,7 +163,7 @@ fetch_url "$DL_BASE/$VER/SHA256SUMS" "$WORK/SHA256SUMS" || die "Не удало�
 log "Проверяю контрольную сумму SHA-256..."
 (
   cd "$WORK"
-  grep "  $ARCHIVE\$" SHA256SUMS > "$WORK/check.sha256" || die "В SHA256SUMS нет записи для $ARCHIVE."
+  awk -v f="$ARCHIVE" '$2 == f { print; found=1 } END { exit !found }' SHA256SUMS > "$WORK/check.sha256" || die "В SHA256SUMS нет записи для $ARCHIVE."
   sha256sum -c "$WORK/check.sha256"
 ) || die "Контрольная сумма $ARCHIVE не совпала! Установка остановлена."
 
@@ -131,4 +172,15 @@ tar -xzf "$WORK/$ARCHIVE" -C "$WORK/src" || die "Не удалось распа�
 
 log "Запускаю установщик FSR $VER..."
 cd "$WORK/src"
+# Strip --reinstall while preserving all install.sh flags (--dry-run, --skip-d2k, --adopt, etc.).
+n="$#"
+i=0
+while [ "$i" -lt "$n" ]; do
+  arg="$1"
+  shift
+  if [ "$arg" != "--reinstall" ]; then
+    set -- "$@" "$arg"
+  fi
+  i=$((i + 1))
+done
 sh ./install.sh "$@"
