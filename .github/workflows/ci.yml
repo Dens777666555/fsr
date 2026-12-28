@@ -61,6 +61,7 @@ jobs:
         run: sudo unshare --net --pid --fork --mount-proc sh tests/openwrt-integration.sh
 
       - name: Isolated Linux network, CGI and installer tests
-        timeout-minutes: 5
+        # Includes real DNS silence, region recovery and a full updater cycle.
+        timeout-minutes: 7
         run: |
           sudo unshare --net --pid --fork --mount-proc sh tests/linux-netns.sh "$(readlink /proc/self/ns/net)"

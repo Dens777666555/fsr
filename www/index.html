@@ -6044,14 +6044,14 @@
 
       // The browser queues these fixed sets. Only explicit checks reach the router.
       const siteServices = [
-        {name:"Fortnite", game:true, domains:["epicgames.com","account-public-service-prod.ol.epicgames.com",
+        {name:"Fortnite", game:true, udp:true, domains:["epicgames.com","account-public-service-prod.ol.epicgames.com",
           "fortnite-public-service-prod11.ol.epicgames.com","cdn1.epicgames.com"]},
-        {name:"Brawl Stars / Supercell", game:true, domains:["supercell.com","store.supercell.com","id.supercell.com"]},
-        {name:"Roblox", game:true, domains:["roblox.com","apis.roblox.com","auth.roblox.com"]},
+        {name:"Brawl Stars / Supercell", game:true, udp:true, domains:["supercell.com","store.supercell.com","id.supercell.com"]},
+        {name:"Roblox", game:true, udp:true, domains:["roblox.com","apis.roblox.com","auth.roblox.com"]},
         {name:"Steam", game:true, domains:["store.steampowered.com","steamcommunity.com","api.steampowered.com"]},
         {name:"PlayStation (PSN)", game:true, domains:["playstation.com","store.playstation.com","auth.api.sonyentertainmentnetwork.com"]},
         {name:"Xbox Live", game:true, domains:["xbox.com","xboxlive.com","login.live.com"]},
-        {name:"CS2 / FACEIT", game:true, domains:["faceit.com","api.faceit.com","steamcommunity.com"]},
+        {name:"CS2 / FACEIT", game:true, udp:true, domains:["faceit.com","api.faceit.com","steamcommunity.com"]},
         {name:"YouTube", domains:["youtube.com","i.ytimg.com","youtubei.googleapis.com"]},
         {name:"Discord", domains:["discord.com","gateway.discord.gg","cdn.discordapp.com"]},
         {name:"ChatGPT / OpenAI", domains:["chatgpt.com","api.openai.com","auth.openai.com"]},
@@ -6067,18 +6067,36 @@
       }
 
       function serviceResult(domain, r) {
+        const invalid = {domain, verdict:"checkError"};
+        if (r?.ok !== true || r.domain !== domain || !Array.isArray(r.checks)) return invalid;
         const check = id => r.checks.find(item => item?.id === id);
-        if (r?.ok !== true || r.domain !== domain || !Array.isArray(r.checks)) return {domain, verdict:"checkError"};
-        const dns = check("dns"), direct = check("direct"), warp = check("warp"), d2k = check("d2k");
-        if (![dns, direct, warp, d2k].every(c => ["ok","warn","fail","skip"].includes(c?.status))) {
-          return {domain, verdict:"checkError"};
-        }
-        // A D2K warning can set action=warp even if the tunnel was down. Never add those blindly.
-        const eligible = r.action === "warp" && r.in_warp === false && dns.status === "ok" &&
-          warp.status === "ok" && !r.warp_geoblock && /^2\d\d$/.test(warp.http_code) &&
-          (direct.status === "fail" || direct.status === "warn" || (direct.status === "ok" && d2k.status === "warn"));
+        const dns = check("dns"), direct = check("direct"), warp = check("warp"), d2k = check("d2k"), opera = check("opera");
+        const valid = c => ["ok","warn","fail","skip"].includes(c?.status);
+        if (![dns,direct,warp,d2k].every(valid) || (opera && !valid(opera))) return invalid;
+        // Recheck the measurements here, including when a cached or older CGI
+        // returns a broad recommendation. Missing paths never count as timeouts.
+        const success = c => c?.status === "ok" && ["200","206","301","302"].includes(c.http_code);
+        const denied = c => ["403","451"].includes(c?.http_code);
+        const blocked = c => (["ok","warn"].includes(c.status) && denied(c)) ||
+          (c.status === "fail" && c.http_code === "000" && c.timed_out === true);
+        const allSame = opera && [direct,warp,opera].every(c =>
+          ["ok","warn"].includes(c.status) && c.http_code === direct.http_code);
+        const api = allSame && ["401","404"].includes(direct.http_code);
+        const waf = allSame && direct.http_code === "403" && !r.geoblock && !r.warp_geoblock && !r.opera_geoblock;
+        const safe = dns.status === "ok" && domain.length <= 253 &&
+          /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain) &&
+          domain.split(".").every(part=>part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"));
+        const listed = r.in_warp === true, inGeo = r.in_geo === true;
+        const routed = r.warp_routed === true || (r.warp_routed == null && listed);
+        const geo = safe && !inGeo && blocked(direct) && blocked(warp) && success(opera) && !r.opera_geoblock;
+        const eligible = safe && !inGeo && !routed && r.in_warp === false && r.action === "warp" &&
+          success(warp) && !r.warp_geoblock && (blocked(direct) ||
+            (direct.status === "fail" && direct.http_code === "000"));
         let verdict = "svcReply";
         if (dns.status !== "ok") verdict = "dnsProblem";
+        else if (api) verdict = "svcApi";
+        else if (waf) verdict = "svcWaf";
+        else if (geo) verdict = "svcOperaWorks";
         else if (r.geoblock || direct.http_code === "451") verdict = "svcGeo";
         else if (r.warp_geoblock || warp.http_code === "451") verdict = "svcWarpGeo";
         else if (direct.status === "skip") {
@@ -6088,24 +6106,16 @@
         else if (direct.status === "warn") verdict = "svcDenied";
         else if (d2k.status === "warn") verdict = "svcD2k";
         else if (/^[45]/.test(direct.http_code)) verdict = "svcHttp";
-        const opera = check("opera");
-        if (opera && !["ok","warn","fail","skip"].includes(opera.status)) return {domain, verdict:"checkError"};
-        const denied = c => ["403","451"].includes(c.http_code);
-        const signal = r.geoblock === true || denied(direct) ||
-          ((direct.status !== "ok" || r.in_warp === true) && (r.warp_geoblock === true || denied(warp)));
-        const geo = dns.status === "ok" && signal && r.in_geo !== true &&
-          domain.length <= 253 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain) &&
-          domain.split(".").every(part=>part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"));
+        const neutral = verdict === "svcApi" || verdict === "svcWaf";
         const operaDenied = !!opera && (r.opera_geoblock === true || denied(opera));
-        return {domain, dns, direct, warp, d2k, opera, verdict, eligible:eligible && !r.in_geo, geo,
-          operaDenied, inGeo:r.in_geo === true, listed:r.in_warp === true};
+        return {domain, dns, direct, warp, d2k, opera, verdict, eligible, geo, operaDenied, inGeo, listed, routed,
+          neutral, gameTarget:safe && !geo && !inGeo && !routed};
       }
-
-      function serviceCell(label, check, d2k) {
+      function serviceCell(label, check, d2k, neutral) {
         if (!check) return `<td data-col="${esc(label)}">—</td>`;
         const code = /^[1-5]\d\d$/.test(check.http_code) ? "HTTP " + check.http_code : "";
-        const state = check.status === "ok" && /^HTTP [45]/.test(code) ? "warn" : check.status;
-        const mark = {ok:"✓", warn:"!", fail:"×", skip:"–"}[state];
+        const state = neutral ? "neutral" : check.status === "ok" && /^HTTP [45]/.test(code) ? "warn" : check.status;
+        const mark = {ok:"✓", warn:"!", fail:"×", skip:"–", neutral:"·"}[state];
         const summary = code && state !== "fail" ? code : t({ok:"pass",warn:"warn",fail:"errorLabel",skip:"skip"}[state]);
         const hint = [message(check.detail) || summary, message(d2k?.detail)].filter(Boolean).join(" · ");
         return `<td data-col="${esc(label)}" class="${state}" title="${esc(hint)}">
@@ -6118,36 +6128,53 @@
         return {text:t("svcSaved", saved.added, saved.skipped, saved.errors), tone:saved.errors || !saved.added ? "warn" : "ok"};
       }
 
+      function serviceTargets(run) {
+        const field = run.service.udp ? "gameTarget" : "eligible";
+        return run.service.domains.filter((name,i) => run.rows[i]?.domain === name && run.rows[i][field]);
+      }
+
+      function warpGroupBlock(game) {
+        const s = lastStatus;
+        if (s?.usque?.up === false || s?.usque?.fail_open || s?.config?.mod_youtube_iptv === 0 ||
+            s?.active_tunnel === "opera0") return t("apiWarpGroups");
+        if (game && s?.usque?.transport === "h2") return t("gameH3");
+        return "";
+      }
+
       function serviceAdvice(run) {
-        const {rows, saved} = run;
-        const count = rows.filter(r => r.eligible).length;
+        const {rows, saved, service} = run;
+        const udp = service.udp ? `<p class="probe-note">${esc(t("svcUdp"))}</p>` : "";
+        const geo = geoAdvice(run);
+        // One primary action at a time. A proven web fix takes precedence.
+        if (geo && !run.geo?.saved) return geo + udp;
+        const count = serviceTargets(run).length;
+        const has = key => rows.some(r => r.verdict === key);
         let note, tone = "", button = "";
         if (saved) {
           ({text:note, tone} = serviceSaveMessage(saved));
+          if (service.udp && saved.ok) {
+            note += " " + t(saved.warp_routed ? "gameActive" : "gamePartial");
+            if (!saved.warp_routed) tone = "warn";
+          }
+        } else if (count) {
+          const block = warpGroupBlock(service.udp);
+          note = block || (service.udp ? t("gameGroup",service.name,count) : t("svcBetter",count,rows.length));
+          if (has("checkError") || has("dnsProblem")) note += " " + t(has("checkError") ? "svcRetry" : "svcDnsHint");
+          const label = run.saving ? t("adding") : service.udp ? t("gameEnable",service.name) : t("addWarp");
+          button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${siteSaving || run.saving || block || lastStatus?.rollback_armed ? " disabled" : ""}>${esc(label)}</button>`;
         } else {
-          const has = key => rows.some(r => r.verdict === key);
           const advice = has("dnsProblem") ? "svcDnsHint" : has("checkError") ? "svcRetry" :
+            rows.some(r=>r.inGeo && r.operaDenied) ? "geoAlsoDenied" :
+            rows.some(r=>r.inGeo) ? "geoAlready" : service.udp && rows.every(r=>r.routed) ? "gameActive" :
             has("svcGeo") || has("svcWarpGeo") ? "geoAdvice" :
             has("svcDenied") || has("svcNoReply") || has("svcD2k") ? "svcReview" :
-            has("svcHttp") ? "svcHttpHint" : "svcHealthy";
-          if (count) {
-            note = t("svcBetter", count, rows.length);
-            if (has("checkError") || has("dnsProblem")) note += " " + t(advice);
-            const label = run.saving ? t("adding") : t("svcAdd", count);
-            button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${siteSaving || run.saving ? " disabled" : ""}>${esc(label)}</button>`;
-          } else {
-            note = t(advice);
-            tone = advice === "svcHealthy" ? "ok" : "warn";
-          }
+            has("svcHttp") ? "svcHttpHint" : has("svcWaf") ? "svcWafHint" :
+            has("svcApi") ? "svcApiHint" : "svcHealthy";
+          note = t(advice);
+          tone = ["gameActive","svcHealthy"].includes(advice) ? "ok" :
+            ["svcWafHint","svcApiHint","geoAlready"].includes(advice) ? "" : "warn";
         }
-        if (!count && !saved && rows.some(row=>row.inGeo) && rows.every(row=>row.inGeo || row.verdict === "svcReply")) {
-          note = t(rows.some(row=>row.inGeo && row.operaDenied) ? "geoAlsoDenied" : "geoAlready");
-          tone = rows.some(row=>row.inGeo && row.operaDenied) ? "warn" : "";
-        }
-        const offer = !run.geo?.saved && (count || !geoDomains(run).length || saved);
-        return (offer ? `<div class="probe-advice"><p class="${tone}" role="status">${esc(note)}</p>${button}</div>` : "") +
-          geoAdvice(run) +
-          (run.service.game ? `<p class="probe-note">${esc(t("svcUdp"))}</p>` : "");
+        return geo + `<div class="probe-advice"><p class="${tone}" role="status">${esc(note)}</p>${button}</div>` + udp;
       }
 
       function serviceTable(run) {
@@ -6158,14 +6185,14 @@
           const row = rows[i], current = i === rows.length;
           const kind = !row ? (current ? "current" : "pending") : "";
           const label = row ? t(row.verdict) : current ? t("checking") : "—";
-          const tone = !row ? "" : row.verdict === "checkError" ? "fail" :
-            ["svcReply","inWarp"].includes(row.verdict) ? "ok" : "warn";
+          const tone = !row || row.neutral ? "" : row.verdict === "checkError" ? "fail" :
+            ["svcReply","inWarp","svcOperaWorks"].includes(row.verdict) ? "ok" : "warn";
           const route = row?.inGeo ? ` · ${esc(t("geoAlready"))}` : row?.eligible ? ` <bdi class="via-warp">→ WARP</bdi>` :
             row?.listed && row.verdict !== "inWarp" ? ` · ${esc(t("svcListed"))}` : "";
           return `<tr class="${kind}">
             <th scope="row"><bdi dir="ltr">${esc(domain)}</bdi></th>
-            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k)}${serviceCell(cols[3],row?.warp)}
-            ${withOpera ? serviceCell("Opera",row?.opera) : ""}
+            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k,row?.neutral)}${serviceCell(cols[3],row?.warp,null,row?.neutral)}
+            ${withOpera ? serviceCell("Opera",row?.opera,null,row?.neutral) : ""}
             <td class="${tone}">${esc(label)}${route}</td></tr>`;
         }).join("");
         return `<table class="probe-table${withOpera ? " with-opera" : ""}" aria-label="${esc(service.name)}">
@@ -6191,7 +6218,7 @@
       // Derive the allowlist from this exact run, never a data attribute,
       // an untrusted CDN suggestion, or a response for another domain.
       function geoDomains(run) {
-        if (!run || run.pending) return [];
+        if (!run || run.pending || (!run.geo && (lastStatus?.opera?.installed === false || lastStatus?.opera?.tun_up === false))) return [];
         if (run.service) {
           return run.service.domains.filter((name, i) => run.rows[i]?.geo && run.rows[i].domain === name);
         }
@@ -6206,18 +6233,15 @@
         if (geo?.saved) return `<div class="geo-action ok" role="status">
           <div>${esc(t("geoSaved", domains.length))}${operaVerified === false ? `<p class="warn-txt">${esc(t("operaNoHash"))}</p>` : ""}</div>
         </div>`;
-        const missing = lastStatus?.opera?.installed === false;
         const unavailable = lastStatus?.usque?.fail_open || lastStatus?.usque?.up === false;
         const busy = siteSaving || !!lastStatus?.rollback_armed || !!transportBusy;
-        const denied = run.service ? run.rows.some(row => row.geo && row.operaDenied) :
-          run.single?.opera_geoblock || run.single?.checks?.some(c => c.id==="opera" && ["403","451"].includes(c.http_code));
         const label = geo?.step ? t(geo.step) : t("geoOpen");
         const op = lastStatus?.opera;
         const active = op?.via_warp && op.routes_ready && op.effective_scope === "geo" && op.active_region === "EU";
         const note = unavailable ? t("apiGeoWarp") :
-          [denied ? t("geoAlsoDenied") : "", missing ? t("geoInstallHint") : "", t(active ? "geoListHint" : "geoActionHint")].filter(Boolean).join(" ");
+          t(active ? "geoListHint" : "geoActionHint");
         return `<div class="geo-action">
-          <div><strong>${esc(t("geoMaybe"))}</strong> · <bdi dir="ltr">${esc(domains.join(", "))}</bdi>
+          <div><strong>${esc(t("svcOperaWorks"))}</strong> · <bdi dir="ltr">${esc(domains.join(", "))}</bdi>
           <p class="probe-note">${esc(note)}</p>
           ${geo?.error ? `<p class="fail" role="alert">${esc(requestError(geo.error))}</p>` : ""}</div>
           <button type="button" class="btn btn-primary" data-act="probe_geo"${busy || unavailable ? " disabled" : ""}>${esc(label)}</button>
@@ -6231,16 +6255,6 @@
         siteSaving = true;
         transportBusy = "probe_geo";
         try {
-          if (lastStatus?.opera?.installed === false) {
-            run.geo = {step:"operaDownloading"};
-            showSiteProbe();
-            const install = await apiPost("opera_install",{});
-            if (!install?.ok || !install.opera?.installed) { run.geo = {error:install || {}}; return; }
-            lastStatus.opera = install.opera;
-            operaVerified = install.verified;
-            // Closing the modal cancels the remaining steps, not the installation.
-            if (siteRun !== run) return;
-          }
           run.geo = {step:"geoWorking"};
           showSiteProbe();
           const result = await apiPost("opera_geo_add",{domains});
@@ -6352,12 +6366,15 @@
       async function addServiceDomains() {
         const run = siteRun;
         if (!run?.service || run.pending || siteSaving || run.saved) return;
-        const domains = run.service.domains.filter((domain,i) => run.rows[i]?.eligible && run.rows[i].domain === domain);
+        if ((geoDomains(run).length && !run.geo?.saved) || lastStatus?.rollback_armed || warpGroupBlock(run.service.udp)) return;
+        const domains = serviceTargets(run);
         if (!domains.length) return;
         siteSaving = run.saving = true;
         showSiteProbe();
         try {
-          run.saved = await apiPost("bulk_add", {list:"custom",text:domains.join("\n")}) || {ok:false};
+          const request = {list:"custom",text:domains.join("\n")};
+          if (run.service.udp) Object.assign(request, {group:run.service.name,verify_warp:true});
+          run.saved = await apiPost("bulk_add", request) || {ok:false};
         } catch (_) {
           run.saved = {ok:false,error:t("requestError")};
         } finally {
@@ -6386,9 +6403,12 @@
           opera: t("geoOperaExplain"),
           d2k: t("probeD2k")
         };
-        const rows = (r.checks || []).map((c) => `
-          <div class="sc-row ${esc(c.status)}">
-            <span class="sc-ico ${esc(c.status)}">${SC_ICONS[c.status] || "–"}</span>
+        const measured = serviceResult(r.domain,r);
+        const rows = (r.checks || []).map((c) => {
+          const state = measured.neutral && ["direct","warp","opera"].includes(c.id) ? "neutral" : c.status;
+          return `
+          <div class="sc-row ${esc(state)}">
+            <span class="sc-ico ${esc(state)}">${state === "neutral" ? "·" : SC_ICONS[state] || "–"}</span>
             <div class="sc-body">
               <div class="sc-line1">
                 <span class="sc-name" style="font-size:13.5px;">${esc(c.id === "opera" ? t("geoOperaCheck") : message(c.title))}</span>
@@ -6396,14 +6416,20 @@
               </div>
               ${PROBE_EXPLAIN[c.id] ? `<div class="sc-what" style="font-size:12px;opacity:0.95;margin-top:3px;">${PROBE_EXPLAIN[c.id]}</div>` : ''}
             </div>
-          </div>`).join("");
+          </div>`;
+        }).join("");
+        if (measured.neutral) {
+          box.innerHTML = rows + `<div class="geo-action" role="status"><div><strong>${esc(t(measured.verdict))}</strong>
+            <p class="probe-note">${esc(t(measured.verdict+"Hint"))}</p></div></div>`;
+          return;
+        }
         const geo = geoAdvice(siteRun);
         if (r.in_geo && !siteRun?.geo?.saved) {
           const denied = r.opera_geoblock || r.checks?.some(c => c.id === "opera" && ["403","451"].includes(c.http_code));
           box.innerHTML = rows + `<div class="geo-action" role="status">${esc(t("geoAlready"))}${denied ? " · " + esc(t("geoAlsoDenied")) : ""}</div>`;
           return;
         }
-        if (geo && (siteSaving || siteRun.geo?.saved || (r.action !== "warp" && !r.in_warp))) {
+        if (geo) {
           box.innerHTML = rows + geo;
           return;
         }
@@ -6419,8 +6445,8 @@
           if (lastStatus && lastStatus.d2k && lastStatus.d2k.present) {
             actBtn += `<button class="btn btn-red" data-act="return_d2k" data-v1="${esc(r.domain)}">${esc(t("restoreDomain", r.domain))}</button>`;
           }
-        } else if (r.action === "warp") {
-          const lbl = cdns.length ? t("routeCdn", r.domain, cdns.length) : t("routeDomain", r.domain);
+        } else if (measured.eligible) {
+          const lbl = t("addWarp");
           actBtn += `<button class="btn btn-green" data-act="probe_warp" data-v1="${esc(r.domain)}" data-v2="${esc(dirDet)}" data-v3="${esc(d2kDet)}" data-v4="${esc(cdnStr)}">${esc(lbl)}</button>`;
         }
         if (r.action === "dns") {
@@ -6439,7 +6465,7 @@
               ${cdnNote}
             </div>
             ${actBtn ? `<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">${actBtn}</div>` : ''}
-          </div>` + geo;
+          </div>`;
       }
       window.applyProbeWarp = async function (domain, reason, boxes, cdnStr) {
         const allList = [domain].concat((cdnStr || "").split(/\s+/).filter(Boolean));

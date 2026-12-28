@@ -1445,6 +1445,95 @@ function siteSample(domain, overrides={}) {
       {id:"warp",status:warp,http_code:exit},{id:"d2k",status:d2k}],...fields};
 }
 
+function viaOpera(domain, options={}, http_code="200", status="ok") {
+  const sample=siteSample(domain,{direct:"warn",code:"403",warp:"warn",exit:"451",action:"geoblock",...options});
+  sample.checks.push({id:"opera",status,http_code});
+  return sample;
+}
+
+test("one action requires a measured path and matching API and WAF responses remain neutral",async()=>{
+  const domain="api.faceit.com";
+  for(const lang of languages) {
+    let sample;
+    const p=probeFixture(lang, async()=>sample, true);
+    for (const code of ["401","404","403"]) {
+      sample=viaOpera(domain,{code,exit:code,action:"warp",possible_geoblock:true},code,"warn");
+      const key=code==="403"?"svcWaf":"svcApi";
+      const row=p.serviceResult(domain,sample);
+      assert.equal(row.verdict,key);
+      assert.equal(row.geo,false);
+      assert.equal(row.eligible,false);
+      await p.run(domain);
+      assert.ok(p.result().includes(p.t(key)),lang);
+      assert.doesNotMatch(p.result(),/data-act="probe_|sc-ico (fail|warn)/);
+    }
+    sample=viaOpera(domain,{code:"403",exit:"403",geoblock:true},"403","warn");
+    assert.equal(p.serviceResult(domain,sample).verdict,"svcGeo");
+    for (const code of ["200","206","301","302"]) {
+      sample=viaOpera(domain,{code:"403",exit:"451"},code);
+      await p.run(domain);
+      assert.equal((p.result().match(/data-act="probe_/g)||[]).length,1);
+      assert.match(p.result(),/data-act="probe_geo"/);
+      sample=viaOpera(domain,{direct:"fail",code:"000",exit:"000",warp:"fail"},code);
+      assert.equal(p.serviceResult(domain,sample).geo,false);
+      sample.checks[1].timed_out=sample.checks[2].timed_out=true;
+      assert.equal(p.serviceResult(domain,sample).geo,true);
+      sample=viaOpera(domain,{direct:"fail",code:"000",warp:"ok",exit:code,action:"warp"});
+      await p.run(domain);
+      assert.ok(p.result().includes(p.t("addWarp")));
+      assert.equal((p.result().match(/data-act="probe_/g)||[]).length,1);
+      assert.match(p.result(),/data-act="probe_warp"/);
+    }
+    for (const r of [
+      siteSample(domain,{code:"403",direct:"warn",warp:"warn",exit:"403"}),
+      viaOpera(domain,{warp:"skip"}),viaOpera(domain,{direct:"skip"}),
+      viaOpera(domain,{exit:"200",warp:"ok"}),viaOpera(domain,{opera_geoblock:true}),
+      viaOpera(domain,{code:"200",direct:"ok",geoblock:true}),viaOpera(domain,{},"200","fail"),
+      ...["000","204","307","403","451"].map(code=>viaOpera(domain,{},code))
+    ]) assert.equal(p.serviceResult(domain,r).geo,false);
+  }
+});
+
+test("four UDP games offer the known WARP group once, independently from HTTP health",async()=>{
+  for (const lang of languages) {
+    const writes=[];
+    let routed=false;
+    const p=probeFixture(lang,async(a,b)=>{
+      if (a==="probe_site") {
+        const api=b.domain.includes("api.") || b.domain.includes("account-public");
+        const code=api?"401":"200";
+        return viaOpera(b.domain,{direct:"ok",warp:"ok",code,exit:code,action:"ok",warp_routed:routed},code);
+      }
+      assert.equal(a,"bulk_add");
+      writes.push(JSON.parse(JSON.stringify(b)));
+      return {ok:true,added:3,errors:0,skipped:0,warp_routed:true};
+    });
+    p.lastStatus.usque.transport="h3";
+    for(const q of ["CS2","Roblox","Brawl","Fortnite"]) {
+      const s=p.serviceMatches(q)[0];
+      routed=false;
+      await p.run(q);
+      assert.match(p.result(),/UDP.*WARP H3.*Opera.*TCP/);
+      assert.ok(p.result().includes(p.t("gameEnable",s.name)),lang);
+      assert.equal((p.result().match(/data-act="probe_/g)||[]).length,1);
+      if (q==="CS2" || q==="Fortnite") assert.ok(p.result().includes(p.t("svcApi")));
+      await Promise.all([p.addServiceDomains(),p.addServiceDomains()]);
+      assert.deepEqual(writes.pop(),{list:"custom",group:s.name,text:s.domains.join("\n"),verify_warp:true});
+      assert.equal(writes.length,0);
+      assert.ok(p.result().includes(p.t("gameActive")));
+      routed=true;
+      await p.run(q);
+      assert.doesNotMatch(p.result(),/data-act="probe_add_service"/);
+    }
+    routed=false;
+    p.lastStatus.usque.transport="h2";
+    await p.run("CS2");
+    assert.match(p.result(),/data-act="probe_add_service" disabled/);
+    await p.addServiceDomains();
+    assert.equal(writes.length,0);
+  }
+});
+
 test("13 built-in service sets are searchable, while ordinary sites keep the single probe", async () => {
   const calls=[];
   const p=probeFixture("en",async(action,body)=>{calls.push([action,body.domain]);return siteSample(body.domain);});
@@ -1523,7 +1612,7 @@ test("an active EU route explains the exact change and avoids duplicate routing 
   for (const lang of languages) {
     let live=false;
     const p=probeFixture(lang,async(a,b)=>{
-      const result=siteSample(b.domain,{direct:"warn",code:"403",in_geo:live,action:"geoblock",recommendation:"GENERIC"});
+      const result=siteSample(b.domain,{direct:"warn",code:"403",warp:"warn",exit:"451",in_geo:live,action:"geoblock",recommendation:"GENERIC"});
       result.checks.push({id:"opera",status:"ok",http_code:"200"});
       return result;
     },true);
@@ -1543,7 +1632,7 @@ test("a geo action never reports success for an unconfirmed or wrong path",async
   const op={tun_up:true,via_warp:true,active_region:"EU",routes_ready:true,effective_scope:"geo",geo_routed:1};
   for (const field of [{via_warp:false},{active_region:"AM"},{routes_ready:false},{effective_scope:"all"},{geo_routed:0},{tun_up:false}]) {
     const p=probeFixture("ru",async(a,b)=>a==="probe_site" ?
-      siteSample(b.domain,{direct:"warn",code:"451",action:"geoblock",geoblock:true}) :
+      viaOpera(b.domain,{code:"451",geoblock:true}) :
       {ok:true,opera:{...op,...field}},true);
     await p.run("store.supercell.com");
     await p.applyGeoExit();
@@ -1582,40 +1671,32 @@ test("geo list editor loads separately, preserves other lists, and blocks concur
   }
 });
 
-test("a geo click may install once, never includes siblings or CDN, and stops after an error or close",async()=>{
+test("a rejected or absent Opera path never triggers installation, siblings or CDN writes",async()=>{
   const d="store.supercell.com", posts=[];
-  const blocked=()=>siteSample(d,{direct:"warn",code:"451",action:"geoblock",geoblock:true});
-  let answer=blocked();
+  let answer;
   const p=probeFixture("en",async(a,b)=>{
-    if (a==="probe_site") return answer;
-    posts.push(a);
-    return a==="opera_install" ? {ok:true,verified:true,opera:{installed:true}} : {ok:false,error:"route error"};
+    if(a==="probe_site")return answer;
+    posts.push([a,Array.from(b.domains)]);
+    return {ok:false,error:"route error"};
   },true);
-  p.lastStatus.opera.installed=false;
-  for (const opts of [{domain:"other.example"},{in_geo:true},{ok:false},{possible_geoblock:false,geoblock:false,checks:[]}]){
-    answer={...blocked(),...opts};
+  for (const r of [siteSample(d,{direct:"warn",code:"451",geoblock:true}),
+    viaOpera(d,{domain:"other.example"}),viaOpera(d,{in_geo:true}),viaOpera(d,{ok:false}),
+    viaOpera(d,{},"403","warn"),viaOpera(d,{},"000","fail")]){
+    answer=r;
     await p.run(d);
-    assert.doesNotMatch(p.result(), /data-act="probe_geo"/);
+    assert.doesNotMatch(p.result(),/data-act="probe_geo"/);
     await p.applyGeoExit();
   }
-  assert.deepEqual(posts,[]);
-  answer=blocked();
+  answer=viaOpera(d);
+  p.lastStatus.opera.installed=false;
   await p.run(d);
   await p.applyGeoExit();
-  assert.deepEqual(posts,["opera_install","opera_geo_add"]);
+  assert.deepEqual(posts,[]);
+  p.lastStatus.opera.installed=true;
+  await p.run(d);
+  await p.applyGeoExit();
+  assert.deepEqual(posts,[["opera_geo_add",[d]]]);
   assert.ok(p.result().includes(p.t("addError")));
-  let finish;
-  const q=probeFixture("en",async(a)=>{
-    if(a==="probe_site")return blocked();
-    assert.equal(a,"opera_install");
-    return new Promise(resolve=>{finish=resolve;});
-  },true);
-  q.lastStatus.opera.installed=false;
-  await q.run(d);
-  const pending=q.applyGeoExit();
-  q.window.closeProbeModal();
-  finish({ok:true,opera:{installed:true}});
-  await pending;
 });
 
 test("Fortnite is sequential, reports partial failures and only writes confirmed catalog domains once", async () => {
@@ -1654,11 +1735,11 @@ test("Fortnite is sequential, reports partial failures and only writes confirmed
   assert.deepEqual(calls,domains);
   assert.ok(!p.$("btnRunProbe").disabled);
   assert.match(p.result(),/<table/);
-  for(const label of [...domains,p.t("svcGeo"),p.t("checkError"),p.t("svcAdd",2)]) assert.ok(p.result().includes(label),label);
+  for(const label of [...domains,p.t("svcGeo"),p.t("checkError"),p.t("gameEnable","Fortnite")]) assert.ok(p.result().includes(label),label);
   assert.doesNotMatch(p.result(),/extra\.example/);
   await Promise.all([p.addServiceDomains(),p.addServiceDomains()]);
   await p.addServiceDomains();
-  assert.deepEqual(writes,[{list:"custom",text:[domains[0],domains[2]].join("\n")}]);
+  assert.deepEqual(writes,[{list:"custom",group:"Fortnite",verify_warp:true,text:[domains[0],domains[2]].join("\n")}]);
   assert.ok(p.result().includes(p.t("svcSaved",2,1,1)));
 });
 
@@ -1668,7 +1749,7 @@ test("service recommendations distinguish region, DNS, refusals, unknown paths a
   assert.equal(row({direct:"warn",code:"403"}).verdict,"svcDenied");
   assert.equal(row({direct:"warn",code:"403",geoblock:true}).verdict,"svcGeo");
   assert.equal(row({warp:"warn",warp_geoblock:true}).verdict,"svcWarpGeo");
-  assert.ok(row({direct:"ok",d2k:"warn",code:"200"}).eligible);
+  assert.ok(!row({direct:"ok",d2k:"warn",code:"200"}).eligible);
   assert.equal(row({direct:"skip",warp:"fail",exit:"000",action:"in_warp"}).verdict,"svcNoReply");
   assert.equal(p.serviceSaveMessage({ok:true,added:0,skipped:1,errors:0}).tone,"warn");
   assert.equal(p.serviceSaveMessage({ok:true,added:0}).tone,"fail");

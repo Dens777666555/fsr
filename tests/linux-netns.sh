@@ -242,6 +242,8 @@ fsr_warp_trace() {
 nslookup() {
   printf 'Name: %s\n' "$1"
   case "$1" in
+    faceit.com) echo 'Address: 93.184.216.36' ;;
+    api.faceit.com) echo 'Address: 93.184.216.37' ;;
     store.supercell.com)
       if [ -e "$FSR_RUN/rotated" ]; then echo 'Address: 93.184.216.35'
       else printf 'Address: 93.184.216.34\nAddress: 127.0.0.1\n'; fi ;;
@@ -551,6 +553,28 @@ OBSERVE
     done
     op_pid="$(cat "$FSR_RUN/opera-proxy.pid")"
     echo 'PASS: AM and AS failure preserves EU, late recovery and successful switching retain opera0'
+
+    # The game button must verify live policy as well as stored labels.
+    game='{"list":"custom","group":"CS2 / FACEIT","text":"faceit.com\napi.faceit.com","verify_warp":true}'
+    cgi POST bulk_add '{"list":"custom","text":"127.0.0.1","verify_warp":true}'
+    expect_failure 400
+    cgi POST bulk_add "$game"
+    jq -e '.ok and .added==2 and .warp_routed' "$box/json" >/dev/null
+    confirm_change
+    grep -Fqx '93.184.216.36 # CS2 / FACEIT (faceit.com)' "$FSR_PRESETS/custom.list"
+    ip route get 93.184.216.37 from 192.0.2.8 iif br-lan | grep -q 'dev usque0'
+    cgi POST probe_site '{"domain":"faceit.com"}'
+    jq -e '.in_warp and .warp_routed' "$box/json" >/dev/null
+    ip rule del from 192.0.2.0/24 to 93.184.216.36 lookup 199 priority 1500
+    cgi POST probe_site '{"domain":"faceit.com"}'
+    jq -e '.in_warp and (.warp_routed|not)' "$box/json" >/dev/null
+    cgi POST bulk_add "$game"
+    jq -e '.ok and .added==0 and .skipped==2 and .warp_routed' "$box/json" >/dev/null
+    confirm_change
+    cgi POST presets '{"name":"custom","content":"198.51.100.0/24"}'
+    confirm_change
+    check_route usque0
+    echo 'PASS: verified game group, stale labels and duplicate-safe WARP repair'
 
     # DNS failures, repeated clicks, a 403 with a geographic body and a
     # successful Opera request must not change unrelated groups.
