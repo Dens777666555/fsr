@@ -149,12 +149,27 @@ case "$*" in
   update|'add kmod-tun'|'install kmod-tun') [ -s /etc/fsr/backup/initial/fsr.conf ] ;;
   'install smartdns'|'add smartdns')
     echo "${0##*/}:smartdns" >> /tmp/steps
-    printf '#!/bin/sh\nexit 1\n' >/usr/sbin/smartdns
+    cp /tmp/smartdns-fixture /usr/sbin/smartdns
     chmod 755 /usr/sbin/smartdns ;;
   *) echo "$*" >> /tmp/unexpected; exit 1 ;;
 esac
 MANAGER
   chmod 755 "$image/usr/bin/$pkg"
+  # An isolated, short-lived process with the exact private command line
+  # and a matching loopback socket inode in the fixture's synthetic procfs.
+  cat > "$image/tmp/smartdns-fixture" <<'SMARTDNS'
+#!/bin/sh
+set -eu
+[ "$*" = "-c /etc/fsr/smartdns.conf -p /tmp/fsr-run/smartdns.pid" ]
+grep -qx 'bind 127.0.0.1:5354' "$2"
+sleep 30 </dev/null >/dev/null 2>&1 &
+pid=$!
+mkdir -p "/proc/$pid/fd"
+printf '%s\0' "$0" "$@" > "/proc/$pid/cmdline"
+ln -s 'socket:[53540]' "/proc/$pid/fd/4"
+echo '0: 0100007F:14EA 00000000:0000 07 0:0 0:0 0 0 0 53540' > /proc/net/udp
+echo "$pid" > "$4"
+SMARTDNS
   (
     cd "$image/tmp"
     mkdir scripts
@@ -214,7 +229,10 @@ DOWNLOAD
       if [ -e "$image/tmp/unexpected" ]; then cat "$image/tmp/unexpected"; fi
       exit 1
     }
-  grep -qx 'MOD_SMARTDNS="1"' "$image/etc/fsr/fsr.conf"
+  grep -qx 'MOD_SMARTDNS="1"' "$image/etc/fsr/fsr.conf" &&
+    grep -qx 'SMARTDNS_MODE="local"' "$image/etc/fsr/fsr.conf" &&
+    grep -Fq 'SmartDNS запущен на 127.0.0.1:5354' "$image/tmp/result" ||
+    { cat "$image/tmp/result"; exit 1; }
   if [ "$#" = 0 ]; then
     [ "$(cat "$image/tmp/steps")" = "$(printf 'd2k\n%s:smartdns\nwarp' "$pkg")" ] ||
       { cat "$image/tmp/result"; cat "$image/tmp/steps"; exit 1; }
@@ -536,6 +554,11 @@ run_image /bin/sh /src/install.sh > "$root/tmp/soft" 2>&1 || { cat "$root/tmp/so
 grep -q 'latest.json' "$root/tmp/gate.fetch"
 grep -q 'D2K не установлен' "$root/tmp/soft"
 grep -qx 'install smartdns' "$root/tmp/smart.calls"
+# This package deliberately exits at launch. Do not persist a failed
+# resolver as active, or an unrelated later rollback will restart it.
+grep -Fq 'SmartDNS установлен, но запуск не подтверждён' "$root/tmp/soft"
+grep -qx 'MOD_SMARTDNS="0"' "$root/opt/etc/fsr/fsr.conf"
+grep -q '^SMARTDNS_MODE="standby"' "$root/opt/etc/fsr/fsr.conf"
 grep -qx 'MOD_D2K="0"' "$root/opt/etc/fsr/fsr.conf"
 grep -qx 'PROFILE="lite"' "$root/opt/etc/fsr/fsr.conf"
 [ -x "$root/opt/bin/fsr" ] && [ ! -e "$root/opt/d2k" ] || exit 1

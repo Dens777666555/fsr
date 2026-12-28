@@ -726,9 +726,6 @@ done
 if [ "$NEW_CONF" = 1 ]; then
   fsr_restore_file "$FSR_BACKUP/initial/fsr.conf" "$FSR_CONF" 600 || die "Не удалось записать настройки FSR."
   fsr_set_conf MOD_D2K "$D2K_ENABLED" || die "Не удалось сохранить состояние D2K."
-  if [ "$SMART_LOCAL" = 1 ]; then
-    fsr_set_conf SMARTDNS_MODE local && fsr_set_conf MOD_SMARTDNS 1 || die "Не удалось настроить SmartDNS."
-  fi
   fsr_load_conf
   if [ "$ROUTE_TABLE" != "$CHOSEN_RT" ]; then
     fsr_set_conf ROUTE_TABLE "$CHOSEN_RT" || die "Не удалось сохранить номер таблицы $CHOSEN_RT."
@@ -808,6 +805,26 @@ if [ "$TAKEOVER" = 1 ]; then
 elif [ "$FSR_PLATFORM" = openwrt ]; then
   sleep 1
   fsr_pid_running "$FSR_PID" panel || die "Не удалось запустить панель. Проверьте logread и порт $FSR_PORT."
+fi
+
+# Only opt into local DNS on a fresh install. Package installation alone
+# proves neither process ownership nor a listener on our private UDP port.
+# Run after the init restart so its stop phase cannot undo this first start.
+if [ "$SMART_LOCAL" = 1 ]; then
+  _sd="$FSR_SCRIPTS/smartdns-sync.sh"
+  if [ "$(fsr_smartdns_state)" = free ] && "$_sd" test-start &&
+     [ "$(fsr_smartdns_state)" = owned ]; then
+    if ! (fsr_set_conf SMARTDNS_MODE local && fsr_set_conf MOD_SMARTDNS 1); then
+      "$_sd" stop || die "Не удалось остановить локальный SmartDNS."
+      die "Не удалось настроить SmartDNS."
+    fi
+    echo "      SmartDNS запущен на 127.0.0.1:$(fsr_smartdns_port)."
+  else
+    if fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns; then
+      "$_sd" stop || die "Не удалось остановить локальный SmartDNS."
+    fi
+    echo "[FSR] Внимание: SmartDNS установлен, но запуск не подтверждён. Сохраняю текущий DNS." >&2
+  fi
 fi
 
 echo ""
