@@ -94,17 +94,26 @@ install_deps() {
   done
 }
 
-fsr_incomplete_initial() {
-  [ -d "$FSR_ETC" ] && [ ! -L "$FSR_ETC" ] &&
-    [ ! -e "$FSR_CONF" ] && [ ! -L "$FSR_CONF" ] &&
-    [ -d "$FSR_BACKUP/initial" ] && [ ! -L "$FSR_BACKUP" ] && [ ! -L "$FSR_BACKUP/initial" ] &&
-    fsr_snapshot_valid "$FSR_BACKUP/initial" || return 1
+# Only these two directories may exist before the first snapshot. Include
+# dotfiles and dangling links in the inventory, even in a shell with noglob.
+fsr_incomplete_initial() (
+  set +f
+  [ -d "$FSR_ETC" ] && [ ! -L "$FSR_ETC" ] && [ -r "$FSR_ETC" ] && [ -x "$FSR_ETC" ] &&
+    [ ! -e "$FSR_CONF" ] && [ ! -L "$FSR_CONF" ] && [ ! -L "$FSR_BACKUP" ] || exit 1
   for _item in "$FSR_ETC"/* "$FSR_ETC"/.[!.]* "$FSR_ETC"/..?*; do
     [ -e "$_item" ] || [ -L "$_item" ] || continue
-    [ "$_item" = "$FSR_BACKUP" ] || return 1
+    [ "$_item" = "$FSR_BACKUP" ] || exit 1
   done
-  return 0
-}
+  if [ -e "$FSR_BACKUP/initial" ] || [ -L "$FSR_BACKUP/initial" ]; then
+    fsr_snapshot_valid "$FSR_BACKUP/initial"
+    exit $?
+  fi
+  [ ! -e "$FSR_BACKUP" ] && exit 0
+  [ -d "$FSR_BACKUP" ] && [ -r "$FSR_BACKUP" ] && [ -x "$FSR_BACKUP" ] || exit 1
+  for _item in "$FSR_BACKUP"/* "$FSR_BACKUP"/.[!.]* "$FSR_BACKUP"/..?*; do
+    [ ! -e "$_item" ] && [ ! -L "$_item" ] || exit 1
+  done
+)
 
 inventory_openwrt() {
   [ -r /etc/rc.common ] && [ -r /lib/functions/procd.sh ] || die "Не найден procd."
@@ -189,6 +198,9 @@ inventory_entware() {
   if [ "$TAKEOVER" = 1 ]; then
     DNS_STATE="текущие настройки"
     DNS_ACTION="сохранить без изменений"
+  elif [ "$DNS_OWNER" = foreign ]; then
+    DNS_STATE="порт $DNS_PORT занят другой службой"
+    DNS_ACTION="external (без управления чужой службой)"
   elif [ -n "$EXT_DNS" ]; then
     DNS_STATE="внешний DNS ($EXT_DNS)"
     DNS_ACTION="подхватить в режиме external (AdGuard не трогаем)"
@@ -348,8 +360,11 @@ if [ "$PANEL_UPDATE" = 0 ]; then
   fi
 fi
 
+DNS_PORT="$(fsr_load_conf; fsr_smartdns_port)"
+DNS_OWNER="$(SMARTDNS_PORT="$DNS_PORT" fsr_smartdns_state)"
 if [ "$FSR_PLATFORM" = openwrt ]; then
   inventory_openwrt
+  if [ "$DNS_OWNER" = foreign ]; then echo "      DNS: порт $DNS_PORT занят другой службой, режим external"; fi
 elif [ "$PANEL_UPDATE" != 1 ]; then
   inventory_entware
 fi
@@ -369,6 +384,9 @@ seed_initial() (
   fsr_set_conf PROFILE "$PROFILE" && fsr_set_conf GOMEMLIMIT_MB "$GOMEM" &&
     fsr_set_conf LAN_IFACE "$LAN_IFACE" && fsr_set_conf LAN_SUBNET "$LAN_SUB" &&
     fsr_set_conf SMARTDNS_PORT 5354 && fsr_set_conf ROUTE_TABLE "$CHOSEN_RT" || exit 1
+  if [ "$DNS_OWNER" = foreign ]; then
+    fsr_set_conf SMARTDNS_MODE external && fsr_set_conf MOD_SMARTDNS 0 || exit 1
+  fi
   if [ "$FSR_PLATFORM" = openwrt ]; then
     fsr_set_conf MOD_D2K "$D2K_ENABLED" && fsr_set_conf USQUE_TRANSPORT auto || exit 1
   elif [ "$PROFILE" = lite ] || [ "$PROFILE" = standard ]; then
@@ -391,9 +409,12 @@ if [ "$PANEL_UPDATE" = 0 ]; then
     [ -s "$TAKEOVER_BACKUP/S97usque" ] && fsr_snapshot_valid "$TAKEOVER_BACKUP" || die "Не удалось проверить бэкап S97usque."
     echo "[FSR] Резервная копия S97usque и fsr.conf сохранена в $TAKEOVER_BACKUP"
   elif [ "$NEW_CONF" = 1 ]; then
-    if fsr_incomplete_initial; then
+    if [ -d "$FSR_BACKUP/initial" ] && fsr_incomplete_initial; then
       echo "[FSR] Найдена исправная исходная копия (initial) от незавершённой установки — сохраняю и продолжаю."
     else
+      if [ "$FSR_PLATFORM" = openwrt ] && { [ -e "$FSR_ETC" ] || [ -L "$FSR_ETC" ]; }; then
+        fsr_incomplete_initial || die "Путь уже занят: $FSR_ETC"
+      fi
       seed_initial >/dev/null || die "Не удалось создать начальную резервную копию FSR."
     fi
   elif [ ! -d "$FSR_BACKUP/initial" ]; then
@@ -461,6 +482,10 @@ echo "[5/5] Применяю конфигурацию компонентов..."
 if [ "$TAKEOVER" = 0 ] && [ "$PANEL_UPDATE" = 0 ] && [ -n "$EXT_DNS" ] && { [ "$FSR_PLATFORM" != openwrt ] || [ "$NEW_CONF" = 1 ]; }; then
   fsr_set_conf SMARTDNS_MODE "external"
   fsr_set_conf EXTERNAL_DNS_IP "$EXT_DNS"
+fi
+
+if [ "$TAKEOVER" = 0 ] && [ "$PANEL_UPDATE" = 0 ] && [ "$DNS_OWNER" = foreign ]; then
+  (fsr_load_conf && fsr_dns_park) || die "Не удалось сохранить безопасный режим DNS."
 fi
 
 install_usque() {

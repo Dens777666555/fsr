@@ -177,16 +177,13 @@ fsr_opera_split() {
 # Domain resolutions are short-lived, private and independent of presets such
 # as custom.list. Refuse addresses of the tunnels and of the proxy itself.
 fsr_geo_lookup() (
-  if command -v timeout >/dev/null 2>&1; then set -- "$1" timeout 3
-  elif busybox timeout 1 true >/dev/null 2>&1; then set -- "$1" busybox timeout 3
-  else set -- "$1"; fi
-  host="$1"; shift
-  "$@" nslookup "$host" "${EXTERNAL_DNS_IP:-127.0.0.1}" 2>/dev/null |
+  host="$1"
+  fsr_dns_run nslookup "$host" "${EXTERNAL_DNS_IP:-127.0.0.1}" 2>/dev/null |
     awk '/^Name:/ {answer=1; next} answer && /Address/ {for(i=1;i<=NF;i++) print $i}' |
     fsr_public_v4 | awk -v host="$host" 'NR<=8 {print host, $1}'
 )
 
-# Resolve up to four names at a time. Reuse answers for five minutes, but
+# Resolve up to four names at a time. Reuse answers for one minute, but
 # always look up newly requested names. Never block status polling on DNS.
 fsr_geo_refresh() (
   set -f
@@ -209,7 +206,7 @@ fsr_geo_refresh() (
   if [ -s "$map" ]; then
     read -r stamp dns < "$map" || exit 1
     case "$stamp" in ''|*[!0-9]*) ;; *)
-      if [ "$srv" = "$dns" ] && [ "$now" -ge "$stamp" ] && [ $((now-stamp)) -lt 300 ]; then cached="$stamp"; fi ;;
+      if [ "$srv" = "$dns" ] && [ "$now" -ge "$stamp" ] && [ $((now-stamp)) -lt "$FSR_GEO_TTL" ]; then cached="$stamp"; fi ;;
     esac
   fi
   count=0; pending=0

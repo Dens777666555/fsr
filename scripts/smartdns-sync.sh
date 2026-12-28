@@ -104,17 +104,34 @@ start_fsr_smartdns() {
     return 1
   fi
   stop_fsr_smartdns || return 1
+  [ "$(fsr_smartdns_state)" = free ] || return 1
   smartdns -c "$SD_CONF" -p "$SD_PID" >/dev/null 2>&1 || return 1
   sleep 1
   if [ -f "$SD_PID" ]; then
     _p="$(cat "$SD_PID" 2>/dev/null)"
-    if fsr_owns_smartdns "$_p"; then
+    if fsr_owns_smartdns "$_p" && [ "$(fsr_smartdns_state)" = owned ]; then
       return 0
     fi
   fi
   fsr_log "smartdns-sync: smartdns failed to stay running on 127.0.0.1:${SD_PORT}"
   return 1
 }
+
+# Inspect the socket before generating a config or stopping any process.
+case "${1:-apply}" in
+  apply|generate|test-start)
+    case "$(fsr_smartdns_state)" in
+      foreign)
+        fsr_log "smartdns-sync: port $SD_PORT belongs to another service, external mode"
+        [ "${1:-apply}" = apply ] && fsr_dns_park || exit 1
+        exit 0 ;;
+      unknown)
+        if [ "$SMARTDNS_MODE" = local ] || [ "${1:-apply}" != apply ]; then
+          fsr_log "smartdns-sync: cannot verify port $SD_PORT"
+          exit 1
+        fi ;;
+    esac ;;
+esac
 
 case "${1:-apply}" in
   generate)

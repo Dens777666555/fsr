@@ -81,6 +81,7 @@ curl() (
     *) exit 1 ;;
   esac
   printf '%s 0.02 2500' "$(cat "$FSR_RUN/$direct")"
+  if [ -f "$FSR_RUN/$direct.rc" ]; then exit "$(cat "$FSR_RUN/$direct.rc")"; fi
 )
 STUB
 probe() {
@@ -145,12 +146,44 @@ for input in '{"domain":"store.supercell.com","path":"/brawlstars"}' \
 done
 echo 'private-marker block access from your country' > "$FSR_RUN/opera.body"
 probe 451 'unavailable' 200
-jq -e '.possible_geoblock and .opera_geoblock and .checks[4].status=="warn"' "$box/json" >/dev/null
+jq -e '(.possible_geoblock|not) and .opera_geoblock and .checks[4].status=="warn"' "$box/json" >/dev/null
 if grep -Fq private-marker "$box/json"; then exit 1; fi
 echo 000 > "$FSR_RUN/opera"
 : > "$FSR_RUN/opera.body"
 probe 200 'normal' 200
 jq -e '(.possible_geoblock|not) and .checks[4].status=="fail"' "$box/json" >/dev/null
+for code in 401 404 403; do
+  echo "$code" > "$FSR_RUN/opera"
+  probe "$code" 'login required' "$code"
+  verdict=api; [ "$code" != 403 ] || verdict=waf
+  jq -e --arg v "$verdict" '.action==$v and (.possible_geoblock|not) and
+    all(.checks[] | select(.id=="direct" or .id=="warp" or .id=="opera"); .status=="ok")' "$box/json" >/dev/null
+done
+probe 403 'block access from your country' 403
+jq -e '.action!="waf" and (.possible_geoblock|not)' "$box/json" >/dev/null
+echo 28 > "$FSR_RUN/direct.rc"
+for code in 200 206 301 302; do
+  echo "$code" > "$FSR_RUN/opera"
+  probe 000 '' 451
+  jq -e '.action=="geoblock" and .possible_geoblock and .checks[1].timed_out' "$box/json" >/dev/null
+  probe 000 '' "$code"
+  jq -e '.action=="warp" and (.possible_geoblock|not)' "$box/json" >/dev/null
+done
+echo 56 > "$FSR_RUN/direct.rc"
+probe 000 '' 403
+jq -e '(.possible_geoblock|not) and (.checks[1].timed_out|not)' "$box/json" >/dev/null
+rm "$FSR_RUN/direct.rc"
+for code in 000 204 307 403; do
+  echo "$code" > "$FSR_RUN/opera"
+  probe 451 'blocked' 403
+  jq -e '(.possible_geoblock|not)' "$box/json" >/dev/null
+done
+echo 200 > "$FSR_RUN/opera"
+echo 28 > "$FSR_RUN/opera.rc"
+probe 403 'access denied' 403
+jq -e '(.possible_geoblock|not) and .checks[4].status=="fail"' "$box/json" >/dev/null
+rm "$FSR_RUN/opera.rc"
+echo 'PASS: matching API and WAF answers neutral, strict three-path evidence and explicit timeouts'
 rm "$FSR_RUN/owned-tun" "$FSR_RUN/used-opera"
 rm "$FSR_RUN/warp" "$FSR_ETC/presets/custom.list"
 echo 'PASS: neutral 403, explicit country markers, 2 KiB cutoff, 451 and WARP outcomes'

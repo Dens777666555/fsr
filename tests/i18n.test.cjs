@@ -608,11 +608,103 @@ test("transport buttons are delegated, apply the measured result and configure O
   }
 });
 
-test("WARP country editor separates a confirmed preview from the active exit in five languages", async () => {
-  const card = html.slice(html.indexOf('id="warpExitCard"'), html.indexOf('id="operaCard"'));
+test("Expert exposes one scrollable top bar and keeps the selected page visible", () => {
+  const tabs = html.slice(html.indexOf('<div class="nav-cluster">'), html.indexOf('id="railContent"'));
+  assert.ok(tabs.indexOf('id="expertNav"') > tabs.indexOf('id="btnExpert"'));
+  assert.deepEqual(Array.from(tabs.matchAll(/data-tab="(\w+)"/g), m => m[1]), ["d2k","groups","smartdns","logs","expert"]);
+  assert.equal((html.match(/data-act="expert_tab"/g) || []).length,5);
+  assert.doesNotMatch(html,/mobile-dock|mobileDock|dock-btn/);
+  assert.match(html, /@media \(max-width:1023px\)[\s\S]*?\.expert-active \.nav-cluster \{[^}]*position: sticky; z-index: 40/);
+  assert.match(html, /\.expert-nav \{[^}]*overflow-x: auto/);
+  assert.match(html, /safe-area-inset-bottom/);
+  assert.match(html, /setAttribute\("aria-current", "page"\)/);
+  for (const lang of languages) {
+    const {t} = load(lang);
+    for (const key of ["navTransport","navLog","customDonor","exitChooseFile","operaRegionsHint","operaKept","dnsOther","dnsOccupied"]) {
+      assert.notEqual(t(key),key,lang + " " + key);
+    }
+  }
+});
+
+test("A failed AM/AS trial reports both regions while EU and its transparent path stay selected", async () => {
+  for (const lang of languages) {
+    const { $, op, env, actions, t, renderOpera, transportAction } = controls(lang);
+    Object.assign(op, {installed:true, enabled:1, running:true, active_region:"EU", scope:"geo", effective_scope:"geo",
+      mode:"transparent", tun_up:true, routes_ready:true, via_warp:true, geo_count:2, geo_routed:2});
+    renderOpera();
+    for (const region of ["AM","AS"]) {
+      env.reply = {ok:false, code:"region_preserved", opera:{...op,last_region:region,last_reason:"region_unavailable"}};
+      await transportAction("opera_region",region);
+      assert.deepEqual(actions.at(-1),["opera_region",{region}]);
+      assert.equal($("operaStep").textContent,t("operaKept",t("opera"+region),t("operaEU")));
+      assert.equal($("operaProgress").dataset.health,"degraded");
+      assert.equal($("operaToggle")["aria-checked"],"true");
+      assert.equal($("operaRegionEU")["aria-pressed"],"true");
+      assert.equal($("operaRegion"+region)["aria-pressed"],"false");
+      assert.ok($("operaStatus").textContent.includes(t("operaEU")));
+    }
+  }
+});
+
+test("A private WireGuard file stays local until POST, with no late reads after closing the editor", async () => {
+  for (const lang of languages) {
+    const { $, env, t, actions, renderWarpControls } = controls(lang);
+    env.lastStatus.warp_exit = {mode:"auto",installed:true};
+    renderWarpControls();
+    $("warpDonor").open = true;
+    $("exitMode-wg").onchange();
+    const input = $("exitFile"), config = $("exitConfig");
+    const file = "[Interface]\r\nAddress = 192.0.2.4\r\n[Peer]";
+    let reads = 0;
+    for (const size of [16000, 40]) {
+      input.files = [{size,text:async()=>{ reads++;return file; }}];
+      await input.onchange();
+      if (size === 16000) {
+        assert.equal($("warpExitStep").textContent,t("exitBadFile"));
+        assert.equal(config.value,"");
+      } else assert.equal(config.value,file.replace(/\r/g,""));
+    }
+    assert.equal(reads,1);
+    let finish;
+    input.files = [{size:40,text:()=>new Promise(resolve => { finish = resolve; })}];
+    const pending = input.onchange();
+    $("warpDonor").open = false;
+    $("warpDonor").ontoggle();
+    finish(file);
+    await pending;
+    assert.equal(config.value,"");
+    assert.equal(input.value,"");
+    assert.equal(actions.length,0);
+    assert.doesNotMatch(JSON.stringify(env.lastStatus),/192\.0\.2\.4/);
+  }
+});
+
+test("A foreign DNS socket is labelled external and disables local actions until it is free", () => {
+  for (const lang of languages) {
+    const {env,fields,config} = overviewDns(lang);
+    Object.assign(config,{smartdns_mode:"external",smartdns_port:5354,smartdns_socket:"foreign",mod_smartdns:0});
+    env.renderDnsOverview(env.lastStatus);
+    assert.equal(fields.dnsForeign.hidden,false);
+    assert.equal(fields.dnsForeign.textContent,env.t("dnsOther",5354));
+    assert.ok(fields.dnsScope.textContent.includes("5354"));
+    for (const id of ["tg-smartdns","sdMode-local","qtProvider","qt-ai"]) assert.equal(fields[id].disabled,true);
+    config.smartdns_socket = "free";
+    env.renderDnsOverview(env.lastStatus);
+    assert.equal(fields.dnsForeign.hidden,true);
+    for (const id of ["tg-smartdns","sdMode-local","qtProvider","qt-ai"]) assert.equal(fields[id].disabled,false);
+  }
+});
+
+test("WARP donor editor separates a confirmed preview from the active exit in five languages", async () => {
+  const start = html.indexOf('<details id="warpDonor">');
+  assert.ok(start > html.indexOf('id="operaCard"') && html.indexOf('id="operaCard"') > html.indexOf('id="warpProbeCard"'));
+  assert.doesNotMatch(html, /VPN Gate|vpngate|warp_countries|exitGate|exitCountry/i);
+  const card = html.slice(start, html.indexOf("</details>", start));
+  assert.match(card, /<summary data-i18n="customDonor"/);
+  assert.match(card, /id="exitFile" type="file"/);
   assert.doesNotMatch(card, /onclick=|onchange=|oninput=/i);
-  assert.deepEqual([...card.matchAll(/name="warpExit" value="(\w+)"/g)].map(m=>m[1]), ["auto","vpngate","wg","socks5"]);
-  for (const action of ["warp_countries","warp_cli_install","warp_exit_test","warp_exit_apply","warp_donor_delete"]) {
+  assert.deepEqual([...card.matchAll(/name="warpExit" value="(\w+)"/g)].map(m=>m[1]), ["auto","wg","socks5"]);
+  for (const action of ["warp_cli_install","warp_exit_test","warp_exit_apply","warp_donor_delete"]) {
     assert.ok(card.includes('data-act="' + action + '"'), action);
   }
   for (const lang of languages) {
@@ -628,29 +720,29 @@ test("WARP country editor separates a confirmed preview from the active exit in 
     await exitAction("warp_cli_install");
     assert.equal($("warpCliInstall").hidden,true);
     assert.equal($("warpExitStep").textContent,t("exitInstalled"));
-    env.reply={ok:true,countries:[],time:0};
-    await $("exitMode-vpngate").onchange();
-    assert.deepEqual(actions.at(-1),["warp_countries",{refresh:false}]);
+    info.mode = "legacy";
+    renderWarpControls();
     assert.equal($("warpExitApply").disabled,true);
+    assert.equal($("warpExitHint").textContent,t("exitLegacy"));
+    await exitAction("warp_exit_apply");
+    assert.equal(actions.length,1);
+    info.mode = "auto";
+    info.socks_saved = true;
+    renderWarpControls();
+    $("exitMode-socks5").onchange();
     assert.equal($("exitOpera").disabled,true);
     op.auto_fallback=1;
-    env.reply={ok:true,countries:[{cc:"JP",count:48},{cc:"<img>",count:3},{cc:"US",count:"<script>"}],time:1};
-    await exitAction("warp_countries");
-    assert.deepEqual(actions.at(-1),["warp_countries",{refresh:true}]);
-    assert.match($("exitCountry").innerHTML,/JP.*48/);
-    assert.doesNotMatch($("exitCountry").innerHTML,/<img|<script|US/);
-    $("exitCountry").value="JP";
-    $("exitCountry").onchange();
+    renderWarpControls();
     $("exitFallback").value="opera";
     $("exitFallback").onchange();
     env.reply={ok:true,loc:"JP",colo:"NRT",warp:"plus"};
     await exitAction("warp_exit_test");
-    assert.deepEqual(actions.at(-1),["warp_exit_test",{mode:"vpngate",country:"JP",fallback:"opera"}]);
+    assert.deepEqual(actions.at(-1),["warp_exit_test",{mode:"socks5",country:"",fallback:"opera"}]);
     assert.equal($("warpExitStep").textContent,t("exitPreview","JP","NRT"));
     assert.equal($("warpExitActual").textContent,"FI · HEL");
     assert.equal(info.mode,"auto");
     select(lang==="en"?"fa":"en");renderWarpControls();
-    assert.equal($("exitCountry").value,"JP");
+    assert.equal($("exitMode-socks5").checked,true);
     assert.equal($("warpExitStep").textContent,t("exitPreview","JP","NRT"));
     env.reply={ok:false,code:"country_mismatch",error:"untrusted detail"};
     await exitAction("warp_exit_apply");
@@ -658,8 +750,8 @@ test("WARP country editor separates a confirmed preview from the active exit in 
     assert.equal(info.mode,"auto");
     env.reply={ok:true,armed:true,arm_token:"receipt",loc:"JP",colo:"NRT"};
     await exitAction("warp_exit_apply");
-    assert.equal(info.mode,"vpngate");
-    assert.equal(info.country,"JP");
+    assert.equal(info.mode,"socks5");
+    assert.equal(info.country,"");
     assert.equal($("warpExitStep").textContent,t("exitApplied","JP","NRT"));
     assert.equal($("warpExitApply").disabled,true);
     const n=actions.length;
@@ -734,7 +826,7 @@ test("WARP donor fields are transient, saved values are never reflected, and fai
 });
 
 test("WARP SNI presets, drafts, validation and observed state in all five languages", async () => {
-  const card = html.slice(html.indexOf('id="warpProbeCard"'), html.indexOf('id="warpExitCard"'));
+  const card = html.slice(html.indexOf('id="warpProbeCard"'), html.indexOf('id="operaCard"'));
   assert.match(card, /id="warpSniPreset"/);
   assert.match(card, /id="warpSniCustom"[^>]*dir="ltr"/);
   assert.match(card, /<bdi id="warpSniActive"/);
@@ -1026,13 +1118,15 @@ test("theme selection follows system changes only in auto, restores the saved ch
     const media = { matches: true, addEventListener(type, fn) { assert.equal(type,"change"); this.change=fn; } };
     const env = {
       document: { querySelector: () => null, querySelectorAll: () => choices },
+      themeData: {},
       window: { matchMedia: query => { assert.match(query, /prefers-color-scheme/); return media; } },
-      $: () => ({classList:{toggle:(key,on) => on ? classes.add(key) : classes.delete(key)}}),
+      $: () => ({dataset:env.themeData,classList:{toggle:(key,on) => on ? classes.add(key) : classes.delete(key)}}),
       localStorage: { getItem: k => store[k], setItem: (k,v) => store[k]=v }
     };
     vm.runInNewContext(panelPart("function syncThemeMeta", "function moduleName"), env);
     env.initTheme();
     assert.equal(classes.has("theme-dark"), initial !== "light");
+    assert.equal(env.themeData.theme, initial === "light" ? "light" : "dark");
     env.chooseTheme("auto");
     media.matches=false;
     media.change();
@@ -1099,7 +1193,7 @@ test("winter follows the local Dec 15–Jan 15 season until explicitly changed",
     const toggle = {getAttribute(k) { return this[k]; }, setAttribute(k,v) {this[k]=String(v);}};
     const root = {classList: {toggle(key, value) { if (value) classes.add(key); else classes.delete(key); }}};
     const env = {
-      $: id => id === "winterToggle" ? toggle : root,
+      snowGlobe:{sync(){}}, $: id => id === "winterToggle" ? toggle : root,
       localStorage: {
         getItem(key) { if (blocked) throw Error("denied"); return storage[key]; },
         setItem(key,v) { if (blocked) throw Error("denied"); storage[key]=v; }
@@ -1202,7 +1296,7 @@ test("the paired scene keeps seven search steps and reserves the target table fo
   assert.equal(env.searchAge("not a timestamp",0), "");
   for (const language of languages) {
     const {t}=load(language);
-    for (const key of ["winterMode","winterQuiet","allFlows","liveSelection","panelOverview","staleTelemetry","routerTemp"]) {
+    for (const key of ["winterMode","winterQuiet","shakeGlobe","allFlows","liveSelection","panelOverview","staleTelemetry","routerTemp"]) {
       assert.notEqual(t(key),key);
     }
   }
@@ -1255,8 +1349,12 @@ test("dashboard secondary and status text have AA contrast on both sets of surfa
       .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  for (const selector of ["body", "body.theme-dark"]) {
+  for (const selector of ["body", 'body[data-theme="dark"]']) {
     const block = html.split("\n    " + selector + " {")[1].split("}")[0];
+    if (selector !== "body") {
+      for (const color of ["#07080a","#090a0d","#111316","#15181c","#242830","#f3f4f6","#a1a7b3"])
+        assert.ok(block.includes(color), color);
+    }
     const colors = Object.fromEntries([...block.matchAll(/--([\w-]+):\s*#([a-f0-9]{6});/gi)]
       .map(([,key,hex]) => [key,luminance(hex)]));
     for (const ink of ["muted","text","ok","warn","danger"]) {
@@ -1390,24 +1488,34 @@ test("waves keep six fixed destinations, split exchanging threads and sleep when
   assert.equal(bundle.split('class="stream-packet"').length - 1,3);
 });
 
-test("winter snowball targets only the active cell, once per change, and keeps the idle snowman", () => {
-  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[^@]*\.winter \.step-track i\.current::after\s*\{[^}]*width:\s*7px;[^}]*animation:\s*snow-arc/);
-  assert.match(html, /@keyframes snow-arc[^@]*translate\([^@]*translate\(0,\s*0\)/);
-  assert.match(html, /\.winter \.step-track i\.current\s*\{[^}]*animation:\s*snow-hit/);
-  assert.match(html, /@keyframes snow-hit[^@]*var\(--step-ink\)/);
+test("winter throws from the mitten to each active cell, with a mirrored arc and still idle and completed states", () => {
+  const css = html.slice(html.indexOf(".snowman {"),html.indexOf(".phase-name {"));
+  assert.match(css,/\.snowman \{ display: none/);
+  assert.match(css,/\[dir="rtl"\] \.winter \.snowman \{ transform: scaleX\(-1\)/);
+  assert.match(css,/\[dir="rtl"\] [^}]*::after \{ --sign: -1/);
+  assert.match(css,/\.winter \.step-track i\.complete \{ background: var\(--trace\)/);
+  assert.match(css,/prefers-reduced-motion: no-preference[\s\S]*animation: wind-up [^;]+infinite/);
+  assert.match(css,/\.step-track:not\(\[data-step="0"\],\[data-step="6"\]\)::after\s*\{[^}]*100cqi[^}]*animation: snow-arc [^;]+infinite/);
+  assert.match(css,/@keyframes snow-arc[^@]*translate\(var\(--flight\),0\)/);
+  assert.match(css,/i\.current \{ animation: snow-hit [^;]+infinite/);
+  for(let step=1;step<=5;step++) assert.ok(html.includes("--target: "+step+".5;"));
   const bars = Array.from({length:7}, () => ({}));
   const track = {dataset:{set step(n){this.value=String(n);},get step(){return this.value;}},children:bars,setAttribute(k,v){this[k]=v;}};
   const row = {querySelector:s=>s === ".step-track" ? track : {}};
   const box = {children:[row]};
+  const count = {classList:{toggle(name,on){count.active=on;}}};
   const env = {
-    document:{documentElement:{lang:"ru"}}, $:id=>id==="d2kSearchesBox"?box:{classList:{toggle(){}}},
-    unavailableReason:()=>"", renderEngine(){}, syncSearchTimer(){}, t:k=>k, esc:String,
+    document:{documentElement:{lang:"ru"}}, $:id=>id==="d2kSearchesBox"?box:count,
+    unavailableReason:()=>"", renderEngine(){}, syncSearchTimer(){}, t:(k,n)=>k==="activeSearches"?n:k, esc:String,
     protocolBadges:()=>"", STEP_NAMES:bars.map((_,i)=>"step"+i), searchSignature:""
   };
   vm.runInNewContext(panelPart("function renderSearches","function showDisconnected"),env);
   for(let step=0;step<7;step++){
     env.renderSearches({searches:[{target:"test",step}]});
+    assert.match(box.innerHTML,/href="#thrower".*href="#throw-mitten"/);
     assert.equal(track["aria-valuenow"],String(step+1));
+    assert.equal(count.textContent, step>0 && step<6 ? 1 : 0);
+    assert.equal(count.active, step>0 && step<6);
     assert.deepEqual(bars.map(b=>b.className), bars.map((_,i)=>i<step?"complete":i===step?"current":""));
     let writes=0;
     const current=bars[step];
@@ -1416,7 +1524,12 @@ test("winter snowball targets only the active cell, once per change, and keeps t
     assert.equal(writes,0);
     bars[step]=current;
   }
+  box.children=[row,row,row,row];
+  env.renderSearches({searches:[0,2,4,6].map(step=>({target:"sample"+step,step}))});
+  assert.equal(count.textContent,2);
   env.renderSearches({searches:[]});
+  assert.equal(count.textContent,0);
+  assert.equal(count.active,false);
   assert.match(box.innerHTML,/href="#quiet-winter"/);
 });
 
@@ -1444,6 +1557,95 @@ function siteSample(domain, overrides={}) {
     checks:[{id:"dns",status:dns},{id:"direct",status:direct,http_code:code},
       {id:"warp",status:warp,http_code:exit},{id:"d2k",status:d2k}],...fields};
 }
+
+function viaOpera(domain, options={}, http_code="200", status="ok") {
+  const sample=siteSample(domain,{direct:"warn",code:"403",warp:"warn",exit:"451",action:"geoblock",...options});
+  sample.checks.push({id:"opera",status,http_code});
+  return sample;
+}
+
+test("one action requires a measured path and matching API and WAF responses remain neutral",async()=>{
+  const domain="api.faceit.com";
+  for(const lang of languages) {
+    let sample;
+    const p=probeFixture(lang, async()=>sample, true);
+    for (const code of ["401","404","403"]) {
+      sample=viaOpera(domain,{code,exit:code,action:"warp",possible_geoblock:true},code,"warn");
+      const key=code==="403"?"svcWaf":"svcApi";
+      const row=p.serviceResult(domain,sample);
+      assert.equal(row.verdict,key);
+      assert.equal(row.geo,false);
+      assert.equal(row.eligible,false);
+      await p.run(domain);
+      assert.ok(p.result().includes(p.t(key)),lang);
+      assert.doesNotMatch(p.result(),/data-act="probe_|sc-ico (fail|warn)/);
+    }
+    sample=viaOpera(domain,{code:"403",exit:"403",geoblock:true},"403","warn");
+    assert.equal(p.serviceResult(domain,sample).verdict,"svcGeo");
+    for (const code of ["200","206","301","302"]) {
+      sample=viaOpera(domain,{code:"403",exit:"451"},code);
+      await p.run(domain);
+      assert.equal((p.result().match(/data-act="probe_/g)||[]).length,1);
+      assert.match(p.result(),/data-act="probe_geo"/);
+      sample=viaOpera(domain,{direct:"fail",code:"000",exit:"000",warp:"fail"},code);
+      assert.equal(p.serviceResult(domain,sample).geo,false);
+      sample.checks[1].timed_out=sample.checks[2].timed_out=true;
+      assert.equal(p.serviceResult(domain,sample).geo,true);
+      sample=viaOpera(domain,{direct:"fail",code:"000",warp:"ok",exit:code,action:"warp"});
+      await p.run(domain);
+      assert.ok(p.result().includes(p.t("addWarp")));
+      assert.equal((p.result().match(/data-act="probe_/g)||[]).length,1);
+      assert.match(p.result(),/data-act="probe_warp"/);
+    }
+    for (const r of [
+      siteSample(domain,{code:"403",direct:"warn",warp:"warn",exit:"403"}),
+      viaOpera(domain,{warp:"skip"}),viaOpera(domain,{direct:"skip"}),
+      viaOpera(domain,{exit:"200",warp:"ok"}),viaOpera(domain,{opera_geoblock:true}),
+      viaOpera(domain,{code:"200",direct:"ok",geoblock:true}),viaOpera(domain,{},"200","fail"),
+      ...["000","204","307","403","451"].map(code=>viaOpera(domain,{},code))
+    ]) assert.equal(p.serviceResult(domain,r).geo,false);
+  }
+});
+
+test("four UDP games offer the known WARP group once, independently from HTTP health",async()=>{
+  for (const lang of languages) {
+    const writes=[];
+    let routed=false;
+    const p=probeFixture(lang,async(a,b)=>{
+      if (a==="probe_site") {
+        const api=b.domain.includes("api.") || b.domain.includes("account-public");
+        const code=api?"401":"200";
+        return viaOpera(b.domain,{direct:"ok",warp:"ok",code,exit:code,action:"ok",warp_routed:routed},code);
+      }
+      assert.equal(a,"bulk_add");
+      writes.push(JSON.parse(JSON.stringify(b)));
+      return {ok:true,added:3,errors:0,skipped:0,warp_routed:true};
+    });
+    p.lastStatus.usque.transport="h3";
+    for(const q of ["CS2","Roblox","Brawl","Fortnite"]) {
+      const s=p.serviceMatches(q)[0];
+      routed=false;
+      await p.run(q);
+      assert.match(p.result(),/UDP.*WARP H3.*Opera.*TCP/);
+      assert.ok(p.result().includes(p.t("gameEnable",s.name)),lang);
+      assert.equal((p.result().match(/data-act="probe_/g)||[]).length,1);
+      if (q==="CS2" || q==="Fortnite") assert.ok(p.result().includes(p.t("svcApi")));
+      await Promise.all([p.addServiceDomains(),p.addServiceDomains()]);
+      assert.deepEqual(writes.pop(),{list:"custom",group:s.name,text:s.domains.join("\n"),verify_warp:true});
+      assert.equal(writes.length,0);
+      assert.ok(p.result().includes(p.t("gameActive")));
+      routed=true;
+      await p.run(q);
+      assert.doesNotMatch(p.result(),/data-act="probe_add_service"/);
+    }
+    routed=false;
+    p.lastStatus.usque.transport="h2";
+    await p.run("CS2");
+    assert.match(p.result(),/data-act="probe_add_service" disabled/);
+    await p.addServiceDomains();
+    assert.equal(writes.length,0);
+  }
+});
 
 test("13 built-in service sets are searchable, while ordinary sites keep the single probe", async () => {
   const calls=[];
@@ -1523,7 +1725,7 @@ test("an active EU route explains the exact change and avoids duplicate routing 
   for (const lang of languages) {
     let live=false;
     const p=probeFixture(lang,async(a,b)=>{
-      const result=siteSample(b.domain,{direct:"warn",code:"403",in_geo:live,action:"geoblock",recommendation:"GENERIC"});
+      const result=siteSample(b.domain,{direct:"warn",code:"403",warp:"warn",exit:"451",in_geo:live,action:"geoblock",recommendation:"GENERIC"});
       result.checks.push({id:"opera",status:"ok",http_code:"200"});
       return result;
     },true);
@@ -1543,7 +1745,7 @@ test("a geo action never reports success for an unconfirmed or wrong path",async
   const op={tun_up:true,via_warp:true,active_region:"EU",routes_ready:true,effective_scope:"geo",geo_routed:1};
   for (const field of [{via_warp:false},{active_region:"AM"},{routes_ready:false},{effective_scope:"all"},{geo_routed:0},{tun_up:false}]) {
     const p=probeFixture("ru",async(a,b)=>a==="probe_site" ?
-      siteSample(b.domain,{direct:"warn",code:"451",action:"geoblock",geoblock:true}) :
+      viaOpera(b.domain,{code:"451",geoblock:true}) :
       {ok:true,opera:{...op,...field}},true);
     await p.run("store.supercell.com");
     await p.applyGeoExit();
@@ -1582,40 +1784,32 @@ test("geo list editor loads separately, preserves other lists, and blocks concur
   }
 });
 
-test("a geo click may install once, never includes siblings or CDN, and stops after an error or close",async()=>{
+test("a rejected or absent Opera path never triggers installation, siblings or CDN writes",async()=>{
   const d="store.supercell.com", posts=[];
-  const blocked=()=>siteSample(d,{direct:"warn",code:"451",action:"geoblock",geoblock:true});
-  let answer=blocked();
+  let answer;
   const p=probeFixture("en",async(a,b)=>{
-    if (a==="probe_site") return answer;
-    posts.push(a);
-    return a==="opera_install" ? {ok:true,verified:true,opera:{installed:true}} : {ok:false,error:"route error"};
+    if(a==="probe_site")return answer;
+    posts.push([a,Array.from(b.domains)]);
+    return {ok:false,error:"route error"};
   },true);
-  p.lastStatus.opera.installed=false;
-  for (const opts of [{domain:"other.example"},{in_geo:true},{ok:false},{possible_geoblock:false,geoblock:false,checks:[]}]){
-    answer={...blocked(),...opts};
+  for (const r of [siteSample(d,{direct:"warn",code:"451",geoblock:true}),
+    viaOpera(d,{domain:"other.example"}),viaOpera(d,{in_geo:true}),viaOpera(d,{ok:false}),
+    viaOpera(d,{},"403","warn"),viaOpera(d,{},"000","fail")]){
+    answer=r;
     await p.run(d);
-    assert.doesNotMatch(p.result(), /data-act="probe_geo"/);
+    assert.doesNotMatch(p.result(),/data-act="probe_geo"/);
     await p.applyGeoExit();
   }
-  assert.deepEqual(posts,[]);
-  answer=blocked();
+  answer=viaOpera(d);
+  p.lastStatus.opera.installed=false;
   await p.run(d);
   await p.applyGeoExit();
-  assert.deepEqual(posts,["opera_install","opera_geo_add"]);
+  assert.deepEqual(posts,[]);
+  p.lastStatus.opera.installed=true;
+  await p.run(d);
+  await p.applyGeoExit();
+  assert.deepEqual(posts,[["opera_geo_add",[d]]]);
   assert.ok(p.result().includes(p.t("addError")));
-  let finish;
-  const q=probeFixture("en",async(a)=>{
-    if(a==="probe_site")return blocked();
-    assert.equal(a,"opera_install");
-    return new Promise(resolve=>{finish=resolve;});
-  },true);
-  q.lastStatus.opera.installed=false;
-  await q.run(d);
-  const pending=q.applyGeoExit();
-  q.window.closeProbeModal();
-  finish({ok:true,opera:{installed:true}});
-  await pending;
 });
 
 test("Fortnite is sequential, reports partial failures and only writes confirmed catalog domains once", async () => {
@@ -1654,11 +1848,11 @@ test("Fortnite is sequential, reports partial failures and only writes confirmed
   assert.deepEqual(calls,domains);
   assert.ok(!p.$("btnRunProbe").disabled);
   assert.match(p.result(),/<table/);
-  for(const label of [...domains,p.t("svcGeo"),p.t("checkError"),p.t("svcAdd",2)]) assert.ok(p.result().includes(label),label);
+  for(const label of [...domains,p.t("svcGeo"),p.t("checkError"),p.t("gameEnable","Fortnite")]) assert.ok(p.result().includes(label),label);
   assert.doesNotMatch(p.result(),/extra\.example/);
   await Promise.all([p.addServiceDomains(),p.addServiceDomains()]);
   await p.addServiceDomains();
-  assert.deepEqual(writes,[{list:"custom",text:[domains[0],domains[2]].join("\n")}]);
+  assert.deepEqual(writes,[{list:"custom",group:"Fortnite",verify_warp:true,text:[domains[0],domains[2]].join("\n")}]);
   assert.ok(p.result().includes(p.t("svcSaved",2,1,1)));
 });
 
@@ -1668,7 +1862,7 @@ test("service recommendations distinguish region, DNS, refusals, unknown paths a
   assert.equal(row({direct:"warn",code:"403"}).verdict,"svcDenied");
   assert.equal(row({direct:"warn",code:"403",geoblock:true}).verdict,"svcGeo");
   assert.equal(row({warp:"warn",warp_geoblock:true}).verdict,"svcWarpGeo");
-  assert.ok(row({direct:"ok",d2k:"warn",code:"200"}).eligible);
+  assert.ok(!row({direct:"ok",d2k:"warn",code:"200"}).eligible);
   assert.equal(row({direct:"skip",warp:"fail",exit:"000",action:"in_warp"}).verdict,"svcNoReply");
   assert.equal(p.serviceSaveMessage({ok:true,added:0,skipped:1,errors:0}).tone,"warn");
   assert.equal(p.serviceSaveMessage({ok:true,added:0}).tone,"fail");
@@ -1713,14 +1907,74 @@ test("Brawl Stars, non-game probes, failure and cancellation keep five localized
   assert.doesNotMatch(p.result(),/discord\.com/);
 });
 
-test("winter changes the globe, and both keyboard buttons open the same table and restore focus", () => {
+test("a gesture shakes the winter miniature without opening a dialog, reduced motion restores the normal control", () => {
+  const code=panelPart("function bindGlobe", "const snowGlobe =");
+  assert.doesNotMatch(code,/setInterval|setTimeout|requestAnimationFrame|apiPost|fetch\(/);
+  for(const lang of languages){
+    let now=100, winter=true, runs=0;
+    const handlers={}, styles={}, classes=new Set();
+    const el={dataset:{},clientWidth:160,clientHeight:170,
+      classList:{contains:k=>classes.has(k),remove:k=>classes.delete(k),add(k){classes.add(k);runs++;}},
+      style:{setProperty(k,v){styles[k]=v;},removeProperty(k){delete styles[k];}},
+      setAttribute(k,v){this[k]=v;},removeAttribute(k){delete this[k];},
+      addEventListener(k,f){handlers[k]=f;},setPointerCapture(id){this.captured=id;}
+    };
+    const {t}=load(lang);
+    const media={matches:false,addEventListener(k,f){this[k]=f;}};
+    const fields={winterToggle:{getAttribute:()=>String(winter)},flowPill:{disabled:true},globeHint:{dataset:{}}};
+    const {sync,shake}=vm.runInNewContext(code+"\nbindGlobe(el)",{
+      el, $:id=>fields[id], t, window:{matchMedia:()=>media},performance:{now:()=>now}
+    });
+    sync();
+    assert.equal(el.dataset.act,"shake_globe");
+    assert.equal(el.disabled,false);
+    assert.equal(el.title,t("shakeGlobe"));
+    assert.equal(fields.globeHint.textContent,t("shakeGlobe"));
+    assert.equal(el["aria-controls"],undefined);
+    handlers.pointerdown({isPrimary:true,button:0,pointerId:9,clientX:22});
+    handlers.pointermove({isPrimary:true,offsetX:120,offsetY:170});
+    assert.deepEqual(styles,{"--turn":.5,"--lift":1});
+    handlers.pointerup({isPrimary:true,clientX:52});
+    shake();
+    assert.equal(runs,1);
+    assert.ok(classes.has("shaken"));
+    assert.deepEqual(styles,{});
+    now+=500;
+    shake();
+    assert.equal(runs,2);
+    media.matches=true;
+    media.change();
+    assert.equal(el.disabled,true);
+    assert.ok(!classes.has("shaken"));
+    fields.flowPill.disabled=false;
+    sync();
+    assert.equal(el.dataset.act,"open_flows");
+    assert.equal(el.title,t("allFlows"));
+    assert.equal(el["aria-controls"],"flowsModal");
+    now+=500;
+    shake();
+    handlers.pointermove({isPrimary:true,offsetX:0,offsetY:0});
+    assert.deepEqual(styles,{});
+    assert.equal(runs,2);
+    media.matches=false;
+    winter=false;
+    sync();
+    assert.equal(el.dataset.act,"open_flows");
+  }
+});
+
+test("normal sphere and winter glass keep separate artwork and preserve the All flows entry", () => {
   const globe = html.match(/<button[^>]+id="flowGlobe"[^>]*>[\s\S]*?<\/button>/)[0];
   for (const label of ['data-act="open_flows"', 'aria-controls="flowsModal"', 'href="#flow-orb"',
-    'href="#globe-tree"', 'class="globe-snow"', 'id="flowRate"', 'id="flowTargets"']) assert.ok(globe.includes(label),label);
+    'href="#winter-cottage"', 'href="#globe-tree"', 'href="#winter-bank"', 'href="#winter-plinth"', 'href="#globe-shine"',
+    'id="flowRate"', 'id="flowTargets"']) assert.ok(globe.includes(label),label);
   assert.match(html, /\.globe-winter\s*\{\s*display:\s*none/);
   assert.match(html, /\.winter \.globe-winter\s*\{\s*display:\s*inline/);
   assert.match(html, /clip-path="url\(#globe-clip\)"/);
-  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[^@]*\.winter \.globe-snow/);
+  assert.equal((globe.match(/class="globe-snow /g)||[]).length,3);
+  assert.match(html, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[^@]*\.winter \.shaken \.globe-snow \{ animation: settle 4\.65s/);
+  assert.match(html, /\.winter \.globe-normal \{ display: none/);
+  assert.match(html, /act === "shake_globe"\) snowGlobe\.shake\(\)/);
   assert.match(globe, /clip-path="url\(#snow-border\)"/);
   assert.doesNotMatch(html, /^\s+\.globe-snow\s*\{\s*animation:/m);
   assert.match(html, /act === "open_flows"\) openFlows\(btn\)/);
@@ -2338,9 +2592,12 @@ test("all five guides use the packaged version, the same installation commands a
       assert.ok(guide.includes(key),file+" -> "+key);
     }
     assert.doesNotMatch(intro, /--takeover-usque|opera-last\.log|GOMEMLIMIT|scripts\/build-release\.sh/);
-    for (const keyword of ["VPN Gate", "WireGuard", "SOCKS5"]) assert.ok(intro.includes(keyword), file + " -> " + keyword);
+    assert.doesNotMatch(guide, /VPN Gate/);
+    for (const keyword of ["WireGuard", "SOCKS5"]) assert.ok(intro.includes(keyword), file + " -> " + keyword);
     for (const name of ["autopilot-dark", "autopilot-light", "expert-d2k", "health-issues",
                         "country-dark", "country-light", "country-mobile", "country-rtl",
+                        "expert-mobile", "mobile-fa", "snow-globe-dark", "snow-globe-light", "snow-globe-shake",
+                        "winter-d2k", "probe-cs2", "probe-fa",
                         "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl"]) {
       const shot = "docs/screenshots/" + name + ".png";
       assert.ok(guide.includes(shot) && fs.existsSync(path.join(__dirname, "..", shot)), file + " -> " + shot);

@@ -48,7 +48,8 @@
       --lens: #f8fbff;
       --prism: #a3bed1;
       --rim: #638aa5;
-      --pine: #155445;
+      --sky: #e6f1fa;
+      --woods: #7899b1;
       --flake: #50758b;
       --radius: 16px;
       --gap: clamp(12px, 1.1vw, 20px);
@@ -68,20 +69,20 @@
       -webkit-font-smoothing: antialiased;
       font-variant-numeric: tabular-nums;
     }
-    body.theme-dark {
+    body[data-theme="dark"] {
       color-scheme: dark;
-      --paper: #0F1117;
-      --surface: #161A22;
-      --rail: #13161e;
-      --sub-bg: #1C212C;
-      --hover: #222835;
-      --text: #f0f3f8;
-      --muted: #a5afbf;
-      --edge: rgba(255,255,255,0.07);
-      --divider: rgba(235,241,255,.095);
-      --outline: #80899a;
+      --paper: #07080a;
+      --surface: #111316;
+      --rail: #090a0d;
+      --sub-bg: #15181c;
+      --hover: #212429;
+      --text: #f3f4f6;
+      --muted: #a1a7b3;
+      --edge: #242830;
+      --divider: #292c32;
+      --outline: #868a91;
       --handle: #f8fafc;
-      --focus: #d9e2f0;
+      --focus: #f3f4f6;
       --ok: #62d891;
       --warn: #fbb748;
       --danger: #ff8484;
@@ -92,10 +93,11 @@
       --incoming: #58ccdc;
       --slate: #9eb6d4;
       --coral: #ff9692;
-      --lens: #162537;
-      --prism: #405a72;
-      --rim: #b9d7ec;
-      --pine: #65d5ac;
+      --lens: #171c20;
+      --prism: #39454e;
+      --rim: #c9d9e4;
+      --sky: #142431;
+      --woods: #305168;
       --flake: #f6fcff;
     }
     button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: tabular-nums; }
@@ -159,7 +161,7 @@
       color: var(--text); background: var(--surface);
       box-shadow: 0 1px 3px #0001, 0 0 0 1px var(--edge);
     }
-    .theme-dark :is(.segments button[aria-pressed="true"], .backend .active, #segThumb) { background: #333b49; }
+    .theme-dark :is(.segments button[aria-pressed="true"], .backend .active, #segThumb) { background: #2e3136; }
     .mode-switch { position: relative; display: flex; flex: 1; }
     .mode-switch button { z-index: 1; flex: 1; padding: 6px 2px; min-width: 0; font-size: 13px; min-height: 31px; }
     .mode-switch button[aria-pressed="true"] { color: var(--text); }
@@ -202,13 +204,14 @@
       padding: 0 17px 20px; background: var(--rail); border-inline-end: 1px solid var(--edge);
       position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: auto;
     }
-    .sidebar > * { flex-shrink: 0; }
+    .sidebar > *, .nav-cluster > * { flex-shrink: 0; }
     .brand { display: flex; align-items: center; gap: 9px; height: 72px; margin-bottom: -12px; }
     .brand-mark { width: 31px; height: 33px; flex: none; }
     .brand strong { font-size: 23px; font-weight: 760; letter-spacing: -.055em; }
     #fsrVersion { font-size: 12px; color: var(--muted); margin-top: 4px; }
     .rail-head { display: flex; }
-    #railToggle, .mobile-dock { display: none; }
+    .nav-cluster { display: contents; }
+    #railToggle, .nav-short { display: none; }
     .rail-content { min-width: 0; }
     .module-list > h2, .router-panel > h2 {
       display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 620; color: var(--muted);
@@ -248,7 +251,7 @@
     .nav-item { padding-inline: 7px; gap: 8px; }
     .nav-item[data-tab="d2k"] { display: grid; grid-template-columns: 16px 1fr; row-gap: 1px; }
     .nav-item[data-tab="d2k"] .ico { grid-row: 1 / 3; }
-    .nav-item.active, .dock-btn.active { background: var(--sub-bg); color: var(--text); font-weight: 620; }
+    .nav-item.active { background: var(--sub-bg); color: var(--text); font-weight: 620; }
     #navD2kMode { grid-column: 2; font-size: 11px; font-weight: 520; color: var(--muted); }
     .router-panel { margin-top: auto; padding-top: 15px; }
     .router-panel > h2 .ico { width: 15px; height: 15px; }
@@ -420,11 +423,11 @@
       flex: 1 1 30%; max-width: 36%; min-width: 48px; margin-inline-end: 3px;
     }
     .step-track i { height: 5px; border-radius: 2px; background: var(--divider); transition: background-color .36s; }
-    .step-track[data-step="1"] { --progress: 17%; }
-    .step-track[data-step="2"] { --progress: 33%; }
-    .step-track[data-step="3"] { --progress: 50%; }
-    .step-track[data-step="4"] { --progress: 67%; }
-    .step-track[data-step="5"] { --progress: 83%; }
+    .step-track[data-step="1"] { --progress: 17%; --target: 1.5; }
+    .step-track[data-step="2"] { --progress: 33%; --target: 2.5; }
+    .step-track[data-step="3"] { --progress: 50%; --target: 3.5; }
+    .step-track[data-step="4"] { --progress: 67%; --target: 4.5; }
+    .step-track[data-step="5"] { --progress: 83%; --target: 5.5; }
     .step-track i.complete {
       background: var(--trace);
       background: color-mix(in srgb, var(--steel), var(--trace) var(--progress, 100%));
@@ -432,36 +435,58 @@
     .step-track i.current { --step-ink: var(--amber); background: var(--step-ink); }
     .step-track[data-step="0"] i.current { --step-ink: var(--steel); }
     .step-track[data-step="6"] i.current { --step-ink: var(--trace); }
+    /* The thrower and the seven equal cells share a baseline. Only the current target moves. */
+    .snowman { display: none; }
+    .winter .search-row { padding-inline-start: 43px; }
+    .winter .search-progress { position: relative; margin-top: 11px; }
+    .winter .snowman {
+      display: block; position: absolute; inset-inline-start: -43px; top: calc(50% - 31px);
+      width: 40px; height: 40px; overflow: visible; pointer-events: none;
+    }
+    [dir="rtl"] .winter .snowman { transform: scaleX(-1); }
+    .winter .step-track { position: relative; container-type: inline-size; gap: 3px; }
+    .winter .step-track i.complete { background: var(--trace); }
+    .winter .step-track:not([data-step="0"],[data-step="6"]) i.current {
+      background: #ffca32; box-shadow: 0 0 0 1px #bd800098;
+    }
     @media (prefers-reduced-motion: no-preference) {
-      /* Throw from the longer side of the track. One flight per actual change of step. */
-      .winter .step-track { --side: 1; }
-      [dir="rtl"] .winter .step-track { --side: -1; }
-      .winter .step-track i.current {
-        position: relative; transition: none; --throw: calc(var(--side) * min(36px, 8cqi));
-        animation: snow-hit .9s ease-out;
+      .winter .search-row:nth-child(3n+2) { --toss-delay: -.32s; }
+      .winter .search-row:nth-child(3n) { --toss-delay: -.97s; }
+      .winter .search-progress:has(.step-track:not([data-step="0"],[data-step="6"])) .throw-arm {
+        transform-origin: 24px 27px; animation: wind-up 1.8s ease-in-out var(--toss-delay, 0s) infinite;
       }
-      .winter .step-track i.current:nth-child(n+4) { --throw: calc(var(--side) * max(-36px, -8cqi)); }
-      .winter .step-track i.current::after {
-        content: ""; position: absolute; left: calc(50% - 3.5px); top: calc(50% - 3.5px);
-        width: 7px; height: 7px; border-radius: 50%; opacity: 0; pointer-events: none;
-        background: radial-gradient(circle at 34% 25%, #fff 18%, #e2f4ff 54%, #94b6d3);
-        box-shadow: 0 0 0 1px var(--rim), 0 1px 4px #87bde55c;
-        animation: snow-arc .9s linear;
+      .winter .step-track:not([data-step="0"],[data-step="6"])::after {
+        /* From the mitten, 8px before the track, to the centre of cell n, including the 3px grid gap. */
+        --sign: 1; --flight: calc(var(--sign) * (6.5px + (100cqi + 3px) * var(--target) / 7));
+        content: ""; position: absolute; inset-inline-start: -12px; top: calc(50% - 4px);
+        width: 8px; height: 8px; border-radius: 50%; pointer-events: none;
+        background: radial-gradient(circle at 32% 25%, #fff 20%, #e2f4ff 54%, #94b6d3);
+        box-shadow: 0 0 0 1px #81a4be, 0 1px 4px #87bde568;
+        animation: snow-arc 1.8s linear var(--toss-delay, 0s) infinite;
+      }
+      [dir="rtl"] .winter .step-track[data-step]::after { --sign: -1; }
+      .winter .step-track:not([data-step="0"],[data-step="6"]) i.current { animation: snow-hit 1.8s linear var(--toss-delay, 0s) infinite; }
+      @keyframes wind-up {
+        0%, 12%, 55%, 100% { transform: rotate(0); }
+        25% { transform: rotate(-25deg); }
+        37% { transform: rotate(18deg); }
       }
       @keyframes snow-arc {
-        0% { transform: translate(var(--throw),0) scale(.4); opacity: 0; }
-        12% { transform: translate(calc(var(--throw) * .833),-5px); opacity: 1; }
-        24% { transform: translate(calc(var(--throw) * .667),-8px); }
-        36% { transform: translate(calc(var(--throw) * .5),-9px); }
-        48% { transform: translate(calc(var(--throw) * .333),-8px); }
-        60% { transform: translate(calc(var(--throw) * .167),-5px); }
-        72% { transform: translate(0,0); opacity: 1; }
-        90%, 100% { transform: translate(0,0) scale(.25); opacity: 0; }
+        0%, 100% { transform: translate(0,-11px) scale(.25); opacity: 0; }
+        12% { transform: translate(0,-11px); opacity: 1; }
+        25% { transform: translate(calc(-3px * var(--sign)),-15px); }
+        32% { transform: translate(0,-11px); }
+        39% { transform: translate(calc(.16 * var(--flight)),-14px); }
+        46% { transform: translate(calc(.32 * var(--flight)),-15px); }
+        53% { transform: translate(calc(.48 * var(--flight)),-14.4px); }
+        60% { transform: translate(calc(.64 * var(--flight)),-12px); }
+        67% { transform: translate(calc(.8 * var(--flight)),-8px); }
+        76% { transform: translate(var(--flight),0); opacity: 1; }
+        84% { transform: translate(var(--flight),0) scale(1.55); opacity: 0; }
       }
       @keyframes snow-hit {
-        0%, 70% { background: var(--divider); box-shadow: none; transform: scaleY(1); }
-        78% { background: var(--step-ink); box-shadow: 0 0 6px var(--step-ink); transform: scaleY(1.35); }
-        100% { background: var(--step-ink); transform: scaleY(1); }
+        0%, 74%, 94%, 100% { box-shadow: 0 0 0 1px #bd800098; }
+        78% { box-shadow: 0 0 0 1px #bd800098, 0 0 8px #ffca32; transform: scaleY(1.4); }
       }
     }
     .phase-name { text-overflow: ellipsis; overflow: hidden; color: var(--text); }
@@ -519,18 +544,33 @@
       display: grid; place-items: center; z-index: 1; border-radius: 50%; text-align: center;
     }
     .stream-sphere { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    .flow-globe:not(:disabled):hover .stream-sphere { filter: brightness(1.05); }
-    .globe-winter { display: none; }
+    .flow-globe:not(:disabled):hover .globe-normal { filter: brightness(1.05); }
+    .globe-winter { display: none; overflow: visible; }
     .winter .globe-winter { display: inline; }
+    .winter .flow-globe:focus-visible { border-radius: 48% 48% 24% 24%; }
     .winter .globe-normal { display: none; }
-    .globe-snow { color: var(--flake); opacity: .82; }
-    .globe-snow.distant { opacity: .45; }
+    .winter .flow-globe {
+      height: calc(var(--orb) * 192 / 180); user-select: none;
+      --turn: 0; --lift: 0;
+    }
+    .flow-globe[data-act="shake_globe"] { touch-action: pan-y pinch-zoom; cursor: grab; }
+    .flow-globe[data-act="shake_globe"]:active { cursor: grabbing; }
+    .flow-globe > * { pointer-events: none; }
+    .globe-snow { color: white; opacity: 0; }
+    .globe-snow.far { --spin: 1; --rise: -78px; --fade: .76; stroke-width: 1.7; }
+    .globe-snow.middle { --spin: -1; --rise: -63px; --fade: .89; stroke-width: 2.5; }
+    .globe-snow.near { --spin: 1; --rise: -47px; --fade: 1; stroke-width: 3.4; }
     .globe-value {
       position: absolute; inset: 28% 5%; display: flex; flex-direction: column; align-items: center;
       justify-content: center; gap: 2.4cqi; font-weight: 550; color: var(--text); line-height: 1.15;
       background: radial-gradient(ellipse 60% 65%, var(--lens) 46%, transparent 100%);
     }
-    .winter .globe-value { inset-block: 35% 24%; }
+    .winter .globe-value {
+      inset: 11.5% 4% 63.5%; gap: .8cqi; background: none;
+    }
+    .winter .flow-globe #flowRate { font-size: clamp(10px, 71cqi / var(--digits, 3), 18cqi); }
+    .winter .flow-globe .total-rate, .winter #flowTargets { font-size: clamp(10px, 7.8cqi, 13px); }
+    .winter .flow-globe .total-rate { gap: 1.4cqi; }
     .total-rate { display: inline-flex; align-items: baseline; justify-content: center; gap: 4px; white-space: nowrap; }
     .flow-globe .total-rate, #flowTargets { font-size: 13px; font-size: clamp(11px, 8.4cqi, 14px); }
     #flowRate, #dialogRate { font-size: 32px; font-weight: 660; letter-spacing: -.04em; line-height: 1.04; }
@@ -609,15 +649,44 @@
       @keyframes stream-rare { 0%, 60% { stroke-dashoffset: 17; } 100% { stroke-dashoffset: -102; } }
     }
     @media (prefers-reduced-motion: no-preference) {
-      .winter .globe-snow { animation: globe-fall 8s linear infinite; }
-      .winter .globe-snow.distant { animation-duration: 13s; animation-delay: -3s; }
-      @keyframes globe-fall {
-        0% { transform: translate(0,0); }
-        45% { transform: translate(4px,73.8px); }
-        100% { transform: translate(0,164px); }
+      .winter .globe-winter {
+        transform-origin: 50% 68%; transition: transform .22s ease-out;
+        transform: perspective(460px) rotateY(calc(var(--turn) * 9deg)) rotateX(calc(var(--lift) * -6deg));
+      }
+      .globe-plane.back { --depth: -3; }
+      .globe-plane.cottage { --depth: 1.6; }
+      .globe-plane.evergreen { --depth: 3.8; }
+      .globe-plane.shine { --depth: -7; }
+      .winter .globe-plane {
+        transition: transform .19s ease-out;
+        transform: translate(calc(var(--turn) * var(--depth) * 1px), calc(var(--lift) * var(--depth) * .4px));
+      }
+      .winter .shaken .souvenir {
+        transform-origin: 90px 170px; animation: rock-glass .84s ease-in-out;
+      }
+      .winter .shaken .globe-snow { animation: settle 4.65s linear; }
+      .winter .shaken .middle { animation-duration: 4.1s; animation-delay: .12s; }
+      .winter .shaken .near { animation-duration: 3.45s; animation-delay: .2s; }
+      @keyframes rock-glass {
+        0%, 100% { transform: translate(0) rotate(0); }
+        13% { transform: translate(-3px,-3px) rotate(-6deg); }
+        29% { transform: translate(3px,-6px) rotate(6.5deg); }
+        45% { transform: translate(-2px,-3px) rotate(-4deg); }
+        60% { transform: translate(1px,0) rotate(2.5deg); }
+        76% { transform: translate(0,-1px) rotate(-1.3deg); }
+        90% { transform: translate(0) rotate(.55deg); }
+      }
+      @keyframes settle {
+        from { transform: translateY(4px) rotate(0) scaleY(.18); opacity: 0; }
+        7% { transform: translateY(calc(var(--rise)*.55)) rotate(calc(49deg*var(--spin))) scaleY(.76); opacity: var(--fade); }
+        17% { transform: translateY(var(--rise)) rotate(calc(118deg*var(--spin))) scaleY(1); }
+        34% { transform: translateY(calc(var(--rise)*.94)) rotate(calc(210deg*var(--spin))) scaleY(1); }
+        53% { transform: translateY(calc(var(--rise)*.71)) rotate(calc(289deg*var(--spin))) scaleY(.97); }
+        73% { transform: translateY(calc(var(--rise)*.37)) rotate(calc(340deg*var(--spin))) scaleY(.81); }
+        92% { transform: translateY(-3px) rotate(calc(359deg*var(--spin))) scaleY(.28); opacity: var(--fade); }
+        to { transform: translateY(2px) rotate(calc(360deg*var(--spin))) scaleY(.08); opacity: 0; }
       }
     }
-
     /* History and ranked targets are available on demand in the dialog. */
     #dialogReading {
       display: flex; flex: none; gap: 24px; align-items: center;
@@ -838,7 +907,7 @@
     .chest-stage { position: relative; width: 60px; height: 60px; }
     .fam-crystal-stage > *, .chest-stage > * { grid-area: 1 / 1; }
     .fam-crystal-img, .crate-3d { width: 100%; height: 100%; }
-    .fam-crystal-glyph { display: flex; justify-content: center; align-items: center; width: 25px; height: 19px; transform: translateY(-5px); font-size: 12px; font-weight: 670; letter-spacing: -.025em; color: #fff; }
+    .fam-crystal-glyph { display: flex; justify-content: center; align-items: center; width: 25px; height: 19px; transform: translateY(-5px); font-size: 12px; font-weight: 670; letter-spacing: -.025em; color: #fff; -webkit-text-stroke: 2px #35465a; paint-order: stroke fill; }
     .fam-crystal-glyph svg { width: 23px; height: 18px; }
     .fam-item { padding-inline: 0; }
     .fam-name { width: 100%; font-size: 12px; font-weight: 540; line-height: 1.25; letter-spacing: -.022em; }
@@ -1122,7 +1191,7 @@
       color:var(--text); background:var(--surface); border-color:var(--trace);
       box-shadow:0 1px 3px var(--edge);
     }
-    .theme-dark .exit-options button[aria-pressed=true] { background:#283a36; }
+    .theme-dark .exit-options button[aria-pressed=true] { background:#192d23; }
     .exit-options small { color:var(--ok); font-size:11px; font-weight:520; }
     .exit-options button:disabled { cursor:default; }
     .exit-flag { display:block; width:27px; height:18px; border-radius:3px; box-shadow:0 0 0 1px var(--edge); }
@@ -1161,7 +1230,16 @@
     .warp-sni bdi { display:inline-block; max-width:100%; font-weight:600; vertical-align:bottom; }
     #warpSniCustom { flex:1 1 12em; width:15em; min-width:0; max-width:100%; }
     #warpSniCustom[aria-invalid="true"] { border-color:var(--btn-red-fg); }
-    /* The four exit sources share one editor and one action row. */
+    /* The optional donor editor remains out of the main switching flow. */
+    #warpDonor { min-width:0; border:1px solid var(--edge); border-radius:14px; background:var(--surface); }
+    #warpDonor summary { padding:14px; cursor:pointer; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+    #warpDonor summary::marker { color:var(--muted); }
+    #warpDonor[open] { padding:0 14px 14px; }
+    #warpDonor[open] summary { margin-inline:-14px; }
+    #operaCard [data-i18n="operaRegionsHint"] { font-size:12px; line-height:1.45; margin:0; }
+    #exitWG label[for="exitFile"] { cursor:pointer; }
+    #exitWG label[for="exitFile"]:has(+ input:focus-visible) { outline:2px solid var(--focus); }
+    #exitWG label[for="exitConfig"] { font-weight:470; color:var(--muted); }
     .exit-card {
       display:grid; gap:12px; font-size:13px; min-width:0; padding-block-start:14px;
       border-block-start:1px solid var(--divider); container-type:inline-size;
@@ -1179,7 +1257,7 @@
     }
     .exit-card #warpCliState[data-ready="true"]::before { background:var(--green); }
     .exit-modes {
-      min-width:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px;
+      min-width:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px;
       background:var(--sub-bg); border:0; border-radius:11px; padding:4px;
     }
     .exit-modes label { position:relative; min-width:0; display:grid; cursor:pointer; }
@@ -1191,7 +1269,7 @@
     .exit-modes input:checked + span {
       background:var(--surface); box-shadow:0 1px 3px #0001, 0 0 0 1px var(--edge);
     }
-    .theme-dark .exit-modes input:checked + span { background:#333b49; }
+    .theme-dark .exit-modes input:checked + span { background:#2e3136; }
     .exit-modes input:focus-visible + span { outline:2px solid var(--focus); }
     .exit-modes:disabled label { cursor:default; }
     .exit-fields { display:flex; align-items:end; gap:10px; flex-wrap:wrap; min-width:0; }
@@ -1199,17 +1277,14 @@
     .exit-fields :is(input, select), .exit-editor textarea { width:100%; min-height:36px; font-size:13px; font-weight:460; }
     .exit-fields .btn { min-height:36px; }
     .exit-editor textarea { resize:vertical; min-height:92px; font-family:ui-monospace, monospace; }
-    #exitGate label { flex:1 1 235px; max-width:25rem; }
-    #exitListTime { align-self:center; margin-block-start:20px; }
     .exit-card .exit-footer { border-block-start:1px solid var(--divider); padding-block-start:12px; }
     .exit-card #warpExitStep { font-weight:570; overflow-wrap:anywhere; }
     .exit-card #warpExitStep[data-state="ok"] { color:var(--ok); }
     .exit-card #warpExitStep[data-state="error"] { color:var(--warn); }
     @container (max-width: 640px) {
-      .exit-modes { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .exit-modes { grid-template-columns:1fr; }
+      .exit-modes input + span { flex-direction:row; align-items:center; flex-wrap:wrap; gap:5px 12px; }
       .exit-modes input + span { padding:8px 9px; }
-      #exitGate label { max-width:none; }
-      #exitListTime { margin-block-start:0; }
       .exit-card :is(input, select, textarea) { font-size:16px; }
       .exit-footer .exit-actions, .exit-fields > .btn { flex:1 1 100%; }
       .exit-card :is(.inp, .sel-mini, .btn) { min-height:40px; }
@@ -1368,7 +1443,32 @@
       .rail-content { grid-row: 3; display: none; }
       .shell:has(#railToggle[aria-expanded="true"]) .rail-content { display: block; }
       .mode-switch { max-width: 410px; }
-      .expert-nav { display: none; }
+      .expert-active .nav-cluster {
+        grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: minmax(0,1fr);
+        gap: 8px; min-width: 0; position: sticky; z-index: 40;
+        inset-block-start: 0; padding-block: max(5px, env(safe-area-inset-top)) 6px;
+        background: var(--paper);
+      }
+      .expert-active .rail-head { grid-area: auto; }
+      .expert-nav {
+        display: flex; align-items: stretch; overflow-x: auto; max-width: 100%;
+        gap: 3px; padding: 3px; scrollbar-width: thin; overscroll-behavior-inline: contain;
+        background: var(--surface); border: 1px solid var(--edge); border-radius: 13px;
+      }
+      .expert-nav .nav-item, .expert-nav .nav-item[data-tab="d2k"] {
+        display: flex; flex: 1 0 auto; width: auto; min-height: 38px; font-size: 13px; font-weight: 570;
+        justify-content: center; gap: 5px; padding: 6px 9px; white-space: nowrap; color: var(--muted);
+      }
+      .expert-nav .nav-item.active { color: var(--text); background: var(--sub-bg); box-shadow: inset 0 0 0 1px var(--edge); }
+      .expert-nav .nav-item:focus-visible { outline-offset: -2px; }
+      .expert-nav .nav-short { display: inline; }
+      .expert-nav .nav-long, .expert-nav #navD2kMode { display: none; }
+      .expert-active .shell { padding-bottom: calc(var(--inset) + env(safe-area-inset-bottom, 0px)); }
+      html:has(.expert-active) {
+        scroll-padding-block-start: calc(104px + env(safe-area-inset-top, 0px));
+        scroll-padding-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
+      }
+      .expert-active .toast { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
       .overview-heading, #expertTitleWrap { grid-column: 1; grid-row: 4; }
       .overview-heading { align-self: center; gap: 3px 8px; }
       .top-actions { grid-column: 2; grid-row: 4; justify-self: end; }
@@ -1385,15 +1485,6 @@
       .fam-grid { row-gap: 11px; }
       .d2k-split { padding-bottom: 6px; }
       .object-toolbar .find-target { margin-inline-start: auto; }
-      .expert-active .shell { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
-      html:has(.expert-active) { scroll-padding-block-end: calc(76px + env(safe-area-inset-bottom)); }
-      .expert-active .mobile-dock {
-        display: flex; align-items: stretch; justify-content: space-around; position: fixed;
-        bottom: 0; inset-inline: 0; z-index: 9; border-radius: 0;
-        padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
-      }
-      .dock-btn { flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 4px; border-radius: 8px; font-size: 11px; color: var(--muted); min-width: 0; min-height: 50px; }
-      .expert-active .toast { bottom: 82px; }
       .grid-5 { grid-template-columns: repeat(3, minmax(0,1fr)); }
       .grid-3 { grid-template-columns: repeat(2, minmax(0,1fr)); }
       .kpi { padding-inline: 12px; }
@@ -1461,7 +1552,8 @@
       .crates-grid { grid-template-columns: repeat(auto-fill,minmax(89px,1fr)); }
       .traffic-name, .traffic-name strong { font-size: 13px; }
       .sc-overlay { padding: 9px; }
-      .dock-btn { min-width: 0; flex: 1; padding-inline: 2px; }
+      .expert-nav .nav-item .ico { display: none; }
+      .expert-nav .nav-item, .expert-nav .nav-item[data-tab="d2k"] { font-size: 12px; padding-inline: 5px; }
       .sc-foot .btn { flex: 1 1 110px; }
       .sc-row .btn { max-width: 100%; }
       #scModal .sc-head { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
@@ -1547,25 +1639,27 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.6.3</span>
+        <span id="fsrVersion" dir="ltr">v0.6.4</span>
       </div>
-      <div class="rail-head">
-        <div class="mode-switch">
-          <span id="segThumb" aria-hidden="true"></span>
-          <button id="btnAuto" data-act="mode" data-v1="auto" aria-pressed="true" data-i18n="autopilot">Автопилот</button>
-          <button id="btnExpert" data-act="mode" data-v1="expert" aria-pressed="false" data-i18n="expert">Эксперт</button>
+      <div class="nav-cluster">
+        <div class="rail-head">
+          <div class="mode-switch">
+            <span id="segThumb" aria-hidden="true"></span>
+            <button id="btnAuto" data-act="mode" data-v1="auto" aria-pressed="true" data-i18n="autopilot">Автопилот</button>
+            <button id="btnExpert" data-act="mode" data-v1="expert" aria-pressed="false" data-i18n="expert">Эксперт</button>
+          </div>
+          <button id="railToggle" data-act="toggle_modules" aria-controls="railContent" aria-expanded="false">
+            <svg aria-hidden="true" class="ico"><use href="#ic-settings"/></svg><span data-i18n="modulesShort">Модули</span><svg aria-hidden="true" class="ico"><use href="#ic-down"/></svg>
+          </button>
         </div>
-        <button id="railToggle" data-act="toggle_modules" aria-controls="railContent" aria-expanded="false">
-          <svg aria-hidden="true" class="ico"><use href="#ic-settings"/></svg><span data-i18n="modulesShort">Модули</span><svg aria-hidden="true" class="ico"><use href="#ic-down"/></svg>
-        </button>
+        <nav id="expertNav" class="expert-nav hidden">
+          <button class="nav-item" data-act="expert_tab" data-tab="d2k"><svg aria-hidden="true" class="ico"><use href="#ic-layers"/></svg><span class="nav-long" data-i18n="engine">Движок D2K</span><span class="nav-short" dir="ltr">D2K</span><span id="navD2kMode"></span></button>
+          <button class="nav-item" data-act="expert_tab" data-tab="groups"><svg aria-hidden="true" class="ico"><use href="#ic-groups"/></svg><span class="nav-long" data-i18n="groupsRoutes">Группы и маршруты</span><span class="nav-short" data-i18n="groups">Группы</span></button>
+          <button class="nav-item" data-act="expert_tab" data-tab="smartdns"><svg aria-hidden="true" class="ico"><use href="#ic-server"/></svg><span class="nav-long">DNS / SmartDNS</span><span class="nav-short" dir="ltr">DNS</span></button>
+          <button class="nav-item" data-act="expert_tab" data-tab="logs"><svg aria-hidden="true" class="ico"><use href="#ic-logs"/></svg><span class="nav-long" data-i18n="eventLog">Журнал событий</span><span class="nav-short" data-i18n="navLog">Журнал</span></button>
+          <button class="nav-item" data-act="expert_tab" data-tab="expert"><svg aria-hidden="true" class="ico"><use href="#ic-settings"/></svg><span class="nav-long" data-i18n="transport">Транспорт и лимиты</span><span class="nav-short" data-i18n="navTransport">Транспорт</span></button>
+        </nav>
       </div>
-      <nav id="expertNav" class="expert-nav hidden">
-        <button class="nav-item" data-act="expert_tab" data-tab="d2k"><svg aria-hidden="true" class="ico"><use href="#ic-layers"/></svg><span data-i18n="engine">Движок D2K</span><span id="navD2kMode"></span></button>
-        <button class="nav-item" data-act="expert_tab" data-tab="groups"><svg aria-hidden="true" class="ico"><use href="#ic-groups"/></svg><span data-i18n="groupsRoutes">Группы и маршруты</span></button>
-        <button class="nav-item" data-act="expert_tab" data-tab="smartdns"><svg aria-hidden="true" class="ico"><use href="#ic-server"/></svg><span>DNS / SmartDNS</span></button>
-        <button class="nav-item" data-act="expert_tab" data-tab="logs"><svg aria-hidden="true" class="ico"><use href="#ic-logs"/></svg><span data-i18n="eventLog">Журнал событий</span></button>
-        <button class="nav-item" data-act="expert_tab" data-tab="expert"><svg aria-hidden="true" class="ico"><use href="#ic-settings"/></svg><span data-i18n="transport">Транспорт и лимиты</span></button>
-      </nav>
 
       <div id="railContent" class="rail-content">
         <section class="module-list">
@@ -1789,29 +1883,41 @@
               <div class="stream-map" role="group" data-i18n-aria-label="flowMapHint" data-i18n-title="flowMapHint">
                 <button id="flowGlobe" type="button" class="flow-globe" data-act="open_flows" aria-haspopup="dialog"
                   aria-controls="flowsModal" data-i18n-title="allFlows" disabled>
-                  <svg class="stream-sphere" viewBox="0 0 164 164" aria-hidden="true">
-                    <use href="#flow-orb"/>
-                    <use class="globe-normal" href="#optical-core"/>
-                    <g class="globe-winter" clip-path="url(#globe-clip)">
-                      <use href="#globe-tree"/>
-                      <g clip-path="url(#snow-border)">
-                        <g class="globe-snow">
-                          <use href="#snow-crystals" y="-164"/><use href="#snow-crystals"/>
+                  <svg class="stream-sphere globe-normal" viewBox="0 0 164 164" aria-hidden="true">
+                    <use href="#flow-orb"/><use href="#optical-core"/><use href="#sphere-highlights"/>
+                  </svg>
+                  <svg class="stream-sphere globe-winter" viewBox="0 0 180 192" aria-hidden="true">
+                    <ellipse cx="90" cy="183" rx="82" ry="9" fill="url(#winter-shade)"/>
+                    <g class="souvenir">
+                      <circle cx="90" cy="84" r="82" fill="url(#winter-dome)" stroke="url(#sphere-lip)" stroke-width="1.5"/>
+                      <g clip-path="url(#globe-clip)">
+                        <g class="globe-plane back">
+                          <use href="#winter-hills"/>
+                          <path fill="none" stroke="var(--flake)" stroke-width="1.85" stroke-linecap="round" opacity=".82"
+                            d="M30 55h.1M20 74h.1M52 25h.1M71 19h.1M43 78h.1M102 86h.1M115 20h.1M149 50h.1M159 73h.1M145 88h.1M135 74h.1M32 92h.1M98 101h.1M139 95h.1"/>
                         </g>
-                        <g transform="translate(164 0) scale(-1 1)">
-                          <g class="globe-snow distant">
-                            <use href="#snow-crystals" y="-164"/><use href="#snow-crystals"/>
+                        <use href="#winter-bank"/>
+                        <use class="globe-plane cottage" href="#winter-cottage"/>
+                        <use class="globe-plane evergreen" href="#globe-tree" y="2"/>
+                        <use href="#winter-foreground"/>
+                        <g clip-path="url(#snow-border)">
+                          <g transform="translate(90 133)" class="snow-bed">
+                            <use class="globe-snow far" href="#snow-crystals"/>
+                            <use class="globe-snow middle" href="#snow-crystals"/>
+                            <use class="globe-snow near" href="#snow-crystals"/>
                           </g>
                         </g>
+                        <use class="globe-plane shine" href="#globe-shine"/>
                       </g>
+                      <use href="#globe-rim"/>
+                      <use href="#winter-plinth"/>
                     </g>
-                    <use href="#sphere-highlights"/>
                   </svg>
                   <span class="globe-value">
                     <span class="total-rate"><bdi id="flowRate" dir="ltr">—</bdi><span data-i18n="globeRateUnit">кБ/с</span></span>
                     <span id="flowTargets">—</span>
                   </span>
-                  <span class="sr-only" data-i18n="allFlows">Все потоки</span>
+                  <span class="sr-only" id="globeHint" data-i18n="allFlows">Все потоки</span>
                 </button>
                 <svg class="stream-lines" viewBox="0 0 240 180" preserveAspectRatio="none" aria-hidden="true">
                   <g class="lane moving" data-state="moving">
@@ -2084,7 +2190,7 @@
                 <button class="btn btn-green" style="margin-top:8px;" onclick="savePreset('exclude_clients')" data-i18n="saveExcluded">Сохранить exclude_clients.list</button>
               </div>
               <div style="grid-column:1/-1">
-                <label for="edGeo"><strong><bdi>geo_exit.list</bdi></strong> · <span data-i18n="foreignTitle">Зарубежный выход (обход геоблока)</span></label>
+                <label for="edGeo"><strong><bdi>geo_exit.list</bdi></strong> · <span data-i18n="foreignTitle">Зарубежный выход (Opera поверх WARP)</span></label>
                 <p class="muted" id="edGeoHint" data-i18n="geoEditor">По одному домену в строке, без пути и https://. До 32 доменов. Удалите строку, чтобы убрать сайт из списка.</p>
                 <textarea id="edGeo" dir="ltr" class="preset-ed" aria-describedby="edGeoHint" spellcheck="false" disabled></textarea>
                 <button type="button" class="btn btn-green" style="margin-top:8px;" id="saveGeo" data-act="save_geo" data-i18n="saveGeo" disabled>Сохранить geo_exit.list</button>
@@ -2132,6 +2238,7 @@
             </div>
           </div>
 
+          <div id="dnsForeign" class="sub-pill warn-txt" hidden role="status"></div>
           <div class="grid-3" style="font-size:12.5px;">
             <button type="button" id="sdMode-external" class="prof-card" onclick="selectSdnsMode('external')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="externalDns">Внешний DNS</strong><span class="pill-mini ok-txt" style="background:var(--btn-green-bg);">AdGuard</span></div>
@@ -2268,91 +2375,10 @@
             </div>
           </section>
 
-          <section id="warpExitCard" class="exit-card" aria-labelledby="warpExitHeading">
-            <div class="exit-row">
-              <div class="exit-actions">
-                <h3 id="warpExitHeading">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
-                  </svg>
-                  <span data-i18n="warpExitHeading">Страна выхода WARP</span>
-                </h3>
-                <span class="exit-current" id="warpExitLive" hidden>
-                  <span data-i18n="exitNow">Сейчас</span><bdi id="warpExitActual" dir="ltr"></bdi>
-                </span>
-              </div>
-              <div class="exit-actions">
-                <span id="warpCliState" role="status"></span>
-                <button type="button" id="warpCliInstall" class="btn btn-sm" data-act="warp_cli_install" disabled hidden data-i18n="exitInstall">Установить warp-cli</button>
-              </div>
-            </div>
-            <fieldset id="warpExitModes" class="exit-modes" disabled>
-              <legend class="sr-only" data-i18n="exitSource">Способ подключения</legend>
-              <label>
-                <input class="sr-only" id="exitMode-auto" type="radio" name="warpExit" value="auto" checked>
-                <span><b data-i18n="exitAuto">Обычный WARP</b><small data-i18n="exitNearest">Ближайший узел</small></span>
-              </label>
-              <label>
-                <input class="sr-only" id="exitMode-vpngate" type="radio" name="warpExit" value="vpngate">
-                <span><b>VPN Gate</b><small data-i18n="exitFree">Бесплатный каталог стран</small></span>
-              </label>
-              <label>
-                <input class="sr-only" id="exitMode-wg" type="radio" name="warpExit" value="wg">
-                <span><b>WireGuard</b><small data-i18n="exitOwn">Свой конфиг .conf</small></span>
-              </label>
-              <label>
-                <input class="sr-only" id="exitMode-socks5" type="radio" name="warpExit" value="socks5">
-                <span><b>SOCKS5</b><small data-i18n="exitUDP">Свой прокси с UDP</small></span>
-              </label>
-            </fieldset>
-            <div id="exitGate" class="exit-fields" hidden>
-              <label for="exitCountry"><span data-i18n="exitCountry">Страна</span>
-                <select id="exitCountry" class="sel-mini" disabled></select>
-              </label>
-              <button type="button" class="btn" id="exitRefresh" data-act="warp_countries" disabled data-i18n="exitRefresh">Обновить список стран</button>
-              <small id="exitListTime" class="muted" hidden></small>
-            </div>
-            <label class="exit-editor" id="exitWG" hidden>
-              <span data-i18n="exitPaste">Вставьте содержимое файла WireGuard .conf</span>
-              <textarea class="inp" id="exitConfig" rows="4" dir="ltr" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" maxlength="15000" disabled></textarea>
-            </label>
-            <div id="exitSocks" class="exit-fields" hidden>
-              <label><span data-i18n="exitAddress">IPv4 и порт</span>
-                <input class="inp" id="exitAddress" dir="ltr" placeholder="192.0.2.1:1080" spellcheck="false" autocomplete="off" maxlength="21" disabled>
-              </label>
-              <label><span data-i18n="exitUser">Логин (необязательно)</span>
-                <input class="inp" id="exitUser" dir="auto" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="255" disabled>
-              </label>
-              <label><span data-i18n="exitPassword">Пароль (необязательно)</span>
-                <input class="inp" id="exitPassword" type="password" dir="ltr" autocomplete="new-password" maxlength="255" disabled>
-              </label>
-            </div>
-            <div id="exitSaved" class="exit-row" hidden>
-              <span id="exitSavedText"></span>
-              <button type="button" class="btn btn-sm btn-danger" id="exitDelete" data-act="warp_donor_delete" data-i18n="exitDelete" disabled>Удалить</button>
-            </div>
-            <p id="warpExitHint" class="muted"></p>
-            <div class="exit-row exit-footer">
-              <div class="exit-actions" id="exitFallbackRow">
-                <label for="exitFallback" data-i18n="exitFallback">При сбое</label>
-                <select class="sel-mini" id="exitFallback" disabled>
-                  <option value="usque" data-i18n="exitRegular">Обычный WARP (usque)</option>
-                  <option value="opera" id="exitOpera" data-i18n="exitOpera">Opera Proxy</option>
-                </select>
-              </div>
-              <div class="exit-actions">
-                <button type="button" class="btn" id="warpExitTest" data-act="warp_exit_test" data-i18n="exitTest" disabled>Проверить выход</button>
-                <button type="button" class="btn btn-primary" id="warpExitApply" data-act="warp_exit_apply" data-i18n="exitApply" disabled>Применить к туннелю</button>
-              </div>
-            </div>
-            <p id="warpExitStep" role="status" aria-atomic="true" hidden></p>
-            <p id="exitSafety" class="muted" data-i18n="exitSafety">Если панель не подтвердит связь за 60 секунд, FSR вернёт прежние настройки.</p>
-          </section>
-
           <section id="operaCard" tabindex="-1" class="sub-pill opera-card" aria-labelledby="operaHeading">
             <div class="exit-lead">
               <div class="opera-copy">
-                <h3 id="operaHeading" data-i18n="foreignTitle">Зарубежный выход (обход геоблока)</h3>
+                <h3 id="operaHeading" data-i18n="foreignTitle">Зарубежный выход (Opera поверх WARP)</h3>
                 <span id="operaStatus" role="status" data-i18n="loading">Загрузка...</span>
               </div>
               <div class="exit-power">
@@ -2370,11 +2396,11 @@
                     <svg class="exit-flag" viewBox="0 0 30 20" aria-hidden="true"><path fill="#ae1c28" d="M0 0h30v20H0z"/><path fill="#fff" d="M0 6.67h30v6.67H0z"/><path fill="#21468b" d="M0 13.33h30V20H0z"/></svg>
                     <span data-i18n="operaEU">Европа (NL)</span>
                   </button>
-                  <button type="button" id="operaRegionAM" data-act="opera_region" data-v1="AM" aria-pressed="false" disabled>
+                  <button type="button" id="operaRegionAM" data-act="opera_region" data-v1="AM" aria-pressed="false" disabled hidden>
                     <svg class="exit-flag" viewBox="0 0 30 20" aria-hidden="true"><path fill="#fff" d="M0 0h30v20H0z"/><path stroke="#b22234" stroke-width="1.54" d="M0 .77h30M0 3.85h30M0 6.92h30M0 10h30M0 13.08h30M0 16.15h30M0 19.23h30"/><path fill="#3c3b6e" d="M0 0h13v10.77H0z"/><path stroke="white" stroke-width="1.2" stroke-dasharray="1.2 1.2" d="M1 2h11M2 4h10M1 6h11M2 8h10"/></svg>
                     <span data-i18n="operaAM">США (US)</span>
                   </button>
-                  <button type="button" id="operaRegionAS" data-act="opera_region" data-v1="AS" aria-pressed="false" disabled>
+                  <button type="button" id="operaRegionAS" data-act="opera_region" data-v1="AS" aria-pressed="false" disabled hidden>
                     <svg class="exit-flag" viewBox="0 0 30 20" aria-hidden="true"><path fill="#fff" d="M0 0h30v20H0z"/><path fill="#df1235" d="M0 0h30v10H0z"/><path fill="#fff" d="M7 1.4a3.8 3.8 0 1 0 0 7.2 4.2 4.2 0 0 1 0-7.2"/><path stroke="#fff" stroke-width="1.2" stroke-linecap="round" d="M8.5 2.6h.1M6.5 4.3h.1M10.5 4.3h.1M7.2 6.5h.1M9.8 6.5h.1"/></svg>
                     <span data-i18n="operaAS">Азия (SG)</span>
                   </button>
@@ -2391,6 +2417,7 @@
                 </div>
               </div>
             </div>
+            <p class="muted" data-i18n="operaRegionsHint" hidden>Европа (NL) — основной стабильный регион. США и Азия зависят от доступности серверов Opera.</p>
             <div class="exit-summary">
               <div>
                 <div id="operaMode" hidden></div>
@@ -2418,6 +2445,83 @@
               <p class="muted" data-i18n="geoBackupHint">Если WARP недоступен, Opera подключается напрямую и обслуживает все группы. После восстановления вернётся выбранный режим.</p>
             </details>
           </section>
+
+          <details id="warpDonor">
+            <summary data-i18n="customDonor">Свой донор для WARP (WireGuard / SOCKS5 · для опытных)</summary>
+            <section id="warpExitCard" class="exit-card" aria-labelledby="warpExitHeading">
+              <div class="exit-row">
+                <div class="exit-actions">
+                  <h3 id="warpExitHeading">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+                    </svg>
+                    <span data-i18n="warpExitHeading">Страна выхода WARP</span>
+                  </h3>
+                  <span class="exit-current" id="warpExitLive" hidden>
+                    <span data-i18n="exitNow">Сейчас</span><bdi id="warpExitActual" dir="ltr"></bdi>
+                  </span>
+                </div>
+                <div class="exit-actions">
+                  <span id="warpCliState" role="status"></span>
+                  <button type="button" id="warpCliInstall" class="btn btn-sm" data-act="warp_cli_install" disabled hidden data-i18n="exitInstall">Установить warp-cli</button>
+                </div>
+              </div>
+              <fieldset id="warpExitModes" class="exit-modes" disabled>
+                <legend class="sr-only" data-i18n="exitSource">Способ подключения</legend>
+                <label>
+                  <input class="sr-only" id="exitMode-auto" type="radio" name="warpExit" value="auto" checked>
+                  <span><b data-i18n="exitAuto">Обычный WARP</b><small data-i18n="exitNearest">Ближайший узел</small></span>
+                </label>
+                <label>
+                  <input class="sr-only" id="exitMode-wg" type="radio" name="warpExit" value="wg">
+                  <span><b>WireGuard</b><small data-i18n="exitOwn">Свой конфиг .conf</small></span>
+                </label>
+                <label>
+                  <input class="sr-only" id="exitMode-socks5" type="radio" name="warpExit" value="socks5">
+                  <span><b>SOCKS5</b><small data-i18n="exitUDP">Свой прокси с UDP</small></span>
+                </label>
+              </fieldset>
+              <div class="exit-editor" id="exitWG" hidden>
+                <div class="exit-actions">
+                  <label class="btn btn-sm" for="exitFile" data-i18n="exitChooseFile">Выбрать файл .conf</label>
+                  <input class="sr-only" id="exitFile" type="file" accept=".conf,.wg,text/plain" disabled>
+                  <label for="exitConfig" data-i18n="exitPaste">или вставьте содержимое конфигурации WireGuard</label>
+                </div>
+                <textarea class="inp" id="exitConfig" rows="4" dir="ltr" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" maxlength="15000" disabled></textarea>
+              </div>
+              <div id="exitSocks" class="exit-fields" hidden>
+                <label><span data-i18n="exitAddress">IPv4 и порт</span>
+                  <input class="inp" id="exitAddress" dir="ltr" placeholder="192.0.2.1:1080" spellcheck="false" autocomplete="off" maxlength="21" disabled>
+                </label>
+                <label><span data-i18n="exitUser">Логин (необязательно)</span>
+                  <input class="inp" id="exitUser" dir="auto" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="255" disabled>
+                </label>
+                <label><span data-i18n="exitPassword">Пароль (необязательно)</span>
+                  <input class="inp" id="exitPassword" type="password" dir="ltr" autocomplete="new-password" maxlength="255" disabled>
+                </label>
+              </div>
+              <div id="exitSaved" class="exit-row" hidden>
+                <span id="exitSavedText"></span>
+                <button type="button" class="btn btn-sm btn-danger" id="exitDelete" data-act="warp_donor_delete" data-i18n="exitDelete" disabled>Удалить</button>
+              </div>
+              <p id="warpExitHint" class="muted"></p>
+              <div class="exit-row exit-footer">
+                <div class="exit-actions" id="exitFallbackRow">
+                  <label for="exitFallback" data-i18n="exitFallback">При сбое</label>
+                  <select class="sel-mini" id="exitFallback" disabled>
+                    <option value="usque" data-i18n="exitRegular">Обычный WARP (usque)</option>
+                    <option value="opera" id="exitOpera" data-i18n="exitOpera">Opera Proxy</option>
+                  </select>
+                </div>
+                <div class="exit-actions">
+                  <button type="button" class="btn" id="warpExitTest" data-act="warp_exit_test" data-i18n="exitTest" disabled>Проверить выход</button>
+                  <button type="button" class="btn btn-primary" id="warpExitApply" data-act="warp_exit_apply" data-i18n="exitApply" disabled>Применить к туннелю</button>
+                </div>
+              </div>
+              <p id="warpExitStep" role="status" aria-atomic="true" hidden></p>
+              <p id="exitSafety" class="muted" data-i18n="exitSafety">Если панель не подтвердит связь за 60 секунд, FSR вернёт прежние настройки.</p>
+            </section>
+          </details>
         </div>
 
         <div class="glass panel-card">
@@ -2486,14 +2590,6 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom Navigation Dock (visible only in Expert mode on <1024px — 5 expert tabs) -->
-  <nav id="mobileDock" class="mobile-dock glass">
-    <button class="dock-btn active" data-tab="d2k" data-act="expert_tab"><svg aria-hidden="true" class="ico"><use href="#ic-layers"/></svg><span>D2K</span></button>
-    <button class="dock-btn" data-tab="groups" data-act="expert_tab"><svg aria-hidden="true" class="ico"><use href="#ic-groups"/></svg><span data-i18n="groups">Группы</span></button>
-    <button class="dock-btn" data-tab="smartdns" data-act="expert_tab"><svg aria-hidden="true" class="ico"><use href="#ic-server"/></svg><span>DNS</span></button>
-    <button class="dock-btn" data-tab="logs" data-act="expert_tab"><svg aria-hidden="true" class="ico"><use href="#ic-logs"/></svg><span data-i18n="logs">Логи</span></button>
-    <button class="dock-btn" data-tab="expert" data-act="expert_tab"><svg aria-hidden="true" class="ico"><use href="#ic-settings"/></svg><span data-i18n="limits">Лимиты</span></button>
-  </nav>
 
   <!-- Add Rule / Bulk List / LAN Device Picker Modal (#5 & #6) -->
   <div id="addRuleModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="addRuleTitle" onclick="if(event.target===this)closeAddRuleModal()">
@@ -3277,7 +3373,8 @@
         const counts = renderStreamMap(overviewMap, flows, reason);
         syncWaves();
         $("flowTargets").textContent = targetCaption(counts.total);
-        $("flowGlobe").disabled = $("flowPill").disabled = !!reason;
+        $("flowPill").disabled = !!reason;
+        $("flowGlobe").disabled = !!reason && $("flowGlobe").dataset.act === "open_flows";
         $("flowNotice").hidden = !reason;
         $("flowNotice").textContent = reason;
         if ($("flowsModal").classList.contains("open")) renderFlows(flows, reason);
@@ -3612,7 +3709,8 @@
         $("sdDoh").hidden = !(local && cfg.smartdns_doh_enabled);
         $("sdGames").hidden = !(local && cfg.smartdns_gaming_enabled);
         $("sdScope").hidden = !$("sdAi").hidden || !$("sdDoh").hidden || !$("sdGames").hidden;
-        $("sdScope").textContent = !mode ? "—" : t(local ? "kpiNoOptions" : "kpiLocalOff");
+        $("sdScope").textContent = cfg.smartdns_socket === "foreign" ? t("dnsOccupied", cfg.smartdns_port) :
+          !mode ? "—" : t(local ? "kpiNoOptions" : "kpiLocalOff");
       }
 
       // The router reports 15 individual checks. Group the related checks by
@@ -3755,8 +3853,6 @@
         renderEngine(d2k, unavailable);
         const searches = unavailable ? [] : (d2k.searches || []);
         const box = $("d2kSearchesBox"), count = $("searchCountLbl");
-        count.textContent = unavailable ? "" : t("activeSearches", searches.length);
-        count.classList.toggle("active", searches.some(s => Number(s.step) < 6));
         const signature = JSON.stringify([document.documentElement.lang, unavailable,
           searches.map(s => [s.target, s.proto, s.family, s.since])]);
         if (searchSignature !== signature) {
@@ -3781,6 +3877,9 @@
                   ${Number.isFinite(Date.parse(s.since)) ? `<span class="search-timer"><bdi dir="ltr" data-since="${esc(s.since)}"></bdi></span>` : ""}
                 </div>
                 <div class="search-progress">
+                  <svg class="snowman" viewBox="0 0 40 40" aria-hidden="true">
+                    <use href="#thrower"/><use class="throw-arm" href="#throw-mitten"/>
+                  </svg>
                   <div class="step-track" role="progressbar" aria-label="${esc(s.target)}" aria-valuemin="1" aria-valuemax="7">
                     ${STEP_NAMES.map(() => "<i></i>").join("")}
                   </div>
@@ -3798,9 +3897,11 @@
               </article>`).join("");
           }
         }
+        let active = 0;
         searches.forEach((s, index) => {
           const row = box.children[index];
           const step = Math.min(6, Math.max(0, Math.floor(Number(s.step) || 0)));
+          if (step > 0 && step < 6) active++;
           const track = row.querySelector(".step-track");
           if (track.dataset.step !== String(step)) {
             track.dataset.step = step;
@@ -3817,6 +3918,8 @@
           row.querySelector(".attempts").textContent = s.attempts ?? "—";
           row.querySelector(".probes").textContent = s.probes ?? "—";
         });
+        count.textContent = unavailable ? "" : t("activeSearches", active);
+        count.classList.toggle("active", active > 0);
         syncSearchTimer();
       }
 
@@ -3939,12 +4042,12 @@
         $("warpSniCustom").setAttribute("aria-invalid", "false");
       });
 
-      const exitModes = ["auto", "vpngate", "wg", "socks5"];
-      const exitDraft = { mode: "auto", country: "", fallback: "usque", dirty: false };
+      const exitModes = ["auto", "wg", "socks5"];
+      const exitDraft = { mode: "auto", fallback: "usque", dirty: false };
       const exitSecrets = ["exitConfig", "exitAddress", "exitUser", "exitPassword"];
       const exitErrors = {
         missing_cli: "exitNeedCLI", missing_donor: "exitBad", bad_exit: "exitBad", donor_active: "exitSwitchFirst",
-        catalog_unavailable: "exitCatalogDown", no_servers: "exitNoServers", donor_failed: "exitDonorFailed",
+        catalog_unavailable: "exitLegacy", no_servers: "exitLegacy", donor_failed: "exitDonorFailed",
         migration_failed: "exitMigrationFailed", country_mismatch: "exitMismatch", trace_failed: "exitTraceFailed",
         timeout: "exitTimeout", tun_failed: "exitTunFailed", peer_mismatch: "exitPinFailed", disconnected: "exitLost",
         fallback_failed: "exitRecoveryFailed", fallback_disabled: "exitAllowOpera", connection_failed: "apiWarpExit",
@@ -3954,12 +4057,14 @@
         updater_busy: "apiUpdaterBusy", busy: "apiUpdaterBusy", unmanaged: "apiFsrManaged", updater_missing: "apiUpdaterMissing"
       };
       const exitTasks = {
-        warp_cli_install: "exitInstalling", warp_countries: "exitFetching",
+        warp_cli_install: "exitInstalling",
         warp_exit_test: "exitChecking", warp_exit_apply: "exitConnecting", warp_donor_delete: "applying"
       };
-      let exitList = null, exitNotice = null, exitOptions = "";
+      let exitNotice = null, fileRevision = 0;
 
       function clearExitSecrets() {
+        ++fileRevision;
+        $("exitFile").value = "";
         exitSecrets.forEach(id => { $(id).value = ""; });
       }
       function exitError(code) {
@@ -3972,39 +4077,18 @@
         return (mode === "wg" && info.wg_saved === true) || (mode === "socks5" && info.socks_saved === true);
       }
 
-      function renderExitCountries() {
-        const select = $("exitCountry"), lang = document.documentElement.lang;
-        const countries = exitList?.countries || [];
-        const signature = lang + ":" + JSON.stringify(countries) + ":" + exitDraft.country;
-        if (exitOptions === signature) return;
-        exitOptions = signature;
-        let names;
-        try { names = new Intl.DisplayNames([lang], { type: "region" }); } catch (_) {}
-        const rows = countries.map(({ cc, count }) => {
-          const name = names?.of(cc) || cc;
-          const label = name === cc ? cc + " (" + count + ")" : t("exitCountryCount", cc, name, count);
-          return `<option value="${cc}">${esc(label)}</option>`;
-        });
-        if (/^[A-Z]{2}$/.test(exitDraft.country) && !countries.some(x => x.cc === exitDraft.country)) {
-          if (exitList && countries.length) exitDraft.country = "";
-          else rows.unshift(`<option value="${exitDraft.country}">${exitDraft.country}</option>`);
-        }
-        select.innerHTML = `<option value="">${esc(t("exitChoose"))}</option>` + rows.join("");
-        select.value = exitDraft.country;
-      }
-
       function renderExit(u, external, locked) {
         const info = lastStatus.warp_exit || {};
         if (external) { clearExitSecrets(); exitDraft.dirty = false; exitNotice = null; }
         if (info.wg_saved && $("exitConfig").value) $("exitConfig").value = "";
         if (info.socks_saved) exitSecrets.slice(1).forEach(id => { if ($(id).value) $(id).value = ""; });
         if (!exitDraft.dirty) {
-          exitDraft.mode = exitModes.includes(info.mode) ? info.mode : "auto";
-          exitDraft.country = /^[A-Z]{2}$/.test(info.country) ? info.country : "";
+          // An older source can remain active until an explicit replacement is applied.
+          exitDraft.mode = exitModes.includes(info.mode) ? info.mode : info.mode ? "" : "auto";
           exitDraft.fallback = info.fallback === "opera" ? "opera" : "usque";
         }
         const mode = exitDraft.mode, saved = exitIsSaved(mode, info);
-        const ordinary = mode === "auto", gate = mode === "vpngate";
+        const ordinary = mode === "auto";
         const installed = info.installed === true || u.warp_cli === true;
         const block = external || locked;
         const opera = Number(lastStatus.opera?.auto_fallback) === 1;
@@ -4018,36 +4102,27 @@
         $("warpCliInstall").disabled = block || installed;
         $("warpExitModes").disabled = block;
         exitModes.forEach(value => { $("exitMode-" + value).checked = value === mode; });
-        $("exitGate").hidden = !gate || external;
-        if (gate) renderExitCountries();
-        $("exitRefresh").disabled = block;
-        $("exitCountry").disabled = block || !exitList?.countries.length;
         $("exitWG").hidden = mode !== "wg" || saved || external;
         $("exitSocks").hidden = mode !== "socks5" || saved || external;
         exitSecrets.forEach(id => { $(id).disabled = block || saved || mode !== (id === "exitConfig" ? "wg" : "socks5"); });
         $("exitSaved").hidden = !saved || external;
         $("exitSavedText").textContent = t(mode === "wg" ? "exitSavedWG" : "exitSavedSocks");
         $("exitDelete").disabled = block || mode === info.mode || !saved;
-        $("exitFallbackRow").hidden = ordinary || external;
+        $("exitFallbackRow").hidden = !mode || ordinary || external;
         $("exitFallback").value = exitDraft.fallback;
         $("exitFallback").disabled = block;
         $("exitOpera").disabled = !opera;
         $("exitFallback").title = opera ? "" : t("exitAllowOpera");
-        const missing = gate && !exitDraft.country;
-        $("warpExitTest").disabled = block || !installed || missing;
-        $("warpExitApply").disabled = block || (!ordinary && !installed) || missing;
+        $("exitFile").disabled = $("exitConfig").disabled;
+        $("warpExitTest").disabled = block || !installed || !mode;
+        $("warpExitApply").disabled = block || (!ordinary && !installed) || !mode;
         $("exitSafety").hidden = external;
-        $("exitListTime").hidden = !gate || !exitList?.time;
 
         const hints = [];
         if (external) hints.push(t("apiFsrManaged"));
+        else if (!mode) hints.push(t("exitLegacy"));
         else {
-          if (gate) {
-            $("exitListTime").textContent = exitList?.time ? t("exitListTime",
-              new Date(exitList.time * 1000).toLocaleString(document.documentElement.lang,
-                {day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"})) : "";
-            hints.push(t("exitFreeHint"));
-          } else if (saved && mode === info.mode) hints.push(t("exitSwitchFirst"));
+          if (saved && mode === info.mode) hints.push(t("exitSwitchFirst"));
           else if (!saved && !ordinary) hints.push(t(mode === "wg" ? "exitWGHint" : "exitSocksHint"), t("exitSecretHint"));
           hints.push(t(ordinary ? "exitOrdinaryHint" : "exitHint"));
         }
@@ -4060,7 +4135,7 @@
           const backup = lastStatus.active_tunnel === "opera0" ? "Opera Proxy" :
             lastStatus.active_tunnel === "usque0" && !info.active && ready ? "usque" : "";
           notice = { key: exitError(info.reason), state: "error", suffix: backup ? t("exitRecovery", backup) : "" };
-        } else if (!external && !installed && !ordinary && !notice) notice = { key: "exitNeedCLI" };
+        } else if (!external && mode && !installed && !ordinary && !notice) notice = { key: "exitNeedCLI" };
         step.hidden = !notice;
         step.dataset.state = notice?.state || "";
         step.textContent = notice ? [t(notice.key, ...(notice.args || [])), notice.suffix].filter(Boolean).join(" ") : "";
@@ -4076,22 +4151,37 @@
         clearExitSecrets();
         exitDraft.mode = mode;
         editExit();
-        if (mode === "vpngate" && !exitList) return exitAction("warp_countries", false);
       }));
-      $("exitCountry").addEventListener("change", () => {
-        exitDraft.country = /^[A-Z]{2}$/.test($("exitCountry").value) ? $("exitCountry").value : "";
+      $("warpDonor").addEventListener("toggle", () => { if (!$("warpDonor").open) clearExitSecrets(); });
+      $("exitFile").addEventListener("change", async () => {
+        const input = $("exitFile"), file = input.files?.[0];
+        input.value = "";
+        if (!file || input.disabled) return;
+        const revision = ++fileRevision;
+        let content = "";
+        if (file.size > 0 && file.size <= 15000) {
+          try { content = (await file.text()).replace(/\r\n?/g, "\n"); } catch (_) {}
+        }
+        if (revision !== fileRevision || input.disabled || !$("warpDonor").open) return;
+        if (!content.includes("[Interface]") || !content.includes("[Peer]") || content.includes("\0")) {
+          $("exitConfig").value = "";
+          exitNotice = { key: "exitBadFile", state: "error" };
+          renderWarpControls();
+          return;
+        }
+        $("exitConfig").value = content;
         editExit();
       });
       $("exitFallback").addEventListener("change", () => {
         exitDraft.fallback = $("exitFallback").value === "opera" ? "opera" : "usque";
         editExit();
       });
-      exitSecrets.forEach(id => $(id).addEventListener("input", editExit));
+      exitSecrets.forEach(id => $(id).addEventListener("input", () => { ++fileRevision; editExit(); }));
 
       function exitBody(info) {
-        const { mode, country, fallback } = exitDraft;
-        const body = { mode, country: mode === "vpngate" ? country : "", fallback: mode === "auto" ? "usque" : fallback };
-        if (mode === "vpngate" && !country) return null;
+        const { mode, fallback } = exitDraft;
+        if (!exitModes.includes(mode)) return null;
+        const body = { mode, country: "", fallback: mode === "auto" ? "usque" : fallback };
         if (exitIsSaved(mode, info)) return body;
         if (mode === "wg") {
           body.wg = $("exitConfig").value.trim();
@@ -4104,12 +4194,11 @@
         return body;
       }
 
-      async function exitAction(action, refresh = true) {
+      async function exitAction(action) {
         if (transportBusy || !lastStatus || lastStatus.rollback_armed || lastStatus.usque?.managed !== true) return;
         const info = lastStatus.warp_exit || {}, mode = exitDraft.mode;
         let body = {};
-        if (action === "warp_countries") body = { refresh };
-        else if (action === "warp_donor_delete") {
+        if (action === "warp_donor_delete") {
           if (info.mode === mode || !exitIsSaved(mode, info) || !window.confirm(t("exitConfirmDelete"))) return;
           body = { mode };
         } else if (action === "warp_exit_test" || action === "warp_exit_apply") {
@@ -4131,13 +4220,7 @@
             return;
           }
           const current = lastStatus.warp_exit ||= {};
-          if (action === "warp_countries") {
-            const countries = Array.isArray(result.countries) ? result.countries.filter(row =>
-              row && /^[A-Z]{2}$/.test(row.cc) && Number.isSafeInteger(row.count) && row.count > 0
-            ).map(({cc, count}) => ({cc, count})) : [];
-            exitList = { countries, time: Number.isSafeInteger(result.time) ? result.time : 0 };
-            if (refresh && !countries.length) exitNotice = { key: "exitNoServers", state: "error" };
-          } else if (action === "warp_cli_install") {
+          if (action === "warp_cli_install") {
             if (!result.verified || !result.installed) throw new Error();
             current.installed = true;
             exitNotice = { key: "exitInstalled", state: "ok" };
@@ -4166,7 +4249,7 @@
           transportBusy = "";
           renderWarpControls();
           renderOpera();
-          if (action !== "warp_countries" && action !== "warp_exit_test") poll();
+          if (action !== "warp_exit_test") poll();
         }
       }
       window.addEventListener?.("pagehide", clearExitSecrets);
@@ -4215,6 +4298,12 @@
 
       function operaReason(op) {
         const region = op.last_region || (operaTask && operaTask.region) || op.region;
+        const active = op.active_region;
+        if (op.running && op.tun_up && op.last_reason && active !== region &&
+            ["EU","AM","AS"].includes(active) && ["EU","AM","AS"].includes(region)) {
+          const labels = { EU: "operaEU", AM: "operaAM", AS: "operaAS" };
+          return t("operaKept", t(labels[region]), t(labels[active]));
+        }
         switch (op.last_reason) {
           case "endpoints_timeout": return t("operaEndpointsTimeout", region, 12);
           case "region_unavailable": return t("operaRegionUnavailable", region);
@@ -4450,8 +4539,9 @@
             if (action === "warp_apply") nodeTest = null;
             if (action === "warp_probe" && typeof renderWarpProbeModal === "function") renderWarpProbeModal(null, requestError(result));
             if (isOpera) {
+              if (action === "opera_region") operaChoice = "";
               if (result && result.opera) lastStatus.opera = result.opera;
-              const why = result && result.opera && ["start_failed", "port_busy"].includes(result.code)
+              const why = result && result.opera && ["start_failed", "port_busy", "region_preserved"].includes(result.code)
                 ? operaReason(result.opera) : "";
               if (!why) operaTask.error = result || {};
             } else toast(requestError(result));
@@ -4493,7 +4583,12 @@
       }
 
       function render(data, refresh = false) {
+        const networkChanged = siteRun && !siteRun.pending && !siteSaving &&
+          (data.rollback_armed !== lastStatus?.rollback_armed || data.active_tunnel !== lastStatus?.active_tunnel ||
+           data.usque?.transport !== lastStatus?.usque?.transport || data.usque?.up !== lastStatus?.usque?.up ||
+           data.config?.mod_youtube_iptv !== lastStatus?.config?.mod_youtube_iptv);
         lastStatus = data;
+        if (networkChanged && $("probeModal").classList.contains("open")) showSiteProbe();
         if (data.csrf_token) csrfToken = data.csrf_token;
         const sys = data.system || {};
         const cfg = data.config || {};
@@ -4655,11 +4750,12 @@
         $("procSumLbl").textContent = t("rss", t("mb", sumRss.toFixed(1)));
         const restartMap = { usque: "usque", d2kd: "d2k", uhttpd: "uhttpd", lighttpd: "lighttpd", smartdns: "smartdns" };
         $("procTable").innerHTML = procs.map((p) => {
-          const svc = (p.name === "usque" && u.managed === false) ||
+          const svc = (p.name === "smartdns" && (cfg.smartdns_socket === "foreign" || cfg.smartdns_mode !== "local" || !cfg.mod_smartdns)) ||
+            (p.name === "usque" && u.managed === false) ||
             (p.name === "d2kd" && !canControlD2k) ? null : restartMap[p.name];
           const actBtn = svc
             ? `<button class="btn btn-sm btn-blue" data-act="restart_svc" data-v1="${esc(svc)}">${t("restart")}</button>`
-            : `<span class="muted" style="font-size:11px;">${t("viaD2k")}</span>`;
+            : `<span class="muted" style="font-size:11px;">${p.name === "smartdns" ? "—" : t("viaD2k")}</span>`;
           return `
           <tr>
             <td><strong>${esc(p.name)}</strong></td>
@@ -4683,6 +4779,7 @@
           $("chkSdnsDoh").checked = !!cfg.smartdns_doh_enabled;
           $("chkSdnsGaming").checked = !!cfg.smartdns_gaming_enabled;
         }
+        if (cfg.smartdns_socket === "foreign") selectedSdnsMode = "external";
         ["external", "local", "system"].forEach((md) => {
           $("sdMode-" + md).classList.toggle("active", selectedSdnsMode === md);
         });
@@ -4807,13 +4904,17 @@
         if (activeTab === "expert" && id !== activeTab) clearExitSecrets();
         activeTab = id;
         syncWaves();
-        if (id === "expert" && lastStatus && exitDraft.mode === "vpngate" && !exitList) exitAction("warp_countries", false);
         if (id !== "overview") lastExpertTab = id;
         ["overview", "d2k", "groups", "smartdns", "logs", "expert"].forEach((t) => {
           $("tab-" + t).classList.toggle("hidden", t !== id);
         });
-        document.querySelectorAll(".nav-item, .dock-btn").forEach((b) => {
-          b.classList.toggle("active", b.getAttribute("data-tab") === id);
+        document.querySelectorAll("#expertNav .nav-item").forEach((b) => {
+          const active = b.getAttribute("data-tab") === id;
+          b.classList.toggle("active", active);
+          if (active) {
+            b.setAttribute("aria-current", "page");
+            if (window.innerWidth < 1024) b.scrollIntoView({block: "nearest", inline: "nearest"});
+          } else b.removeAttribute("aria-current");
         });
         $("pageTitle").textContent = t(TITLES[id][0]);
         $("pageSub").textContent = t(TITLES[id][1]);
@@ -4849,7 +4950,8 @@
       window.openSmartdnsSettings = function () { openOverviewTab("smartdns"); };
 
       async function saveQuickDns(payload, success) {
-        if (!lastStatus || quickDnsBusy || disconnected || updateBusy || lastStatus.rollback_armed) return;
+        if (!lastStatus || quickDnsBusy || disconnected || updateBusy || lastStatus.rollback_armed ||
+            lastStatus.config?.smartdns_socket === "foreign") return;
         quickDnsBusy = true;
         renderDnsOverview(lastStatus);
         try {
@@ -5191,6 +5293,13 @@
         const cfg = data.config || {};
         const mode = cfg.smartdns_mode;
         const local = mode === "local" && !!cfg.mod_smartdns;
+        const foreign = cfg.smartdns_socket === "foreign";
+        const note = foreign ? t("dnsOther", cfg.smartdns_port) : "";
+        $("dnsForeign").hidden = !foreign;
+        $("dnsForeign").textContent = note;
+        $("tg-smartdns").disabled = foreign;
+        $("sdMode-local").disabled = foreign;
+        $("sdMode-system").disabled = foreign;
         const badge = $("dnsActiveMode");
         const label = mode === "external" ? t("externalDns") + " · " + dnsNumber(cfg.external_dns_ip || "—") :
           local ? t("localSmartDns") + " " + dnsNumber(":" + (cfg.smartdns_port || "—")) :
@@ -5204,7 +5313,7 @@
         renderDnsCheck(disconnected ? null : data.last_selfcheck || lastSelfcheck);
         const provider = cfg.smartdns_ai_provider || "comss";
         const option = Array.from($("qtProvider").options).find(o => o.value === provider);
-        const blocked = disconnected || quickDnsBusy || updateBusy || !!data.rollback_armed;
+        const blocked = foreign || disconnected || quickDnsBusy || updateBusy || !!data.rollback_armed;
         for (const [id, key] of [["ai", "ai_enabled"], ["doh", "doh_enabled"], ["gaming", "gaming_enabled"]]) {
           const el = $("qt-" + id);
           const on = !!cfg["smartdns_" + key];
@@ -5219,7 +5328,7 @@
         const applied = local && cfg.smartdns_ai_enabled;
         $("dnsUpstreamLabel").textContent = t(applied ? "aiDoh" : "savedDoh");
         $("dnsUpstream").textContent = !disconnected && option ? option.dataset.host : "—";
-        $("dnsScope").textContent = local ? t(applied ? "dnsFallbacks" : "dnsAiDisabled") : t("dnsLocalOnly");
+        $("dnsScope").textContent = note || (local ? t(applied ? "dnsFallbacks" : "dnsAiDisabled") : t("dnsLocalOnly"));
         if (lastProviders && lastProviders.length && $("dnsChart").dataset.provider !== provider) renderDnsChart(provider);
       }
 
@@ -5549,7 +5658,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.6.3");
+        $("fsrVersion").textContent = "v" + (data.version || "0.6.4");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -5775,7 +5884,7 @@
 
       function syncThemeMeta(isDark) {
         const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute("content", isDark ? "#0F1117" : "#f5f2e9");
+        if (meta) meta.setAttribute("content", isDark ? "#07080a" : "#f5f2e9");
       }
 
       let themeChoice = "auto";
@@ -5785,6 +5894,7 @@
         const dark = themeChoice === "dark" || (themeChoice === "auto" && !!(systemTheme && systemTheme.matches));
         $("pageBody").classList.toggle("theme-light", !dark);
         $("pageBody").classList.toggle("theme-dark", dark);
+        $("pageBody").dataset.theme = dark ? "dark" : "light";
         document.querySelectorAll('[data-act="theme"]').forEach(btn =>
           btn.setAttribute("aria-pressed", String(btn.dataset.v1 === themeChoice)));
         syncThemeMeta(dark);
@@ -5818,6 +5928,7 @@
         if ($("winterToggle").getAttribute("aria-pressed") === String(enabled)) return;
         $("pageBody").classList.toggle("winter", enabled);
         $("winterToggle").setAttribute("aria-pressed", String(enabled));
+        snowGlobe.sync();
       }
 
       function initWinter(date = new Date()) {
@@ -5995,7 +6106,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.6.3") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.6.4") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -6044,14 +6155,14 @@
 
       // The browser queues these fixed sets. Only explicit checks reach the router.
       const siteServices = [
-        {name:"Fortnite", game:true, domains:["epicgames.com","account-public-service-prod.ol.epicgames.com",
+        {name:"Fortnite", game:true, udp:true, domains:["epicgames.com","account-public-service-prod.ol.epicgames.com",
           "fortnite-public-service-prod11.ol.epicgames.com","cdn1.epicgames.com"]},
-        {name:"Brawl Stars / Supercell", game:true, domains:["supercell.com","store.supercell.com","id.supercell.com"]},
-        {name:"Roblox", game:true, domains:["roblox.com","apis.roblox.com","auth.roblox.com"]},
+        {name:"Brawl Stars / Supercell", game:true, udp:true, domains:["supercell.com","store.supercell.com","id.supercell.com"]},
+        {name:"Roblox", game:true, udp:true, domains:["roblox.com","apis.roblox.com","auth.roblox.com"]},
         {name:"Steam", game:true, domains:["store.steampowered.com","steamcommunity.com","api.steampowered.com"]},
         {name:"PlayStation (PSN)", game:true, domains:["playstation.com","store.playstation.com","auth.api.sonyentertainmentnetwork.com"]},
         {name:"Xbox Live", game:true, domains:["xbox.com","xboxlive.com","login.live.com"]},
-        {name:"CS2 / FACEIT", game:true, domains:["faceit.com","api.faceit.com","steamcommunity.com"]},
+        {name:"CS2 / FACEIT", game:true, udp:true, domains:["faceit.com","api.faceit.com","steamcommunity.com"]},
         {name:"YouTube", domains:["youtube.com","i.ytimg.com","youtubei.googleapis.com"]},
         {name:"Discord", domains:["discord.com","gateway.discord.gg","cdn.discordapp.com"]},
         {name:"ChatGPT / OpenAI", domains:["chatgpt.com","api.openai.com","auth.openai.com"]},
@@ -6067,18 +6178,36 @@
       }
 
       function serviceResult(domain, r) {
+        const invalid = {domain, verdict:"checkError"};
+        if (r?.ok !== true || typeof domain !== "string" || r.domain !== domain || !Array.isArray(r.checks)) return invalid;
         const check = id => r.checks.find(item => item?.id === id);
-        if (r?.ok !== true || r.domain !== domain || !Array.isArray(r.checks)) return {domain, verdict:"checkError"};
-        const dns = check("dns"), direct = check("direct"), warp = check("warp"), d2k = check("d2k");
-        if (![dns, direct, warp, d2k].every(c => ["ok","warn","fail","skip"].includes(c?.status))) {
-          return {domain, verdict:"checkError"};
-        }
-        // A D2K warning can set action=warp even if the tunnel was down. Never add those blindly.
-        const eligible = r.action === "warp" && r.in_warp === false && dns.status === "ok" &&
-          warp.status === "ok" && !r.warp_geoblock && /^2\d\d$/.test(warp.http_code) &&
-          (direct.status === "fail" || direct.status === "warn" || (direct.status === "ok" && d2k.status === "warn"));
+        const dns = check("dns"), direct = check("direct"), warp = check("warp"), d2k = check("d2k"), opera = check("opera");
+        const valid = c => ["ok","warn","fail","skip"].includes(c?.status);
+        if (![dns,direct,warp,d2k].every(valid) || (opera && !valid(opera))) return invalid;
+        // Recheck the measurements here, including when a cached or older CGI
+        // returns a broad recommendation. Missing paths never count as timeouts.
+        const success = c => c?.status === "ok" && ["200","206","301","302"].includes(c.http_code);
+        const denied = c => ["403","451"].includes(c?.http_code);
+        const blocked = c => (["ok","warn"].includes(c.status) && denied(c)) ||
+          (c.status === "fail" && c.http_code === "000" && c.timed_out === true);
+        const allSame = opera && [direct,warp,opera].every(c =>
+          ["ok","warn"].includes(c.status) && c.http_code === direct.http_code);
+        const api = allSame && ["401","404"].includes(direct.http_code);
+        const waf = allSame && direct.http_code === "403" && !r.geoblock && !r.warp_geoblock && !r.opera_geoblock;
+        const safe = dns.status === "ok" && domain.length <= 253 &&
+          /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain) &&
+          domain.split(".").every(part=>part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"));
+        const listed = r.in_warp === true, inGeo = r.in_geo === true;
+        const routed = r.warp_routed === true || (r.warp_routed == null && listed);
+        const geo = safe && !inGeo && blocked(direct) && blocked(warp) && success(opera) && !r.opera_geoblock;
+        const eligible = safe && !inGeo && !routed && r.in_warp === false && r.action === "warp" &&
+          success(warp) && !r.warp_geoblock && (blocked(direct) ||
+            (direct.status === "fail" && direct.http_code === "000"));
         let verdict = "svcReply";
         if (dns.status !== "ok") verdict = "dnsProblem";
+        else if (api) verdict = "svcApi";
+        else if (waf) verdict = "svcWaf";
+        else if (geo) verdict = "svcOperaWorks";
         else if (r.geoblock || direct.http_code === "451") verdict = "svcGeo";
         else if (r.warp_geoblock || warp.http_code === "451") verdict = "svcWarpGeo";
         else if (direct.status === "skip") {
@@ -6088,24 +6217,16 @@
         else if (direct.status === "warn") verdict = "svcDenied";
         else if (d2k.status === "warn") verdict = "svcD2k";
         else if (/^[45]/.test(direct.http_code)) verdict = "svcHttp";
-        const opera = check("opera");
-        if (opera && !["ok","warn","fail","skip"].includes(opera.status)) return {domain, verdict:"checkError"};
-        const denied = c => ["403","451"].includes(c.http_code);
-        const signal = r.geoblock === true || denied(direct) ||
-          ((direct.status !== "ok" || r.in_warp === true) && (r.warp_geoblock === true || denied(warp)));
-        const geo = dns.status === "ok" && signal && r.in_geo !== true &&
-          domain.length <= 253 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain) &&
-          domain.split(".").every(part=>part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"));
+        const neutral = verdict === "svcApi" || verdict === "svcWaf";
         const operaDenied = !!opera && (r.opera_geoblock === true || denied(opera));
-        return {domain, dns, direct, warp, d2k, opera, verdict, eligible:eligible && !r.in_geo, geo,
-          operaDenied, inGeo:r.in_geo === true, listed:r.in_warp === true};
+        return {domain, dns, direct, warp, d2k, opera, verdict, eligible, geo, operaDenied, inGeo, listed, routed,
+          neutral, gameTarget:safe && !geo && !inGeo && !routed};
       }
-
-      function serviceCell(label, check, d2k) {
+      function serviceCell(label, check, d2k, neutral) {
         if (!check) return `<td data-col="${esc(label)}">—</td>`;
         const code = /^[1-5]\d\d$/.test(check.http_code) ? "HTTP " + check.http_code : "";
-        const state = check.status === "ok" && /^HTTP [45]/.test(code) ? "warn" : check.status;
-        const mark = {ok:"✓", warn:"!", fail:"×", skip:"–"}[state];
+        const state = neutral ? "neutral" : check.status === "ok" && /^HTTP [45]/.test(code) ? "warn" : check.status;
+        const mark = {ok:"✓", warn:"!", fail:"×", skip:"–", neutral:"·"}[state];
         const summary = code && state !== "fail" ? code : t({ok:"pass",warn:"warn",fail:"errorLabel",skip:"skip"}[state]);
         const hint = [message(check.detail) || summary, message(d2k?.detail)].filter(Boolean).join(" · ");
         return `<td data-col="${esc(label)}" class="${state}" title="${esc(hint)}">
@@ -6118,36 +6239,53 @@
         return {text:t("svcSaved", saved.added, saved.skipped, saved.errors), tone:saved.errors || !saved.added ? "warn" : "ok"};
       }
 
+      function serviceTargets(run) {
+        const field = run.service.udp ? "gameTarget" : "eligible";
+        return run.service.domains.filter((name,i) => run.rows[i]?.domain === name && run.rows[i][field]);
+      }
+
+      function warpGroupBlock(game) {
+        const s = lastStatus;
+        if (s?.usque?.up === false || s?.usque?.fail_open || s?.config?.mod_youtube_iptv === 0 ||
+            s?.active_tunnel === "opera0") return t("apiWarpGroups");
+        if (game && s?.usque?.transport === "h2") return t("gameH3");
+        return "";
+      }
+
       function serviceAdvice(run) {
-        const {rows, saved} = run;
-        const count = rows.filter(r => r.eligible).length;
+        const {rows, saved, service} = run;
+        const udp = service.udp ? `<p class="probe-note">${esc(t("svcUdp"))}</p>` : "";
+        const geo = geoAdvice(run);
+        // One primary action at a time. A proven web fix takes precedence.
+        if (geo && !run.geo?.saved) return geo + udp;
+        const count = serviceTargets(run).length;
+        const has = key => rows.some(r => r.verdict === key);
         let note, tone = "", button = "";
         if (saved) {
           ({text:note, tone} = serviceSaveMessage(saved));
+          if (service.udp && saved.ok) {
+            note += " " + t(saved.warp_routed ? "gameActive" : "gamePartial");
+            if (!saved.warp_routed) tone = "warn";
+          }
+        } else if (count) {
+          const block = warpGroupBlock(service.udp);
+          note = block || (service.udp ? t("gameGroup",service.name,count) : t("svcBetter",count,rows.length));
+          if (has("checkError") || has("dnsProblem")) note += " " + t(has("checkError") ? "svcRetry" : "svcDnsHint");
+          const label = run.saving ? t("adding") : service.udp ? t("gameEnable",service.name) : t("addWarp");
+          button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${siteSaving || run.saving || block || lastStatus?.rollback_armed ? " disabled" : ""}>${esc(label)}</button>`;
         } else {
-          const has = key => rows.some(r => r.verdict === key);
           const advice = has("dnsProblem") ? "svcDnsHint" : has("checkError") ? "svcRetry" :
+            rows.some(r=>r.inGeo && r.operaDenied) ? "geoAlsoDenied" :
+            rows.some(r=>r.inGeo) ? "geoAlready" : service.udp && rows.every(r=>r.routed) ? "gameActive" :
             has("svcGeo") || has("svcWarpGeo") ? "geoAdvice" :
             has("svcDenied") || has("svcNoReply") || has("svcD2k") ? "svcReview" :
-            has("svcHttp") ? "svcHttpHint" : "svcHealthy";
-          if (count) {
-            note = t("svcBetter", count, rows.length);
-            if (has("checkError") || has("dnsProblem")) note += " " + t(advice);
-            const label = run.saving ? t("adding") : t("svcAdd", count);
-            button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${siteSaving || run.saving ? " disabled" : ""}>${esc(label)}</button>`;
-          } else {
-            note = t(advice);
-            tone = advice === "svcHealthy" ? "ok" : "warn";
-          }
+            has("svcHttp") ? "svcHttpHint" : has("svcWaf") ? "svcWafHint" :
+            has("svcApi") ? "svcApiHint" : "svcHealthy";
+          note = t(advice);
+          tone = ["gameActive","svcHealthy"].includes(advice) ? "ok" :
+            ["svcWafHint","svcApiHint","geoAlready"].includes(advice) ? "" : "warn";
         }
-        if (!count && !saved && rows.some(row=>row.inGeo) && rows.every(row=>row.inGeo || row.verdict === "svcReply")) {
-          note = t(rows.some(row=>row.inGeo && row.operaDenied) ? "geoAlsoDenied" : "geoAlready");
-          tone = rows.some(row=>row.inGeo && row.operaDenied) ? "warn" : "";
-        }
-        const offer = !run.geo?.saved && (count || !geoDomains(run).length || saved);
-        return (offer ? `<div class="probe-advice"><p class="${tone}" role="status">${esc(note)}</p>${button}</div>` : "") +
-          geoAdvice(run) +
-          (run.service.game ? `<p class="probe-note">${esc(t("svcUdp"))}</p>` : "");
+        return geo + `<div class="probe-advice"><p class="${tone}" role="status">${esc(note)}</p>${button}</div>` + udp;
       }
 
       function serviceTable(run) {
@@ -6158,14 +6296,14 @@
           const row = rows[i], current = i === rows.length;
           const kind = !row ? (current ? "current" : "pending") : "";
           const label = row ? t(row.verdict) : current ? t("checking") : "—";
-          const tone = !row ? "" : row.verdict === "checkError" ? "fail" :
-            ["svcReply","inWarp"].includes(row.verdict) ? "ok" : "warn";
+          const tone = !row || row.neutral ? "" : row.verdict === "checkError" ? "fail" :
+            ["svcReply","inWarp","svcOperaWorks"].includes(row.verdict) ? "ok" : "warn";
           const route = row?.inGeo ? ` · ${esc(t("geoAlready"))}` : row?.eligible ? ` <bdi class="via-warp">→ WARP</bdi>` :
             row?.listed && row.verdict !== "inWarp" ? ` · ${esc(t("svcListed"))}` : "";
           return `<tr class="${kind}">
             <th scope="row"><bdi dir="ltr">${esc(domain)}</bdi></th>
-            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k)}${serviceCell(cols[3],row?.warp)}
-            ${withOpera ? serviceCell("Opera",row?.opera) : ""}
+            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k,row?.neutral)}${serviceCell(cols[3],row?.warp,null,row?.neutral)}
+            ${withOpera ? serviceCell("Opera",row?.opera,null,row?.neutral) : ""}
             <td class="${tone}">${esc(label)}${route}</td></tr>`;
         }).join("");
         return `<table class="probe-table${withOpera ? " with-opera" : ""}" aria-label="${esc(service.name)}">
@@ -6191,7 +6329,7 @@
       // Derive the allowlist from this exact run, never a data attribute,
       // an untrusted CDN suggestion, or a response for another domain.
       function geoDomains(run) {
-        if (!run || run.pending) return [];
+        if (!run || run.pending || (!run.geo && (lastStatus?.opera?.installed === false || lastStatus?.opera?.tun_up === false))) return [];
         if (run.service) {
           return run.service.domains.filter((name, i) => run.rows[i]?.geo && run.rows[i].domain === name);
         }
@@ -6206,18 +6344,15 @@
         if (geo?.saved) return `<div class="geo-action ok" role="status">
           <div>${esc(t("geoSaved", domains.length))}${operaVerified === false ? `<p class="warn-txt">${esc(t("operaNoHash"))}</p>` : ""}</div>
         </div>`;
-        const missing = lastStatus?.opera?.installed === false;
         const unavailable = lastStatus?.usque?.fail_open || lastStatus?.usque?.up === false;
         const busy = siteSaving || !!lastStatus?.rollback_armed || !!transportBusy;
-        const denied = run.service ? run.rows.some(row => row.geo && row.operaDenied) :
-          run.single?.opera_geoblock || run.single?.checks?.some(c => c.id==="opera" && ["403","451"].includes(c.http_code));
         const label = geo?.step ? t(geo.step) : t("geoOpen");
         const op = lastStatus?.opera;
         const active = op?.via_warp && op.routes_ready && op.effective_scope === "geo" && op.active_region === "EU";
         const note = unavailable ? t("apiGeoWarp") :
-          [denied ? t("geoAlsoDenied") : "", missing ? t("geoInstallHint") : "", t(active ? "geoListHint" : "geoActionHint")].filter(Boolean).join(" ");
+          t(active ? "geoListHint" : "geoActionHint");
         return `<div class="geo-action">
-          <div><strong>${esc(t("geoMaybe"))}</strong> · <bdi dir="ltr">${esc(domains.join(", "))}</bdi>
+          <div><strong>${esc(t("svcOperaWorks"))}</strong> · <bdi dir="ltr">${esc(domains.join(", "))}</bdi>
           <p class="probe-note">${esc(note)}</p>
           ${geo?.error ? `<p class="fail" role="alert">${esc(requestError(geo.error))}</p>` : ""}</div>
           <button type="button" class="btn btn-primary" data-act="probe_geo"${busy || unavailable ? " disabled" : ""}>${esc(label)}</button>
@@ -6231,16 +6366,6 @@
         siteSaving = true;
         transportBusy = "probe_geo";
         try {
-          if (lastStatus?.opera?.installed === false) {
-            run.geo = {step:"operaDownloading"};
-            showSiteProbe();
-            const install = await apiPost("opera_install",{});
-            if (!install?.ok || !install.opera?.installed) { run.geo = {error:install || {}}; return; }
-            lastStatus.opera = install.opera;
-            operaVerified = install.verified;
-            // Closing the modal cancels the remaining steps, not the installation.
-            if (siteRun !== run) return;
-          }
           run.geo = {step:"geoWorking"};
           showSiteProbe();
           const result = await apiPost("opera_geo_add",{domains});
@@ -6352,12 +6477,15 @@
       async function addServiceDomains() {
         const run = siteRun;
         if (!run?.service || run.pending || siteSaving || run.saved) return;
-        const domains = run.service.domains.filter((domain,i) => run.rows[i]?.eligible && run.rows[i].domain === domain);
+        if ((geoDomains(run).length && !run.geo?.saved) || lastStatus?.rollback_armed || warpGroupBlock(run.service.udp)) return;
+        const domains = serviceTargets(run);
         if (!domains.length) return;
         siteSaving = run.saving = true;
         showSiteProbe();
         try {
-          run.saved = await apiPost("bulk_add", {list:"custom",text:domains.join("\n")}) || {ok:false};
+          const request = {list:"custom",text:domains.join("\n")};
+          if (run.service.udp) Object.assign(request, {group:run.service.name,verify_warp:true});
+          run.saved = await apiPost("bulk_add", request) || {ok:false};
         } catch (_) {
           run.saved = {ok:false,error:t("requestError")};
         } finally {
@@ -6375,7 +6503,8 @@
 
       function renderSiteProbe(r) {
         const box = $("probeResultBox");
-        if (!r || !r.ok) {
+        if (r?.ok !== true || typeof r.domain !== "string" || !Array.isArray(r.checks) ||
+            r.checks.some(c => !c || typeof c.id !== "string")) {
           box.innerHTML = `<div class="sc-row fail"><span class="sc-ico fail">✕</span><div class="sc-body"><div class="sc-name">${esc(message(r && r.error) || t("checkError"))}</div></div></div>`;
           return;
         }
@@ -6386,9 +6515,12 @@
           opera: t("geoOperaExplain"),
           d2k: t("probeD2k")
         };
-        const rows = (r.checks || []).map((c) => `
-          <div class="sc-row ${esc(c.status)}">
-            <span class="sc-ico ${esc(c.status)}">${SC_ICONS[c.status] || "–"}</span>
+        const measured = serviceResult(r.domain,r);
+        const rows = (r.checks || []).map((c) => {
+          const state = measured.neutral && ["direct","warp","opera"].includes(c.id) ? "neutral" : c.status;
+          return `
+          <div class="sc-row ${esc(state)}">
+            <span class="sc-ico ${esc(state)}">${state === "neutral" ? "·" : SC_ICONS[state] || "–"}</span>
             <div class="sc-body">
               <div class="sc-line1">
                 <span class="sc-name" style="font-size:13.5px;">${esc(c.id === "opera" ? t("geoOperaCheck") : message(c.title))}</span>
@@ -6396,14 +6528,20 @@
               </div>
               ${PROBE_EXPLAIN[c.id] ? `<div class="sc-what" style="font-size:12px;opacity:0.95;margin-top:3px;">${PROBE_EXPLAIN[c.id]}</div>` : ''}
             </div>
-          </div>`).join("");
+          </div>`;
+        }).join("");
+        if (measured.neutral) {
+          box.innerHTML = rows + `<div class="geo-action" role="status"><div><strong>${esc(t(measured.verdict))}</strong>
+            <p class="probe-note">${esc(t(measured.verdict+"Hint"))}</p></div></div>`;
+          return;
+        }
         const geo = geoAdvice(siteRun);
         if (r.in_geo && !siteRun?.geo?.saved) {
           const denied = r.opera_geoblock || r.checks?.some(c => c.id === "opera" && ["403","451"].includes(c.http_code));
           box.innerHTML = rows + `<div class="geo-action" role="status">${esc(t("geoAlready"))}${denied ? " · " + esc(t("geoAlsoDenied")) : ""}</div>`;
           return;
         }
-        if (geo && (siteSaving || siteRun.geo?.saved || (r.action !== "warp" && !r.in_warp))) {
+        if (geo) {
           box.innerHTML = rows + geo;
           return;
         }
@@ -6419,8 +6557,8 @@
           if (lastStatus && lastStatus.d2k && lastStatus.d2k.present) {
             actBtn += `<button class="btn btn-red" data-act="return_d2k" data-v1="${esc(r.domain)}">${esc(t("restoreDomain", r.domain))}</button>`;
           }
-        } else if (r.action === "warp") {
-          const lbl = cdns.length ? t("routeCdn", r.domain, cdns.length) : t("routeDomain", r.domain);
+        } else if (measured.eligible) {
+          const lbl = t("addWarp");
           actBtn += `<button class="btn btn-green" data-act="probe_warp" data-v1="${esc(r.domain)}" data-v2="${esc(dirDet)}" data-v3="${esc(d2kDet)}" data-v4="${esc(cdnStr)}">${esc(lbl)}</button>`;
         }
         if (r.action === "dns") {
@@ -6439,7 +6577,7 @@
               ${cdnNote}
             </div>
             ${actBtn ? `<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">${actBtn}</div>` : ''}
-          </div>` + geo;
+          </div>`;
       }
       window.applyProbeWarp = async function (domain, reason, boxes, cdnStr) {
         const allList = [domain].concat((cdnStr || "").split(/\s+/).filter(Boolean));
@@ -6780,6 +6918,7 @@
             item.setAttribute("aria-pressed", String(item.dataset.v1 === v1)));
           if (lastStatus && lastStatus.d2k) renderD2kOverview(lastStatus.d2k);
         } else if (act === "open_flows") openFlows(btn);
+        else if (act === "shake_globe") snowGlobe.shake();
         else if (act === "close_flows") closeFlows();
         else if (act === "flow_probe" && flowDomain(v1)) {
           closeFlows();
@@ -6826,6 +6965,57 @@
         else if (act === "del_group") { e.preventDefault(); window.deletePresetGroup(v1); }
         else if (act === "del_entry") window.deletePresetEntry(v1, v2);
       });
+
+      // Winter gestures never read telemetry or schedule a rendering loop.
+      function bindGlobe(el) {
+        const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+        let start = null, last = -Infinity;
+        function centre() {
+          start = null;
+          el.style.removeProperty("--turn");
+          el.style.removeProperty("--lift");
+        }
+        function sync() {
+          const winter = $("winterToggle").getAttribute("aria-pressed") === "true" && !reduced?.matches;
+          const key = winter ? "shakeGlobe" : "allFlows";
+          el.dataset.act = winter ? "shake_globe" : "open_flows";
+          el.dataset.i18nTitle = $("globeHint").dataset.i18n = key;
+          el.title = $("globeHint").textContent = t(key);
+          el.setAttribute("aria-haspopup", winter ? "false" : "dialog");
+          if (winter) el.removeAttribute("aria-controls"); else el.setAttribute("aria-controls", "flowsModal");
+          el.disabled = !winter && $("flowPill").disabled;
+          centre();
+          el.classList.remove("shaken");
+        }
+        function shake() {
+          if (el.dataset.act !== "shake_globe" || performance.now() - last < 240) return;
+          last = performance.now(); // A touch swipe can also synthesize a click.
+          if (el.classList.contains("shaken")) {
+            el.classList.remove("shaken");
+            void el.offsetWidth; // Restart the same one-shot animations on a second shake.
+          }
+          el.classList.add("shaken");
+        }
+        el.addEventListener("pointerdown", e => {
+          if (el.dataset.act !== "shake_globe" || !e.isPrimary || e.button !== 0) return;
+          start = e.clientX;
+          el.setPointerCapture(e.pointerId);
+        });
+        el.addEventListener("pointermove", e => {
+          if (el.dataset.act !== "shake_globe" || !e.isPrimary) return;
+          const tilt = n => Math.max(-1, Math.min(1, 2 * n - 1));
+          el.style.setProperty("--turn", tilt(e.offsetX / el.clientWidth));
+          el.style.setProperty("--lift", tilt(e.offsetY / el.clientHeight));
+        });
+        el.addEventListener("pointerup", e => {
+          if (e.isPrimary && start !== null && Math.abs(e.clientX - start) > 10) shake();
+          centre();
+        });
+        for (const event of ["pointercancel","pointerleave","lostpointercapture"]) el.addEventListener(event, centre);
+        reduced?.addEventListener?.("change", sync);
+        return {sync, shake};
+      }
+      const snowGlobe = bindGlobe($("flowGlobe"));
 
       // Redraw cached results without reloading, refetching or resetting edited lists.
       function changeLanguage(code) {

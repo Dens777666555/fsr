@@ -1,4 +1,4 @@
-# FSR v0.6.3 — Free Smart Router
+# FSR v0.6.4 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -18,29 +18,31 @@ The panel needs no Python and uses about **2 MB of RAM**, excluding services. In
 
 Chrome screenshots use sample data. [Expert · D2K engine](docs/screenshots/expert-d2k.png) · [Network health 12/15](docs/screenshots/health-issues.png) · [Mobile](docs/screenshots/autopilot-mobile.png) · [العربية](docs/screenshots/desktop-ar.png) · [فارسی](docs/screenshots/mobile-fa.png)
 
+On screens narrower than 1024 px, the [five Expert tabs](docs/screenshots/expert-mobile.png) stay just below the mode switch. Swipe horizontally to see more tabs.
+
 [Overview](docs/screenshots/foreign-overview.png) · [Foreign exit](docs/screenshots/foreign-exit.png) · [Brawl Stars check](docs/screenshots/geo-service.png) · [Single URL](docs/screenshots/geo-single.png) · [Mobile RTL](docs/screenshots/foreign-rtl.png)
 
 ## What FSR adds to D2K and SmartDNS
 
 - **D2K ↔ WARP.** If D2K cannot find a working plan for a site, send it through free Cloudflare WARP MASQUE in one click. Switch it back to D2K just as easily.
 - **Tunnel recovery.** The WARP picker probes 54 address and port pairs. It supports SNI masking, H3 and H2. Fail-Open restores the direct route if the tunnel fails.
-- **WARP exit country.** Choose a country from the free VPN Gate list, paste a WireGuard profile or enter a SOCKS5 proxy with UDP support. Check the exit Cloudflare sees before switching your tunnel.
+- **Custom WARP donor.** In advanced settings, load a WireGuard file or enter a UDP-capable SOCKS5 proxy. Check the actual exit country before switching.
 - **Foreign exit.** Choose Europe (NL), United States (US) or Asia (SG) and turn on Opera over WARP. By default Opera handles listed sites while YouTube, IPTV and Telegram keep UDP and QUIC on WARP.
 - **Test a site.** Enter a domain or pick one of [13 games and services](docs/screenshots/probe-menu.png). Compare DNS, direct access with D2K and WARP in a single table. An active `opera0` adds an Opera column.
 - **SmartDNS alongside AdGuard Home.** Run an isolated resolver, switch AI, DoH and games on or off and compare response times for six providers.
 - **Home devices.** Bypass the tunnel for a TV or laptop from the live device list. Protected changes roll back after 60 seconds if the browser cannot confirm connectivity.
-- **Live flows.** Waves leave the globe only for active states. In winter mode, a snowball marks each new D2K step.
+- **Live flows.** Waves leave the sphere for active states. In winter, tap or swipe the globe to stir up the snow. Move the pointer or drag a finger to tilt it.
 
 ## Quick install
 
-Back up your router. Once v0.6.3 is published, download `fsr-v0.6.3.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
+Back up your router. Once v0.6.4 is published, download `fsr-v0.6.4.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
 
 ### Keenetic / Netcraze · Entware
 
 Install Entware first and enable root SSH access. The example uses port `222`.
 
 ```sh
-scp -O -P 222 fsr-v0.6.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.6.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -49,7 +51,7 @@ ssh -p 222 root@192.168.1.1
 Versions 22.03, 23.05 and 24.10 use `opkg`, 25.12 uses `apk`. Requires `procd` and `fw4` with `nft`. For an external `usque0`, pass `--adopt` to both installer commands.
 
 ```sh
-scp -O fsr-v0.6.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.6.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -59,8 +61,8 @@ Verify the checksum and review the installation plan. Stop on error. Use a fresh
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.6.3 && tar -xzf fsr-v0.6.3.tar.gz -C fsr-0.6.3 &&
-cd fsr-0.6.3 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.6.4 && tar -xzf fsr-v0.6.4.tar.gz -C fsr-0.6.4 &&
+cd fsr-0.6.4 && sh install.sh --dry-run
 ```
 
 After a successful check, run `sh install.sh` in this directory. Open `http://192.168.1.1:8095` with your router’s LAN address. **The panel has no password. Restrict access to your trusted LAN.**
@@ -91,9 +93,11 @@ D2K finds a direct connection plan for regular sites. Live searches show the sta
 
 Open the family and TSPU box summary to reach **Expert → D2K engine**. All / QUIC / TLS filters apply to both grids. The domain and IP search is shared with the flow list. A mixed box counts for each protocol and once in the total. Select a crystal for its targets or expand a box to see bindings.
 
-The globe shows incoming speed and the target count from `flow_health`. Its six rays indicate exchange, incoming, stalls, idle, missing data and unassessed flows. States can overlap. Open the globe or All flows to search the 15 busiest entries and sort by speed, volume or name. Select a domain or type one and use the globe icon to test it. The summary still covers all targets.
+The globe shows incoming speed and the target count from `flow_health`. Its six rays indicate exchange, incoming, stalls, idle, missing data and unassessed flows. States can overlap. Open All flows to search the 15 busiest entries and sort by speed, volume or name. Select a domain or type one and use the globe icon to test it. The summary still covers all targets.
 
-The [winter example](docs/screenshots/live-waves.png) shows only paths with nonzero counts. Waves pause when the tab is hidden. Reduced motion makes paths static and turns off snowball throws.
+In [winter mode](docs/screenshots/live-waves.png), the [snowman](docs/screenshots/winter-d2k.png) throws snowballs at the current yellow D2K step. Completed steps turn green. Snow settles in under five seconds. Waves pause in background tabs. The system’s reduced motion preference disables animation.
+
+Snow globe close-ups · [Dark](docs/screenshots/snow-globe-dark.png) · [Light](docs/screenshots/snow-globe-light.png) · [After a shake](docs/screenshots/snow-globe-shake.png)
 
 Groups and routes contains D2K recommendations, temporary WARP routes, a report for the D2K author, return to D2K and LAN names and IPs. Keep individual devices on the direct link. The browser saves the theme and winter override. Winter defaults to December 15 through January 15 by local date. Reduced motion disables animation.
 
@@ -106,13 +110,15 @@ Groups and routes contains D2K recommendations, temporary WARP routes, a report 
 
 Choose system, external or local DNS in **Expert → DNS / SmartDNS**. FSR detects external DNS and leaves AdGuard Home under its owner's control. Its own SmartDNS listens on `127.0.0.1:5354` with a separate configuration, leaving `/opt/etc/smartdns` and `S38smartdns` intact. To serve the entire LAN, configure forwarding from port 53 separately.
 
-The overview controls local AI groups (ChatGPT, Gemini, Claude), DoH, games and media. The provider test measures response times for six DoH services from the router. The fastest HTTP 200 is green and a check mark identifies your choice. Testing keeps your selection. Self-check verifies the local SmartDNS process and socket, or name resolution in other modes.
+If another service owns port `5354`, FSR switches to `external` mode and leaves that process and its configuration alone. For its own SmartDNS, self-check requests the A record for `example.com` from `127.0.0.1:5354`. An open socket without a DNS answer triggers a warning.
 
-Site testing compares DNS, direct access with D2K, WARP and related CDN domains. Change the route or prepare a Markdown report for the D2K author. HTTP 403 can result from access control or bot protection. HTTP 451 or an explicit message in the first 2 KB of a response suggests a regional restriction.
+The overview controls local AI groups (ChatGPT, Gemini, Claude), DoH, games and media. The provider test measures response times for six DoH services from the router. The fastest HTTP 200 is green and a check mark identifies your choice. Testing keeps your selection. Self-check verifies the local SmartDNS process, socket and DNS response, or name resolution in other modes.
 
-Choose [Fortnite](docs/screenshots/probe-fortnite.png) or type `brawl` for [Brawl Stars](docs/screenshots/probe-brawl-stars.png). The router checks 3–4 web domains in sequence. **Add to Custom (WARP)** saves IPs only for domains marked → WARP. These have a direct connection issue or a D2K warning and a successful WARP response. DNS failures, missing results and discovered CDNs stay out of the batch. UDP match servers are assigned during play and follow WARP/D2K group rules.
+Check a site compares direct access, WARP and Opera when running. Matching HTTP 401 or 404 responses on all three paths show that the API responds. Matching 403 responses without a country restriction are marked as site protection (WAF). If direct access gets no response and WARP returns 200, 206, 301 or 302, choose **Add to WARP**.
 
-The Brawl Stars check includes `https://store.supercell.com/brawlstars`. HTTP 403, 451 or a country restriction message can trigger **Use foreign exit (Europe NL)**. A 403 alone does not prove a regional block. FSR installs Opera if needed, selects Europe for the entire list, enables `geo` over a working WARP tunnel and adds only the flagged domains. Other game domains and discovered CDNs stay out. Repeat the check to compare responses.
+For [CS2/FACEIT](docs/screenshots/probe-cs2.png), [Fortnite](docs/screenshots/probe-fortnite.png), [Brawl Stars](docs/screenshots/probe-brawl-stars.png) and Roblox, the router checks 3–4 web endpoints. One button routes the group through WARP if needed. FSR verifies routes for known IPv4 addresses and excludes third-party CDNs. Games assign match servers at runtime. UDP needs **WARP H3**. Opera carries TCP only. A web check cannot verify a live match. [Persian view](docs/screenshots/probe-fa.png).
+
+Brawl Stars also checks `https://store.supercell.com/brawlstars`. The Europe action appears only when both direct and WARP return 403, 451 or time out, and Opera returns 200, 206, 301 or 302 without a region block. It enables `geo` over WARP, selects Europe for the entire list and adds only the affected domains. Other WARP groups keep their routes.
 
 [DNS and SmartDNS](docs/screenshots/expert-dns.png)
 
@@ -167,17 +173,17 @@ Two consecutive failures remove the FSR WARP routes. If configured, `opera0` tak
 </details>
 
 <details>
-<summary><strong>Expert → Transport and limits → WARP exit country</strong></summary>
+<summary><strong>Expert → Transport and limits → Custom WARP donor</strong></summary>
 
 By default, `usque` uses the nearest endpoint. For an FSR-managed tunnel, click **Install warp-cli** to enable country selection. This optional download requires a published FSR release with a binary for your architecture and its SHA-256 checksum. External tunnels added with `--adopt` remain under their owner's control.
 
-1. In **VPN Gate**, click **Refresh country list**. No account is required. The count shows how many servers were listed at the last refresh. For `JP`, FSR tries up to six Japanese servers in order of speed, preferring fewer sessions in a tie. It accepts only `loc=JP`.
-2. You can also paste a single-peer **WireGuard** `.conf` with an IPv4 address, for example from Proton VPN Free, or enter a **SOCKS5** `IPv4:port` that supports UDP ASSOCIATE. Username and password are optional.
+1. For **WireGuard**, select a local `.conf` file of up to 15,000 bytes or paste its contents. Use a single peer with IPv4.
+2. For **SOCKS5**, enter `IPv4:port` for a server supporting UDP ASSOCIATE. Username and password are optional.
 3. **Test exit** shows the country (`loc`) and data center (`colo`) without changing routes. **Apply to tunnel** takes a checkpoint. If the panel does not confirm connectivity within 60 seconds, FSR restores the previous settings.
 
 Country selection requires HTTP/3 over UDP. Each attempt can use the temporary server for up to 15 seconds. It disconnects as soon as QUIC migrates. Traffic then goes directly through Cloudflare WARP. Throughput and available countries depend on the network. **WARP MASQUE** shows the active exit. On failure, FSR returns to ordinary `usque` or uses `opera0` if selected and Opera automatic fallback is enabled.
 
-For VPN Gate TCP profiles, FSR first tries to reach the OpenVPN server through a temporary WARP connection. It can connect directly if that path is unavailable. A WARP key mismatch stops all attempts. UDP profiles connect directly. Use the [CLI options](tools/warp-cli/README.md) to require WARP for TCP.
+The panel reads the file locally and sends it to the router only when you test or apply it. Collapsing the donor settings clears sensitive inputs. Previously saved connection methods stay in effect. [CLI reference](tools/warp-cli/README.md).
 
 Enter secrets only over a trusted connection. SOCKS5 sends the password to the proxy in plain text. Applying saves your profile and credentials in separate `0600` files and private checkpoints. Switch to another mode before deleting saved settings.
 
@@ -192,7 +198,9 @@ Go to **Expert → Transport and limits → Foreign exit** and select **Install 
 
 Choose a region and turn on the switch. NL, US and SG are typical locations. Opera assigns the actual address. When supported, `-server-selection first` picks the first node without a speed test. Older binaries start without this flag. With the default `OPERA_VIA_WARP=1`, service traffic to the Opera subnets and the selected IPv4 uses `usque0`. Set it to `0` for a direct connection.
 
-- **Region-blocked sites only** (`OPERA_SCOPE=geo`) routes domains in `presets/geo_exit.list` through `opera0`. It starts empty. Under **Expert → Groups → List editor**, add or remove up to 32 domain names, one per line without paths. Backup and rollback include the list. FSR caches up to eight public IPv4 addresses per name for five minutes. Sites sharing a CDN address can share a route. A different DNS answer can miss the route.
+Europe (NL) is the most stable region. US and Asia availability depends on Opera’s servers. Before switching away from a working region, FSR checks the new one on `127.0.0.1:18081`. If the check fails, the existing tunnel stays up.
+
+- **Region-blocked sites only** (`OPERA_SCOPE=geo`) routes domains in `presets/geo_exit.list` through `opera0`. It starts empty. Under **Expert → Groups → List editor**, add or remove up to 32 domain names, one per line without paths. Backup and rollback include the list. FSR caches up to eight public IPv4 addresses per name for 60 seconds. While this mode is active, the watchdog checks addresses every minute and updates routes when they change. Sites sharing a CDN address can share a route. A different DNS answer can miss the route.
 - **All bypass groups** (`OPERA_SCOPE=all`) moves the bypass groups and the list to `opera0`. LAN exclusions still apply. Opera carries TCP only. QUIC and UDP IPTV are unavailable on that path.
 - **When WARP fails**, an enabled Opera connects directly and temporarily handles all groups. Recovery restores the selected scope. `OPERA_AUTO_FALLBACK=1` allows the watchdog to start Opera even with the manual switch off. That instance stops on recovery. Both switches default to off.
 
@@ -215,12 +223,12 @@ In `geo` mode `active_tunnel` stays `usque0`. Under `opera`, `scope` and `effect
 <details>
 <summary><strong>Installing from Git, upgrading over SSH and usque ownership</strong></summary>
 
-Once the v0.6.3 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
+Once the v0.6.4 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.6.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.3 &&
-cd /tmp/fsr-0.6.3 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.6.4 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.6.4 &&
+cd /tmp/fsr-0.6.4 && sh install.sh --dry-run
 ```
 
 `--dry-run` checks for port and table conflicts in 190–199 using `ip route` and `ip rule` before writing files. Normal setup downloads usque over HTTPS and verifies SHA-256. Pin a tag with `USQUE_VERSION=v1.x.y sh install.sh`. The `--allow-unverified` switch disables this safeguard. Use `--adopt` to keep an existing service under its current owner.
@@ -243,7 +251,7 @@ FSR updates the panel, CLI and scripts. Before replacing `/opt/etc/init.d/S97usq
 
 FSR checks SHA-256 for FSR and usque using HTTPS-capable `curl`, `jq`, `sha256sum` and either `tar` with gzip or `unzip`. Missing or mismatched hashes stop these updates. Both files come from the same GitHub release without independent publisher signature verification. D2K and SmartDNS use their own update mechanisms.
 
-- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.6.3/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
+- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.6.4/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
 - **D2K** runs its native updater on both platforms. Status and release notes come from `update.json`.
 - **usque** requires `$FSR_ETC/usque.owned` created during installation or explicit Entware takeover. FSR checks the architecture-specific ZIP against `checksums.txt` and restores the old binary if restart fails. Update external tunnels through their own manager.
 - **SmartDNS** must already be installed. FSR compares versions before and after `opkg update` and `opkg upgrade smartdns`, or `apk update` and `apk upgrade smartdns`. In active local mode it also runs `smartdns-sync.sh apply` and verifies its process's UDP socket. Update manually when another instance or OpenWrt’s system SmartDNS is enabled.
@@ -271,14 +279,14 @@ FSR uses POSIX sh, jq and lighttpd or uhttpd. The panel itself uses roughly 1.5�
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram via WARP by default |
 | Full | 512+ MB | All modules, Telegram via WARP or d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE results come from earlier field tests. The v0.6.3 checks use fixtures and an isolated Linux network.
+Netcraze Titan SE results come from earlier field tests. The v0.6.4 checks use fixtures and an isolated Linux network.
 
 | Component | Status |
 | --- | --- |
 | Panel, PWA, themes and D2K | Previously tested on Netcraze Titan SE |
 | WARP routing, Fail-Open, port selection | Previously tested on Netcraze Titan SE |
 | External DNS, isolated SmartDNS (~7.5 MB VmRSS) | Previously tested on Netcraze Titan SE |
-| Parser, CSRF, rollback, policy and backup tests | 63/63 · `sh` + `busybox sh` |
+| Parser, CSRF, rollback, policy and backup tests | 65/65 · `sh` + `busybox sh` |
 | Load on 128/256 MB | Field testing pending |
 | Automatic local DNS for all LAN clients | Configure port 53 forwarding manually |
 
@@ -306,7 +314,7 @@ Netcraze Titan SE results come from earlier field tests. The v0.6.3 checks use f
 
 FSR stops its services, removes recorded routes, its own hooks and managed `S97usque`. Stop or cleanup errors leave scripts in place for a retry. A manually installed `opera-proxy`, external tunnel, D2K, AdGuard Home and third-party SmartDNS remain intact.
 
-**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.6.3.tar.gz` and `dist/SHA256SUMS`.
+**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.6.4.tar.gz` and `dist/SHA256SUMS`.
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)

@@ -283,6 +283,9 @@ proc_info_json() {
   if [ "$name" = "$FSR_HTTPD" ]; then
     pid=""
     if fsr_pid_running "$FSR_PID" panel; then pid="$(cat "$FSR_PID")"; fi
+  elif [ "$name" = smartdns ]; then
+    pid=""
+    if [ "$FSR_DNS_STATE" = owned ] && fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns; then pid="$_fsr_pid"; fi
   elif [ "$name" = usque ]; then
     pid="$(fsr_warp_process_pid)"
   else
@@ -446,6 +449,7 @@ route_summary() {
 }
 
 emit_status() {
+  fsr_dns_effective
   IFACE="${USQUE_IFACE:-usque0}"
   TABLE="${ROUTE_TABLE:-199}"
   NOW_UP="$(awk '{print $1}' /proc/uptime 2>/dev/null || echo 0)"
@@ -861,7 +865,8 @@ EOF
     "smartdns_ai_provider": $SDNS_PROV_JSON,
     "smartdns_doh_enabled": ${SMARTDNS_DOH_ENABLED:-0},
     "smartdns_gaming_enabled": ${SMARTDNS_GAMING_ENABLED:-0},
-    "smartdns_port": ${SMARTDNS_PORT:-5354},
+    "smartdns_port": $(fsr_smartdns_port),
+    "smartdns_socket": "$FSR_DNS_STATE",
     "log_verbose": ${FSR_LOG_VERBOSE:-0},
     "warp_auto_failover": ${WARP_AUTO_FAILOVER:-0},
     "usque_transport": "$USQUE_TRANSPORT",
@@ -966,6 +971,35 @@ apply_list_routes() {
   fi
 }
 
+site_reachable() {
+  case "$1:$2" in ok:200|ok:206|ok:301|ok:302) return 0 ;; *) return 1 ;; esac
+}
+
+site_blocked() {
+  case "$1:$2:$3" in warn:403:0|warn:451:0|fail:000:28) return 0 ;; *) return 1 ;; esac
+}
+
+# LAN policy is separate from the router's own ip route get. Count a host
+# only when the live kernel policy and the FSR ledger agree for every IP.
+site_warp_covered() (
+  [ -n "$1" ] && [ "$MOD_YOUTUBE_IPTV" = 1 ] && [ ! -f "$FSR_RUN/usque-failopen" ] &&
+    [ "$(fsr_route_iface)" = "$USQUE_IFACE" ] && fsr_route_active "$USQUE_IFACE" || exit 1
+  ip rule show 2>/dev/null | awk -v addresses="$1" -v table="$ROUTE_TABLE" '
+    function host(net) {sub(/\/32$/, "", net); return net}
+    FILENAME=="-" {
+      if (NF!=7 || $2!="from" || $4!="to" || ($6!="lookup" && $6!="table")) next
+      if ($1=="1495:") geo[host($5)]=1
+      if ($1=="1500:" && $7==table) live[host($3),host($5)]=1
+      next
+    }
+    $1=="1500" && $4==table && (host($2),host($3)) in live {owned[host($3)]=1}
+    END {
+      n=split(addresses,ips," ")
+      for (i=1;i<=n;i++) if (!(ips[i] in owned) || ips[i] in geo) exit 1
+      exit !n
+    }' - "$FSR_RUN/routes.applied"
+)
+
 site_has_region_warning() {
   head -c 2048 "$1" | LC_ALL=C grep -Eiq 'block access from your country|not available in your country|geoblock'
 }
@@ -999,6 +1033,14 @@ run_d2k_action() {
 }
 
 authorize_action
+require_dns_port() {
+  case "$(SMARTDNS_PORT="$1" fsr_smartdns_state)" in
+    foreign) api_error "409 Conflict" dns_external "The DNS port belongs to another service" ;;
+    free|owned) ;;
+    *) api_error "503 Service Unavailable" dns_unknown "Cannot verify DNS port ownership" ;;
+  esac
+}
+
 # Check presence after CSRF and the shared write lock, before emitting headers.
 case "$ACTION" in
   d2k_start) run_d2k_action start ;;
@@ -1007,18 +1049,43 @@ case "$ACTION" in
   d2k_clear_found) run_d2k_action clear-found ;;
   d2k_update_install) run_d2k_action update-install ;;
   d2k_*|return_to_d2k) require_d2k ;;
+  bulk_add)
+    BODY="$(read_post_body)"
+    LIST="$(printf '%s' "$BODY" | jq -r '.list // "custom"' 2>/dev/null)"
+    VERIFY="$(printf '%s' "$BODY" | jq -r '.verify_warp == true' 2>/dev/null)"
+    TEXT="$(printf '%s' "$BODY" | jq -r '.text // ""' 2>/dev/null)"
+    if [ "$VERIFY" = true ]; then
+      # Diagnostics target measured hostnames, never arbitrary CIDRs.
+      [ "$LIST" = custom ] && [ "${#TEXT}" -le 1024 ] && [ -n "$TEXT" ] &&
+        [ "$(printf '%s\n' "$TEXT" | fsr_geo_filter)" = "$TEXT" ] ||
+        api_error "400 Bad Request" bad_input "Enter a valid domain (e.g. x.com)"
+      [ "$MOD_YOUTUBE_IPTV" = 1 ] && [ ! -f "$FSR_RUN/usque-failopen" ] &&
+        [ "$(fsr_route_iface)" = "$USQUE_IFACE" ] && fsr_warp_link_up "$USQUE_IFACE" ||
+        api_error "409 Conflict" warp_unavailable "WARP group routing is unavailable"
+    fi
+    ;;
   toggle)
     BODY="$(read_post_body)"
     MOD="$(printf '%s' "$BODY" | jq -r '.module // ""' 2>/dev/null)"
     EN="$(printf '%s' "$BODY" | jq -r '.enable // 0' 2>/dev/null)"
     case "$EN" in 1|true) EN=1 ;; *) EN=0 ;; esac
+    if [ "$MOD" = smartdns ] && [ "$EN" = 1 ]; then require_dns_port "$(fsr_smartdns_port)"; fi
     if [ "$MOD" = d2k ]; then
       if [ "$EN" = 1 ]; then run_d2k_action start; else run_d2k_action stop; fi
     fi ;;
   service_restart)
     BODY="$(read_post_body)"
     SVC="$(printf '%s' "$BODY" | jq -r '.service // ""' 2>/dev/null)"
+    if [ "$SVC" = smartdns ]; then
+      require_dns_port "$(fsr_smartdns_port)"
+      [ "$SMARTDNS_MODE" = local ] && [ "$MOD_SMARTDNS" = 1 ] ||
+        api_error "409 Conflict" dns_inactive "Local SmartDNS is off"
+    fi
     case "$SVC" in d2k|d2kd|d2kc|d2ktg) run_d2k_action restart ;; esac ;;
+  smartdns)
+    BODY="$(read_post_body)"
+    SMODE="$(printf '%s' "$BODY" | jq -r '.mode // ""' 2>/dev/null)"
+    if [ "${SMODE:-$SMARTDNS_MODE}" = local ]; then require_dns_port "$(fsr_smartdns_port)"; fi ;;
   set_tg_backend)
     BODY="$(read_post_body)"
     BK="$(printf '%s' "$BODY" | jq -r '.backend // ""' 2>/dev/null)"
@@ -1258,7 +1325,7 @@ EOF
     if [ "$_rc" != 0 ]; then
       # For these failures the manager has already preserved the old state.
       case "$_rc" in
-        2|3|4|5|7|8|9|10|11) "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
+        2|3|4|5|7|8|9|10|11|12|13) "$FSR_SCRIPTS/rollback-arm.sh" confirm "$_atok" >/dev/null 2>&1 || true ;;
       esac
       case "$_rc" in
         2) api_error "400 Bad Request" bad_input "Invalid Opera Proxy settings" ;;
@@ -1271,6 +1338,8 @@ EOF
         9) api_error "422 Unprocessable Entity" geo_unresolved "Could not route all requested domains" ;;
         10) api_error "409 Conflict" warp_required "A working WARP link is required" ;;
         11) api_error "503 Service Unavailable" tun_required "Opera requires a working transparent tunnel" ;;
+        12) api_error "502 Bad Gateway" region_preserved "Opera region unavailable, previous tunnel retained" ;;
+        13) api_error "409 Conflict" region_probe_busy "Opera region check port is busy" ;;
         *) api_error "500 Internal Server Error" manager_failed "Opera Proxy manager failed" ;;
       esac
     fi
@@ -1432,17 +1501,16 @@ EOF
     ;;
   bulk_add)
     set -f
-    BODY="$(read_post_body)"
-    LIST="$(printf '%s' "$BODY" | jq -r '.list // "custom"' 2>/dev/null)"
     GRP="$(printf '%s' "$BODY" | jq -r '.group // ""' 2>/dev/null | tr -d '\r\n#')"
-    TEXT="$(printf '%s' "$BODY" | jq -r '.text // ""' 2>/dev/null)"
+    VERIFY_IPS=""
     case "$LIST" in
       custom|exclude_clients) ;;
       *) set +f; printf '{"ok":false,"error":"Недопустимый список"}\n'; exit 0 ;;
     esac
     TARGET_FILE="$FSR_PRESETS/$LIST.list"
     require_checkpoint_and_arm "Перед добавлением в $LIST.list"
-    mkdir -p "$FSR_PRESETS" && touch "$TARGET_FILE" || config_error
+    mkdir -p "$FSR_PRESETS" && [ ! -L "$TARGET_FILE" ] &&
+      { [ ! -e "$TARGET_FILE" ] || [ -f "$TARGET_FILE" ]; } && touch "$TARGET_FILE" || config_error
     DNS_SRV="127.0.0.1"
     [ -n "$EXTERNAL_DNS_IP" ] && DNS_SRV="$EXTERNAL_DNS_IP"
     ADDED_CNT=0
@@ -1468,16 +1536,21 @@ EOF
       elif [ "$LIST" = "custom" ]; then
         DOM="$(printf '%s' "$line" | sed 's|^https\?://||;s|/.*$||;s|:.*$||' | tr 'A-Z' 'a-z')"
         if printf '%s' "$DOM" | awk '/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z][a-z]+$/ { ok=1 } END { exit (ok ? 0 : 1) }'; then
-          IPS="$(nslookup "$DOM" "$DNS_SRV" 2>/dev/null | awk '
-            /^Name:/ { in_ans=1; next }
-            in_ans && /Address/ {
-              for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i;
-            }
-          ' | sort -u | head -n 6)"
+          if [ "$VERIFY" = true ]; then
+            IPS="$(fsr_geo_lookup "$DOM" | awk 'NR<=6 {print $2}')"
+          else
+            IPS="$(nslookup "$DOM" "$DNS_SRV" 2>/dev/null | awk '
+              /^Name:/ { in_ans=1; next }
+              in_ans && /Address/ {
+                for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i;
+              }
+            ' | sort -u | head -n 6)"
+          fi
           if [ -n "$IPS" ]; then
             LBL="${GRP:-$DOM}"
             for ip in $IPS; do
               fsr_valid_ipv4_or_cidr "$ip" || continue
+              if [ "$VERIFY" = true ]; then VERIFY_IPS="${VERIFY_IPS:+$VERIFY_IPS }$ip"; fi
               if fsr_clean_list "$TARGET_FILE" | grep -Fx "$ip" >/dev/null 2>&1; then
                 SKIP_CNT=$((SKIP_CNT + 1))
               else
@@ -1497,7 +1570,8 @@ EOF
     done
     IFS="$OLD_IFS"
     set +f
-    if [ "$ADDED_CNT" -gt 0 ]; then
+    if [ "$ADDED_CNT" -gt 0 ] ||
+       { [ "$VERIFY" = true ] && [ -n "$VERIFY_IPS" ] && ! site_warp_covered "$VERIFY_IPS"; }; then
       if fsr_warp_link_up "$(fsr_route_iface)"; then
         if ! "$FSR_SCRIPTS/routes-sync.sh" up >/dev/null 2>&1; then
           printf '{"ok":false,"error":"Записи добавлены в %s.list, но не удалось применить маршруты"}\n' "$LIST"
@@ -1506,7 +1580,9 @@ EOF
       fi
       fsr_log "bulk_add ($LIST, group=${GRP:-none}): +$ADDED_CNT, skip=$SKIP_CNT, err=$ERR_CNT"
     fi
-    printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d,"armed":true,"arm_token":"%s"}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT" "$_atok"
+    verified=false
+    if [ "$VERIFY" = true ] && [ "$ERR_CNT" = 0 ] && site_warp_covered "$VERIFY_IPS"; then verified=true; fi
+    printf '{"ok":true,"added":%d,"skipped":%d,"errors":%d,"armed":true,"arm_token":"%s","warp_routed":%s}\n' "$ADDED_CNT" "$SKIP_CNT" "$ERR_CNT" "$_atok" "$verified"
     ;;
   preset_delete_group)
     BODY="$(read_post_body)"
@@ -1682,7 +1758,7 @@ EOF
     _html_tmp="$(mktemp "$FSR_RUN/probe.XXXXXX")" || api_error "500 Internal Server Error" probe_failed "Cannot prepare site check"
     trap 'rm -f "$_html_tmp"' 0
     trap 'exit 1' HUP INT TERM
-    DIR_GEO=0
+    DIR_GEO=0; DIR_RC=0; WARP_RC=0; _opera_rc=0
     if [ "$ROUTED_VIA_WARP" = "1" ]; then
       DIR_ST="skip"
       DIR_CODE="000"
@@ -1701,7 +1777,7 @@ EOF
       elif [ "$DIR_CODE" = 403 ]; then
         DIR_ST="warn"
         DIR_DET="HTTP 403 · ${DIR_MS} мс"
-      elif [ "${DIR_CODE:-000}" = "000" ] || [ "${DIR_RC:-0}" = "28" ] || [ "${DIR_RC:-0}" = "56" ] || [ "${DIR_RC:-0}" = "35" ]; then
+      elif [ "${DIR_CODE:-000}" = "000" ] || [ "${DIR_RC:-0}" != 0 ]; then
         DIR_ST="fail"
         DIR_DET="обрыв / таймаут (HTTP ${DIR_CODE:-000}, rc=${DIR_RC:-?}, ${DIR_MS} мс)"
       else
@@ -1723,7 +1799,7 @@ EOF
       WARP_SZ="$(printf '%s' "$W_OUT" | awk '{print $3}')"
       WARP_RC="$(printf '%s' "$W_OUT" | awk -F'rc=' '{print $2}')"
       if [ "$WARP_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then WARP_GEO=1; fi
-      if [ "${WARP_CODE:-000}" = "000" ] || [ "${WARP_RC:-0}" = "28" ] || [ "${WARP_RC:-0}" = "56" ]; then
+      if [ "${WARP_CODE:-000}" = "000" ] || [ "${WARP_RC:-0}" != 0 ]; then
         WARP_ST="fail"
         WARP_DET="нет ответа через WARP (HTTP ${WARP_CODE:-000}, ${WARP_MS} мс)"
       elif [ "$WARP_CODE" -ge 400 ] 2>/dev/null || [ "$WARP_GEO" = 1 ]; then
@@ -1743,18 +1819,6 @@ EOF
       fi
 
     fi
-    # A 403 also occurs with bot checks or login walls. Keep it separate
-    # from an explicit country message or HTTP 451. A healthy direct site
-    # should not get a CTA solely because a different route was denied.
-    POSSIBLE_GEO=0
-    if [ "$DNS_ST" = ok ]; then
-      if [ "$DIR_GEO" = 1 ] || [ "$DIR_CODE" = 403 ]; then
-        POSSIBLE_GEO=1
-      elif { [ "$DIR_ST" != ok ] || [ "$IN_WARP" = 1 ]; } &&
-           { [ "$WARP_GEO" = 1 ] || [ "$WARP_CODE" = 403 ]; }; then
-        POSSIBLE_GEO=1
-      fi
-    fi
     OP_CODE=000; OP_ST=skip; OP_DET=""; OP_GEO=0; IN_GEO=0
     if fsr_opera_tun_up; then
       if fsr_geo_live | grep -Fxq "$DOM"; then IN_GEO=1; fi
@@ -1771,6 +1835,27 @@ EOF
       elif [ "$OP_GEO" = 1 ] || [ "$OP_CODE" -ge 400 ]; then OP_ST=warn
       else OP_ST=ok; fi
     fi
+    # A header alone does not prove success. Do not turn a missing probe,
+    # DNS/TLS failure or WAF page into a one-click change of network policy.
+    POSSIBLE_GEO=0
+    WARP_ROUTED=false
+    if [ "$DNS_ST" = ok ]; then
+      if site_blocked "$DIR_ST" "$DIR_CODE" "$DIR_RC" &&
+         site_blocked "$WARP_ST" "$WARP_CODE" "$WARP_RC" &&
+         site_reachable "$OP_ST" "$OP_CODE" && [ "$OP_GEO" = 0 ]; then
+        POSSIBLE_GEO=1
+      fi
+      if site_warp_covered "$DNS_IPS"; then WARP_ROUTED=true; fi
+    fi
+    COMMON=""
+    if [ "$DIR_CODE" = "$WARP_CODE" ] && [ "$DIR_CODE" = "$OP_CODE" ] &&
+       [ "$DIR_RC:$WARP_RC:$_opera_rc" = 0:0:0 ]; then
+      case "$DIR_CODE" in
+        401|404) COMMON=api ;;
+        403) if [ "$DIR_GEO:$WARP_GEO:$OP_GEO" = 0:0:0 ]; then COMMON=waf; fi ;;
+      esac
+    fi
+
     # Add known companion CDN domains for popular JS-heavy sites
     case "$DOM" in
       rutracker.org|*.rutracker.org) printf '%s' "$CDN_DOMS" | grep -q 'static.rutracker.cc' || CDN_DOMS="$CDN_DOMS static.rutracker.cc" ;;
@@ -1804,6 +1889,20 @@ EOF
       REC_ACTION="dns"
       REC_TITLE="Проблема на уровне DNS"
       REC_TEXT="Домен не разрешается или отдаётся заглушка. Проверьте настройки внешнего DNS / SmartDNS или смените DoH-провайдера."
+    elif [ -n "$COMMON" ]; then
+      REC_ACTION="$COMMON"
+      DIR_ST=ok; WARP_ST=ok; OP_ST=ok
+      if [ "$COMMON" = api ]; then
+        REC_TITLE="Сервер отвечает (API)"
+        REC_TEXT="Все три канала получили одинаковый ответ. Для этого адреса могут требоваться авторизация или другой запрос."
+      else
+        REC_TITLE="Защита сайта (WAF), не геоблок"
+        REC_TEXT="По всем трём каналам получен HTTP 403 без указания страны. Смена маршрута не помогла."
+      fi
+    elif [ "$POSSIBLE_GEO" = 1 ]; then
+      REC_ACTION="geoblock"
+      REC_TITLE="Сайт открывается через Opera"
+      REC_TEXT="Оба других канала получили запрет или не дождались ответа."
     elif [ "$ROUTED_VIA_WARP" = "1" ]; then
       REC_ACTION="in_warp"
       REC_TITLE="Сайт уже работает через WARP"
@@ -1812,14 +1911,10 @@ EOF
       else
         REC_TEXT="Домен уже направлен через WARP ($WARP_DET). Чтобы проверить, заработал ли он напрямую в D2K, нажмите «Вернуть в D2K» и повторите проверку."
       fi
-    elif [ "$DIR_ST" = "fail" ] && [ "$WARP_ST" = "ok" ]; then
+    elif [ "$DIR_ST:$DIR_CODE" = fail:000 ] && site_reachable "$WARP_ST" "$WARP_CODE"; then
       REC_ACTION="warp"
-      REC_TITLE="Рекомендуем завернуть в WARP"
-      if [ -n "$CDN_DOMS" ]; then
-        REC_TEXT="Напрямую соединение рвётся ТСПУ, а через WARP открывается стабильно. Кнопка ниже добавит сразу и $DOM, и его домены оформления ($CDN_DOMS), чтобы грузились стили и картинки."
-      else
-        REC_TEXT="Напрямую соединение рвётся ТСПУ, а через туннель WARP сайт открывается стабильно. Можно добавить в WARP в 1 клик (домен также запишется в отчёт для автора D2K)."
-      fi
+      REC_TITLE="Сайт открывается через WARP"
+      REC_TEXT="Напрямую нет ответа. Возможна фильтрация трафика провайдером."
     elif [ "$DIR_ST" = warn ]; then
       if [ "$DIR_GEO" = 1 ]; then
         REC_ACTION="geoblock"
@@ -1830,12 +1925,13 @@ EOF
         REC_TITLE="Сайт отказал в доступе (HTTP 403)"
         REC_TEXT="Причина не подтверждена. Возможны авторизация, защита от ботов или гео-ограничение."
       fi
-      if [ "$WARP_ST" = ok ] && [ "$WARP_CODE" -ge 200 ] && [ "$WARP_CODE" -lt 300 ]; then
+      if site_reachable "$WARP_ST" "$WARP_CODE"; then
         REC_ACTION="warp"
+        REC_TITLE="Сайт открывается через WARP"
         REC_TEXT="Напрямую сайт возвращает HTTP $DIR_CODE, а через WARP открывается (HTTP $WARP_CODE). Добавьте домен в WARP."
       fi
-    elif [ "$D2K_CUT16" = "1" ] && [ "$WARP_ST" = "ok" ]; then
-      REC_ACTION="warp"
+    elif [ "$D2K_CUT16" = "1" ] && site_reachable "$WARP_ST" "$WARP_CODE"; then
+      REC_ACTION="d2k_signal"
       REC_TITLE="ТСПУ режет поток (16 КБ) — лучше в WARP"
       REC_TEXT="Заголовок может открываться, но D2K зафиксировал обрыв по объёму (~16 КБ). Заверните домен${CDN_DOMS:+ вместе с CDN ($CDN_DOMS)} в WARP."
 
@@ -1844,7 +1940,7 @@ EOF
       REC_TITLE="Недоступен и напрямую, и через WARP"
       REC_TEXT="Возможен сбой на стороне самого сайта или временный подбор в D2K. Подождите 2–3 минуты или проверьте журнал D2K."
     elif [ "$DIR_ST" = "ok" ] && [ "$D2K_ST" = "warn" ]; then
-      REC_ACTION="warp"
+      REC_ACTION="d2k_signal"
       REC_TITLE="Работает через D2K, но ТСПУ активен"
       REC_TEXT="D2K подобрал обход, однако на линии есть сигналы ТСПУ. Если страница грузится долго или без картинок — заверните домен${CDN_DOMS:+ и его CDN ($CDN_DOMS)} в WARP."
     fi
@@ -1852,7 +1948,8 @@ EOF
     fsr_log "probe_site $DOM: dns=$DNS_ST dir=$DIR_ST warp=$WARP_ST in_warp=$IN_WARP cdn=$CDN_DOMS rec=$REC_ACTION"
     jq -cn \
       --arg dom "$DOM" \
-      --argjson in_warp "$IN_WARP" \
+      --argjson in_warp "$IN_WARP" --argjson routed "$WARP_ROUTED" \
+      --argjson dir_rc "$DIR_RC" --argjson warp_rc "$WARP_RC" \
       --argjson geo "$DIR_GEO" --argjson warp_geo "$WARP_GEO" --argjson possible "$POSSIBLE_GEO" \
       --argjson in_geo "$IN_GEO" --argjson op_geo "$OP_GEO" \
       --arg op "$OP_ST" --arg op_det "$OP_DET" --arg op_code "${OP_CODE:-000}" \
@@ -1867,6 +1964,7 @@ EOF
         ok: true,
         domain: $dom,
         in_warp: ($in_warp == 1),
+        warp_routed: $routed,
         geoblock: ($geo == 1),
         warp_geoblock: ($warp_geo == 1),
         possible_geoblock: ($possible == 1),
@@ -1878,8 +1976,8 @@ EOF
         recommendation: $rec_text,
         checks: ([
           {id:"dns", title:"DNS-резолв", status:$dns_st, detail:$dns_det},
-          {id:"direct", title:"Напрямую (WAN + D2K)", status:$dir_st, detail:$dir_det, http_code:$dir_code},
-          {id:"warp", title:"Через WARP (usque0)", status:$warp_st, detail:$warp_det, http_code:$warp_code},
+          {id:"direct", title:"Напрямую (WAN + D2K)", status:$dir_st, detail:$dir_det, http_code:$dir_code, timed_out:($dir_rc==28)},
+          {id:"warp", title:"Через WARP (usque0)", status:$warp_st, detail:$warp_det, http_code:$warp_code, timed_out:($warp_rc==28)},
           {id:"d2k", title:"Состояние в D2K", status:$d2k_st, detail:$d2k_det}
         ] + (if $op=="skip" then [] else
           [{id:"opera", title:"Opera (opera0)", status:$op, detail:$op_det, http_code:$op_code}] end))
@@ -2127,8 +2225,6 @@ EOF
     printf '{"ok":true,"armed":true,"arm_token":"%s","name":"%s","entry":%s}\n' "$_atok" "$LIST" "$(printf '%s' "$ENTRY" | jq -Rs .)"
     ;;
   smartdns)
-    BODY="$(read_post_body)"
-    SMODE="$(printf '%s' "$BODY" | jq -r '.mode // ""' 2>/dev/null)"
     EXTIP="$(printf '%s' "$BODY" | jq -r '.external_dns_ip // ""' 2>/dev/null | tr -d ' \t\r\n')"
     AI_EN="$(printf '%s' "$BODY" | jq -r '.ai_enabled // ""' 2>/dev/null)"
     AI_PROV="$(printf '%s' "$BODY" | jq -r '.ai_provider // ""' 2>/dev/null)"
@@ -2142,7 +2238,7 @@ EOF
           fsr_set_conf SMARTDNS_MODE "$SMODE" || config_error
           if [ "$SMODE" = "local" ]; then
             fsr_set_conf MOD_SMARTDNS "1" || config_error
-          elif [ "$SMODE" = "system" ]; then
+          else
             fsr_set_conf MOD_SMARTDNS "0" || config_error
           fi
           ;;
@@ -2424,6 +2520,7 @@ EOF
             *" $NP "*) printf '{"ok":false,"error":"Порт %s уже занят на роутере"}\n' "$NP"; exit 0 ;;
           esac
         fi
+        require_dns_port "$NP"
         require_checkpoint_and_arm "Перед сменой порта SmartDNS ($NP)"
         fsr_set_conf SMARTDNS_PORT "$NP" || config_error
         fsr_load_conf

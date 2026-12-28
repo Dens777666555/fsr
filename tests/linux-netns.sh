@@ -16,6 +16,7 @@ ip link set usque0 up
 
 # Load the shipping CGI and scripts from a private installation with synthetic OS discovery.
 . "$ROOT/tests/cgi-fixture.sh"
+. "$ROOT/tests/dns-integration.sh"
 setup_cgi
 printf 'LAN_SUBNET="192.0.2.0/24"\nMOD_D2K="0"\n' > "$FSR_CONF"
 printf '198.51.100.0/24\n' > "$FSR_PRESETS/custom.list"
@@ -241,7 +242,11 @@ fsr_warp_trace() {
 nslookup() {
   printf 'Name: %s\n' "$1"
   case "$1" in
-    store.supercell.com) printf 'Address: 93.184.216.34\nAddress: 127.0.0.1\n' ;;
+    faceit.com) echo 'Address: 93.184.216.36' ;;
+    api.faceit.com) echo 'Address: 93.184.216.37' ;;
+    store.supercell.com)
+      if [ -e "$FSR_RUN/rotated" ]; then echo 'Address: 93.184.216.35'
+      else printf 'Address: 93.184.216.34\nAddress: 127.0.0.1\n'; fi ;;
     *) printf 'Address: 172.16.0.3\n' ;;
   esac
 }
@@ -510,6 +515,83 @@ OBSERVE
       done
     fi
 
+    # A foreign trial listener is never reused, stopped or published as ours.
+"$proxy" -bind-address 127.0.0.1:18081 -country EU -server-selection first >/dev/null 2>&1 &
+foreign_trial=$!
+sleep 1
+kill -0 "$foreign_trial"
+cgi POST opera_region '{"region":"AM"}'
+expect_failure 409
+jq -e '.code=="region_probe_busy" and .opera.tun_up and .opera.active_region=="EU"' "$box/json" >/dev/null
+[ "$op_pid" = "$(cat "$FSR_RUN/opera-proxy.pid")" ]
+[ "$tun_pid" = "$(cat "$FSR_RUN/opera-tun.pid")" ]
+[ ! -e "$FSR_RUN/arm.state" ]
+kill -0 "$foreign_trial"
+kill "$foreign_trial"
+wait "$foreign_trial" 2>/dev/null || true
+echo 'PASS: foreign trial listener and both EU processes kept on port conflict'
+
+# A failed SurfEasy discovery must not stop either active EU process.
+    touch "$FSR_RUN/opera/reject-trial"
+    cp "$FSR_CONF" "$box/eu.conf"
+    cp "$FSR_RUN/opera-warp.applied" "$box/eu.service"
+    cp "$FSR_RUN/routes.applied" "$box/eu.routes"
+    for region in AM AS; do
+      cgi POST opera_region "{\"region\":\"$region\"}"
+      expect_failure 502
+      jq -e --arg r "$region" '.code=="region_preserved" and .opera.last_region==$r
+        and .opera.last_reason=="region_unavailable" and .opera.active_region=="EU"
+        and .opera.mode=="transparent" and .opera.tun_up and .opera.via_warp' "$box/json" >/dev/null
+      if grep -Fq private-fixture "$box/json"; then exit 1; fi
+      [ ! -e "$FSR_RUN/arm.state" ] && [ ! -e "$FSR_RUN/opera.lock" ]
+      cmp "$FSR_CONF" "$box/eu.conf"
+      cmp "$FSR_RUN/routes.applied" "$box/eu.routes"
+      cmp "$FSR_RUN/opera-warp.applied" "$box/eu.service"
+      [ "$op_pid" = "$(cat "$FSR_RUN/opera-proxy.pid")" ]
+      [ "$tun_pid" = "$(cat "$FSR_RUN/opera-tun.pid")" ]
+      ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+    done
+    rm "$FSR_RUN/opera/reject-trial"
+    # Discovery succeeded but the final launch failed. Keep HEV and restore
+    # the old SOCKS backend, never the legacy HTTP listener.
+    touch "$FSR_RUN/opera/reject-region"
+    cgi POST opera_region '{"region":"AS"}'
+    rm "$FSR_RUN/opera/reject-region"
+    expect_failure 502
+    jq -e '.code=="region_preserved" and .opera.tun_up and .opera.active_region=="EU"' "$box/json" >/dev/null
+    cmp "$FSR_CONF" "$box/eu.conf"
+    for region in AM EU; do
+      cgi POST opera_region "{\"region\":\"$region\"}"
+      jq -e --arg r "$region" '.ok and .opera.tun_up and .opera.active_region==$r and .opera.last_reason==""' "$box/json" >/dev/null
+      confirm_change
+      [ "$tun_pid" = "$(cat "$FSR_RUN/opera-tun.pid")" ]
+      if grep -q ':46A1 .* 0A ' /proc/net/tcp; then exit 1; fi
+    done
+    op_pid="$(cat "$FSR_RUN/opera-proxy.pid")"
+    echo 'PASS: AM and AS failure preserves EU, late recovery and successful switching retain opera0'
+
+    # The game button must verify live policy as well as stored labels.
+    game='{"list":"custom","group":"CS2 / FACEIT","text":"faceit.com\napi.faceit.com","verify_warp":true}'
+    cgi POST bulk_add '{"list":"custom","text":"127.0.0.1","verify_warp":true}'
+    expect_failure 400
+    cgi POST bulk_add "$game"
+    jq -e '.ok and .added==2 and .warp_routed' "$box/json" >/dev/null
+    confirm_change
+    grep -Fqx '93.184.216.36 # CS2 / FACEIT (faceit.com)' "$FSR_PRESETS/custom.list"
+    ip route get 93.184.216.37 from 192.0.2.8 iif br-lan | grep -q 'dev usque0'
+    cgi POST probe_site '{"domain":"faceit.com"}'
+    jq -e '.in_warp and .warp_routed' "$box/json" >/dev/null
+    ip rule del from 192.0.2.0/24 to 93.184.216.36 lookup 199 priority 1500
+    cgi POST probe_site '{"domain":"faceit.com"}'
+    jq -e '.in_warp and (.warp_routed|not)' "$box/json" >/dev/null
+    cgi POST bulk_add "$game"
+    jq -e '.ok and .added==0 and .skipped==2 and .warp_routed' "$box/json" >/dev/null
+    confirm_change
+    cgi POST presets '{"name":"custom","content":"198.51.100.0/24"}'
+    confirm_change
+    check_route usque0
+    echo 'PASS: verified game group, stale labels and duplicate-safe WARP repair'
+
     # DNS failures, repeated clicks, a 403 with a geographic body and a
     # successful Opera request must not change unrelated groups.
     cgi POST probe_site '{"domain":"store.supercell.com"}'
@@ -532,6 +614,21 @@ OBSERVE
     cgi POST opera_scope '{"scope":"geo"}'
     confirm_change
     check_route usque0
+
+    # Refresh through the normal tick as well as with WARP recovery disabled.
+    # Expire just the cache timestamp, never wait a real minute in the suite.
+    for enabled in 0 1; do
+      if [ "$enabled" = 0 ]; then touch "$FSR_RUN/rotated"; old=34; new=35
+      else rm "$FSR_RUN/rotated"; old=35; new=34; fi
+      fsr_set_conf WARP_WATCHDOG "$enabled"
+      sed -i '1s/^[0-9]*/1/' "$FSR_RUN/geo-resolved"
+      "$watchdog"
+      ip route get "93.184.216.$new" from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
+      ip route get "93.184.216.$old" from 192.0.2.8 iif br-lan | grep -q 'dev wan-test'
+      [ "$(cat "$FSR_RUN/opera-tun.pid")" = "$tun_pid" ]
+      [ ! -e "$FSR_RUN/foreign-restart" ]
+    done
+    echo 'PASS: changing CDN IPs refresh through the minute tick without a WARP restart'
 
     # A deliberate removal through the existing editor must take effect immediately.
     cgi GET presets

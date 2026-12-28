@@ -30,16 +30,18 @@ int main(int argc, char **argv) {
         argc -= 2;
     }
 #endif
+    int trial = argc == 5 && !strcmp(argv[2], "127.0.0.1:18081");
     if (argc != 5 || strcmp(argv[1], "-bind-address") ||
-        strcmp(argv[2], "127.0.0.1:18080") || strcmp(argv[3], "-country") ||
+        (!trial && strcmp(argv[2], "127.0.0.1:18080")) || strcmp(argv[3], "-country") ||
         (strcmp(argv[4], "EU") && strcmp(argv[4], "AM") && strcmp(argv[4], "AS")))
         return 2;
 
     /* Only the manager runs us in its private working directory. */
     puts("opera-proxy client version 1 is starting...");
     fflush(stdout);
-    if (!strcmp(argv[4], "AM") && !access("reject-region", F_OK)) {
-        fprintf(stderr, "Discover API returned 801 for country AM, token=private-fixture\n");
+    if (strcmp(argv[4], "EU") && (!access("reject-region", F_OK) ||
+        (trial && !access("../../../opera/reject-trial", F_OK)))) {
+        fprintf(stderr, "Discover API returned 801 for country %s, token=private-fixture\n", argv[4]);
         for (int i = 0; i < 35; ++i)
             fprintf(stderr, "Discover for country AM returned 0 endpoints on pass #%d: private-fixture\n", i);
         return 1;
@@ -59,7 +61,7 @@ int main(int argc, char **argv) {
         puts("Selected endpoint address: private-fixture");
     fflush(stdout);
     struct sockaddr_in addr = {
-        .sin_family = AF_INET, .sin_port = htons(18080),
+        .sin_family = AF_INET, .sin_port = htons(trial ? 18081 : 18080),
         .sin_addr.s_addr = htonl(INADDR_LOOPBACK)
     };
     int fd = socket(AF_INET, SOCK_STREAM, 0);

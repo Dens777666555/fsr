@@ -14,7 +14,12 @@ fi
 fsr_begin_operation || exit 0
 fsr_load_conf
 
-[ "${WARP_WATCHDOG:-1}" = "1" ] || [ "${1:-}" = recover-exit ] || exit 0
+# The minute tick also serves active geo lists, even with WARP recovery off.
+geo_only=0
+if [ "${WARP_WATCHDOG:-1}" != 1 ] && [ "${1:-}" != recover-exit ]; then
+  [ "$OPERA_ENABLED" = 1 ] && [ "$OPERA_SCOPE" = geo ] || exit 0
+  geo_only=1
+fi
 MANAGED=false
 if fsr_usque_managed; then MANAGED=true; fi
 
@@ -36,7 +41,7 @@ MANUAL=0
 if { [ "$CHANNEL" = opera0 ] || [ "$OPERA_ENABLED" = 1 ]; } && [ ! -f "$FSR_RUN/opera-auto" ]; then
   if opera_ready; then
     MANUAL=1
-  elif [ "$OPERA_ENABLED" = 1 ]; then
+  elif [ "$geo_only" = 0 ] && [ "$OPERA_ENABLED" = 1 ]; then
     if "$SCRIPT_DIR/opera-proxy.sh" apply && opera_ready; then MANUAL=1
     else fsr_log "watchdog: manual Opera tunnel unavailable"; fi
   fi
@@ -68,7 +73,7 @@ manual_current() (
   [ -f "$map" ] && [ ! -L "$map" ] && read -r stamp dns < "$map" || exit 1
   case "$stamp" in ''|*[!0-9]*) exit 1 ;; esac
   live="$(printf '%s\n' "$previous" | sort)"
-  if [ "$NOW" -lt "$stamp" ] || [ $((NOW-stamp)) -ge 300 ] ||
+  if [ "$NOW" -lt "$stamp" ] || [ $((NOW-stamp)) -ge "$FSR_GEO_TTL" ] ||
      [ "$dns" != "${EXTERNAL_DNS_IP:-127.0.0.1}" ] ||
      [ "$live" != "$(printf '%s\n' "$expected" | sort)" ]; then
     old="$(fsr_geo_addresses)" || exit 1
@@ -78,6 +83,14 @@ manual_current() (
     [ "$live" = "$(awk 'NR>1 {print $1}' "$map" | sort -u)" ] || exit 1
   fi
 )
+
+if [ "$geo_only" = 1 ]; then
+  # No probes, start/stop, transport changes or fail-open transitions here.
+  [ "$MANUAL" = 1 ] && [ ! -f "$OPEN" ] && [ ! -f "$FSR_RUN/arm.state" ] &&
+    fsr_warp_link_up "$IFACE" || exit 0
+  manual_current || "$SCRIPT_DIR/routes-sync.sh" up opera0
+  exit $?
+fi
 
 check_ok() {
   fsr_warp_link_up "$IFACE" || return 1

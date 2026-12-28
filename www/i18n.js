@@ -22,6 +22,7 @@
     reserveOff: ["Резерв выключен", "Backup off", "备用代理已关闭", "الوكيل الاحتياطي متوقف", "پشتیبان خاموش است"],
     noOperaRoute: ["Нет маршрутов opera0", "No opera0 routes", "无 opera0 路由", "لا مسارات عبر opera0", "مسیری از opera0 نمی‌گذرد"],
     winterMode: ["Зимний режим", "Winter mode", "冬日模式", "الوضع الشتوي", "حالت زمستانی"],
+    shakeGlobe: ["Встряхнуть снежный шар", "Shake the snow globe", "摇动雪景球", "هزّ كرة الثلج", "تکان دادن گوی برفی"],
     winterQuiet: ["Тихая зима. D2K на посту.", "A quiet winter. D2K is keeping watch.", "冬日静好，D2K 正在守候。", "شتاء هادئ. يراقب D2K الشبكة.", "زمستان آرام است. D2K مراقب شبکه است."],
     lastReportAt: ["Проверено в {0}", "Checked at {0}", "检查时间 {0}", "آخر فحص في {0}", "زمان بررسی {0}"],
     kpiChannel: ["Канал", "Interface", "接口", "الواجهة", "رابط"],
@@ -310,16 +311,13 @@
     exitInstall: ["Установить warp-cli", "Install warp-cli", "安装 warp-cli", "تثبيت warp-cli", "نصب warp-cli"],
     exitAuto: ["Обычный WARP", "Standard WARP", "标准 WARP", "WARP العادي", "WARP عادی"],
     exitNearest: ["Ближайший узел", "Nearest endpoint", "最近的节点", "أقرب خادم", "نزدیک‌ترین گره"],
-    exitFree: ["Бесплатный каталог стран", "Free country list", "免费国家列表", "قائمة بلدان مجانية", "فهرست رایگان کشورها"],
     exitOwn: ["Свой конфиг .conf", "Your .conf file", "自己的 .conf 配置", "ملف ‎.conf الخاص بك", "پروندهٔ ‎.conf شما"],
     exitUDP: ["Свой прокси с UDP", "Your UDP proxy", "自己的 UDP 代理", "وكيلك الداعم لـ UDP", "پراکسی شما با پشتیبانی UDP"],
-    exitCountry: ["Страна", "Country", "国家", "البلد", "کشور"],
-    exitChoose: ["Выберите страну", "Select a country", "选择国家", "اختر بلدًا", "کشور را انتخاب کنید"],
-    exitRefresh: ["Обновить список стран", "Refresh country list", "刷新国家列表", "تحديث قائمة البلدان", "تازه‌سازی فهرست کشورها"],
-    exitCountryCount: ["{0} — {1} ({2})", "{0} — {1} ({2})", "{0} — {1}（{2}）", "{0} — {1} ({2})", "{0} — {1} ({2} سرور)"],
-    exitListTime: ["Обновлено {0}", "Updated {0}", "更新于 {0}", "حُدّثت في {0}", "به‌روز شده در {0}"],
-    exitFreeHint: ["Без регистрации. FSR попробует до шести серверов.", "No account needed. FSR tries up to six servers.", "无需注册。FSR 最多尝试六台服务器。", "لا حاجة إلى حساب. يجرّب FSR ستة خوادم على الأكثر.", "بدون ثبت‌نام. FSR حداکثر شش سرور را امتحان می‌کند."],
-    exitPaste: ["Вставьте содержимое файла WireGuard .conf", "Paste the contents of your WireGuard .conf file", "粘贴 WireGuard .conf 文件的内容", "ألصق محتوى ملف WireGuard بصيغة ‎.conf", "محتوای پروندهٔ ‎.conf مربوط به WireGuard را بچسبانید"],
+    customDonor: ["Свой донор для WARP (WireGuard / SOCKS5 · для опытных)", "Custom WARP donor (WireGuard / SOCKS5 · advanced)", "自定义 WARP 中转（WireGuard / SOCKS5 · 高级）", "وسيط WARP خاص (WireGuard / SOCKS5 · متقدّم)", "واسط اختصاصی WARP (WireGuard / SOCKS5 · پیشرفته)"],
+    exitChooseFile: ["Выбрать файл .conf", "Choose a .conf file", "选择 .conf 文件", "اختيار ملف ‎.conf", "انتخاب پروندهٔ ‎.conf"],
+    exitPaste: ["или вставьте содержимое конфигурации WireGuard", "or paste your WireGuard configuration", "或粘贴 WireGuard 配置", "أو ألصق إعدادات WireGuard", "یا پیکربندی WireGuard را جای‌گذاری کنید"],
+    exitBadFile: ["Выберите текстовый файл WireGuard до 15 КБ с разделами [Interface] и [Peer].", "Select a WireGuard text file up to 15 KB with [Interface] and [Peer] sections.", "请选择不超过 15 KB 且包含 [Interface] 和 [Peer] 的 WireGuard 文本文件。", "اختر ملف WireGuard نصيًا بحجم لا يتجاوز 15 كيلوبايت يضم [Interface] و[Peer].", "یک پروندهٔ متنی WireGuard تا ۱۵ کیلوبایت با بخش‌های [Interface] و [Peer] انتخاب کنید."],
+    exitLegacy: ["Сохранён прежний способ подключения. Чтобы сменить его, выберите новый вариант и примените к туннелю.", "Your previous connection method is saved. To change it, select a new option and apply it to the tunnel.", "已保留原有的连接方式。如需更改，请选择新方式并应用到隧道。", "احتُفظ بطريقة الاتصال السابقة. لتغييرها، اختر طريقة جديدة وطبّقها على النفق.", "روش اتصال قبلی حفظ شده است. برای تغییر آن، گزینهٔ جدیدی انتخاب و روی تونل اعمال کنید."],
     exitWGHint: ["Подойдёт Proton VPN Free или другой профиль с одним узлом и адресом IPv4.", "Use Proton VPN Free or another profile with one peer and an IPv4 address.", "可使用 Proton VPN Free 或其他包含单个对端和 IPv4 地址的配置。", "استخدم Proton VPN Free أو أي ملف إعداد يحتوي على نظير واحد وعنوان IPv4.", "از Proton VPN Free یا پیکربندی دیگری با یک همتا و نشانی IPv4 استفاده کنید."],
     exitAddress: ["IPv4 и порт", "IPv4 and port", "IPv4 和端口", "عنوان IPv4 والمنفذ", "نشانی IPv4 و درگاه"],
     exitUser: ["Логин (необязательно)", "Username (optional)", "用户名（可选）", "اسم المستخدم (اختياري)", "نام کاربری (اختیاری)"],
@@ -344,15 +342,12 @@
     exitNeedCLI: ["Для этого действия установите warp-cli.", "Install warp-cli to use this option.", "请先安装 warp-cli。", "ثبّت warp-cli لاستخدام هذا الخيار.", "برای استفاده از این گزینه warp-cli را نصب کنید."],
     exitInstalling: ["Загружаю warp-cli и сверяю SHA-256…", "Downloading warp-cli and verifying SHA-256…", "正在下载 warp-cli 并验证 SHA-256…", "جارٍ تنزيل warp-cli والتحقق من SHA-256…", "در حال دریافت warp-cli و بررسی SHA-256…"],
     exitInstalled: ["warp-cli установлен. SHA-256 проверена.", "warp-cli installed. SHA-256 verified.", "warp-cli 已安装，SHA-256 验证通过。", "ثُبّت warp-cli وتم التحقق من SHA-256.", "warp-cli نصب و SHA-256 تأیید شد."],
-    exitFetching: ["Получаю список стран VPN Gate…", "Loading VPN Gate countries…", "正在获取 VPN Gate 国家列表…", "جارٍ جلب بلدان VPN Gate…", "در حال دریافت فهرست کشورهای VPN Gate…"],
     exitChecking: ["Проверяю выход без изменения туннеля…", "Testing the exit without changing the tunnel…", "正在测试出口，当前隧道保持不变…", "جارٍ اختبار الخروج دون تغيير النفق…", "در حال آزمایش خروجی بدون تغییر تونل…"],
     exitConnecting: ["Переподключаю WARP и проверяю канал…", "Reconnecting WARP and checking connectivity…", "正在重新连接 WARP 并检查通道…", "جارٍ إعادة الاتصال بـ WARP وفحص القناة…", "در حال اتصال دوبارهٔ WARP و بررسی مسیر…"],
     exitPreview: ["Проверка пройдена · loc {0} · colo {1}", "Test passed · loc {0} · colo {1}", "测试通过 · loc {0} · colo {1}", "نجح الاختبار · \u2066loc {0} · colo {1}\u2069", "آزمایش موفق بود · \u2066loc {0} · colo {1}\u2069"],
     exitApplied: ["Туннель подключён · loc {0} · colo {1}", "Tunnel connected · loc {0} · colo {1}", "隧道已连接 · loc {0} · colo {1}", "اتصل النفق · \u2066loc {0} · colo {1}\u2069", "تونل متصل شد · \u2066loc {0} · colo {1}\u2069"],
     exitRestored: ["Подключён обычный WARP.", "Standard WARP connected.", "标准 WARP 已连接。", "تم الاتصال بـ WARP العادي.", "WARP عادی متصل شد."],
     exitBad: ["Проверьте настройки подключения и заполните обязательные поля.", "Check the connection settings and fill in the required fields.", "请检查连接设置并填写必填项。", "تحقق من إعدادات الاتصال وأكمل الحقول المطلوبة.", "تنظیمات اتصال را بررسی و فیلدهای ضروری را تکمیل کنید."],
-    exitNoServers: ["Для этой страны нет серверов. Обновите список.", "No servers for this country. Refresh the list.", "此国家暂无服务器，请刷新列表。", "لا توجد خوادم لهذا البلد. حدّث القائمة.", "برای این کشور سروری نیست. فهرست را تازه کنید."],
-    exitCatalogDown: ["VPN Gate не ответил. Повторите обновление позже.", "VPN Gate did not respond. Try refreshing later.", "VPN Gate 未响应，请稍后刷新。", "لم يستجب VPN Gate. أعد التحديث لاحقًا.", "VPN Gate پاسخ نداد. بعداً دوباره فهرست را تازه کنید."],
     exitDonorFailed: ["Временный сервер недоступен. Проверьте профиль или выберите другой сервер.", "Temporary server unavailable. Check the profile or try another server.", "临时服务器不可用。请检查配置或更换服务器。", "الخادم المؤقت غير متاح. تحقّق من الإعدادات أو جرّب خادمًا آخر.", "سرور موقت در دسترس نیست. پیکربندی را بررسی کنید یا سرور دیگری را امتحان کنید."],
     exitMigrationFailed: ["Не удалось перевести QUIC на прямой канал. Проверьте доступность UDP.", "QUIC could not switch to the direct path. Check UDP connectivity.", "QUIC 无法切换到直连路径。请检查 UDP 连接。", "تعذّر نقل QUIC إلى المسار المباشر. تحقق من اتصال UDP.", "انتقال QUIC به مسیر مستقیم انجام نشد. اتصال UDP را بررسی کنید."],
     exitMismatch: ["Фактическая страна отличается от выбранной. Попробуйте другую страну.", "The actual exit country differs from your selection. Try another country.", "实际出口国家与选择不符，请尝试其他国家。", "يختلف بلد الخروج الفعلي عن اختيارك. جرّب بلدًا آخر.", "کشور خروجی با انتخاب شما یکسان نیست. کشور دیگری را امتحان کنید."],
@@ -535,7 +530,21 @@
     svcHealthy: ["Веб-узлы отвечают. Менять маршруты не нужно.", "Web endpoints respond. No route changes needed.", "网站节点均有响应，无需更改路由。", "خوادم الويب تستجيب. لا حاجة لتغيير المسارات.", "سرورهای وب پاسخ می‌دهند. نیازی به تغییر مسیرها نیست."],
     svcBetter: ["Для {0} из {1} доменов рекомендуем WARP.", "We recommend WARP for {0} of {1} domains.", "建议对 {1} 个域名中的 {0} 个使用 WARP。", "نوصي باستخدام WARP مع {0} من أصل {1} نطاقات.", "برای {0} دامنه از مجموع {1} دامنه استفاده از WARP را پیشنهاد می‌کنیم."],
     svcAdd: ["Добавить в «Свои» (WARP) · {0}", "Add to Custom (WARP) · {0}", "添加到自定义列表 (WARP) · {0}", "إضافة إلى القائمة المخصصة (WARP) · {0}", "افزودن به فهرست سفارشی (WARP) · {0}"],
-    svcUdp: ["Проверены только веб-узлы. UDP-серверы матчей назначаются во время игры. Их трафик идёт по правилам группы WARP/D2K.", "Only web endpoints were tested. Match UDP servers are assigned during play and use the WARP/D2K group routing rules.", "本次仅检查网站节点。对局的 UDP 服务器在游戏时动态分配，流量按 WARP/D2K 分组规则路由。", "يقتصر الفحص على خوادم الويب. تُحدَّد خوادم UDP للمباريات أثناء اللعب ويُوجَّه اتصالها وفق قواعد مجموعة WARP/D2K.", "فقط سرورهای وب بررسی شدند. سرورهای UDP مسابقه هنگام بازی تعیین می‌شوند و ترافیک آن‌ها از قواعد مسیریابی گروه WARP/D2K پیروی می‌کند."],
+    svcApi: ["Сервер отвечает (API)", "Server responds (API)", "服务器已响应（API）", "الخادم يستجيب (API)", "سرور پاسخ می‌دهد (API)"],
+    svcApiHint: ["Все три канала получили одинаковый ответ. Для этого адреса могут требоваться авторизация или другой запрос.", "All three paths returned the same response. This endpoint may require authentication or a different request.", "三个通道的响应相同。此接口可能需要身份验证或不同的请求。", "تلقّت المسارات الثلاثة الرد نفسه. قد يتطلب هذا العنوان تسجيل الدخول أو طلبًا مختلفًا.", "پاسخ هر سه مسیر یکسان بود. این نشانی ممکن است به ورود یا درخواست دیگری نیاز داشته باشد."],
+    svcWaf: ["Защита сайта (WAF), не геоблок", "Site protection (WAF), no region block detected", "网站防护（WAF），未发现地区限制", "حماية الموقع (WAF)، لا دليل على حظر جغرافي", "محافظت سایت (WAF)، محدودیت جغرافیایی مشاهده نشد"],
+    svcWafHint: ["По всем трём каналам получен HTTP 403 без указания страны. Смена маршрута не помогла.", "All three paths returned HTTP 403 without a country warning. No tested path improved access.", "三个通道均返回 HTTP 403，且未提示地区限制。切换到其他已测通道没有帮助。", "أعادت المسارات الثلاثة HTTP 403 دون إشارة إلى البلد. لم يتحسن الوصول بتغيير المسار.", "هر سه مسیر بدون اشاره به کشور خطای HTTP 403 دادند. تغییر مسیر در این آزمون کمکی نکرد."],
+    svcOperaWorks: ["Сайт открывается через Opera", "Site opens via Opera", "通过 Opera 可以访问", "الموقع يفتح عبر Opera", "سایت از طریق Opera باز می‌شود"],
+    svcOperaWhy: ["Оба других канала получили запрет или не дождались ответа.", "Both other paths were blocked or timed out.", "其他两个通道均被拒绝或超时。", "رُفض الطلب أو انتهت مهلته في المسارين الآخرين.", "در هر دو مسیر دیگر دسترسی رد شد یا مهلت پاسخ تمام شد."],
+    svcWarpWorks: ["Сайт открывается через WARP", "Site opens via WARP", "通过 WARP 可以访问", "الموقع يفتح عبر WARP", "سایت از طریق WARP باز می‌شود"],
+    svcWarpWhy: ["Напрямую нет ответа. Возможна фильтрация трафика провайдером.", "No direct response. The provider may be filtering traffic.", "直连无响应。运营商可能在过滤流量。", "لا استجابة مباشرة. قد يرشّح المزوّد حركة البيانات.", "اتصال مستقیم پاسخی نداد. ممکن است ارائه‌دهنده ترافیک را فیلتر کند."],
+    apiWarpGroups: ["Группам нужен работающий WARP. Проверьте туннель и режим маршрутизации.", "WARP group routing is unavailable", "WARP 分组路由不可用，请检查隧道和路由模式。", "التوجيه عبر WARP غير متاح للمجموعات. تحقّق من النفق ووضع التوجيه.", "مسیریابی گروه‌ها با WARP در دسترس نیست. تونل و حالت مسیریابی را بررسی کنید."],
+    gameGroup: ["Добавим в группу «{0}» известные адреса. Доменов к добавлению — {1}.", "Add known addresses to the {0} group. Domains to add — {1}.", "将已知地址加入“{0}”组，共 {1} 个域名。", "ستُضاف العناوين المعروفة إلى مجموعة «{0}». عدد النطاقات المطلوب إضافتها {1}.", "نشانی‌های شناخته‌شده به گروه «{0}» اضافه می‌شوند. تعداد دامنه‌ها {1} است."],
+    gameEnable: ["Включить WARP для {0}", "Enable WARP for {0}", "为 {0} 启用 WARP", "تفعيل WARP لـ {0}", "فعال‌سازی WARP برای {0}"],
+    gameH3: ["Сейчас активен H2. Для матчей по UDP выберите WARP H3.", "H2 is active. Select WARP H3 for UDP matches.", "当前使用 H2。UDP 对战请选择 WARP H3。", "يعمل H2 حاليًا. اختر WARP H3 للمباريات عبر UDP.", "اکنون H2 فعال است. برای بازی‌های UDP از WARP H3 استفاده کنید."],
+    gameActive: ["Маршруты проверенных адресов через WARP активны.", "The checked addresses are routed through WARP.", "已检查的地址正通过 WARP 路由。", "تُوجَّه العناوين التي تم فحصها عبر WARP.", "نشانی‌های بررسی‌شده از مسیر WARP می‌گذرند."],
+    gamePartial: ["Не все маршруты через WARP подтверждены. Повторите проверку.", "Some WARP routes are unconfirmed. Check again.", "部分 WARP 路由尚未确认，请重新检查。", "لم يتم تأكيد كل مسارات WARP. أعد الفحص.", "همهٔ مسیرهای WARP تأیید نشدند. دوباره بررسی کنید."],
+    svcUdp: ["Проверены только веб-узлы. Для матчей по UDP нужен WARP H3. Opera передаёт только TCP. Адрес сервера матча назначает игра, его маршрут здесь не проверяется.", "Only web endpoints were checked. UDP matches need WARP H3. Opera carries TCP only. The game assigns the match server and its route is not tested here.", "仅检测了网页节点。UDP 对战需要 WARP H3，Opera 只传输 TCP。对战服务器由游戏分配，此处无法检查其路由。", "اختُبرت خوادم الويب فقط. تحتاج مباريات UDP إلى WARP H3. تنقل Opera بيانات TCP فقط. تُعيّن اللعبة خادم المباراة ولا يُفحص مساره هنا.", "فقط سرویس‌های وب بررسی شدند. بازی‌های UDP به WARP H3 نیاز دارند. Opera فقط TCP را منتقل می‌کند. بازی سرور مسابقه را تعیین می‌کند و مسیر آن اینجا بررسی نمی‌شود."],
     preview: ["Предпросмотр очищенного отчёта (IPv6, MAC, ключи и секреты скрыты автоматически)", "Redacted report preview (IPv6, MAC addresses, keys and secrets hidden automatically)", "脱敏报告预览（自动隐藏 IPv6、MAC 地址、密钥及敏感信息）", "معاينة التقرير المنقّح (تُخفى عناوين IPv6 وMAC والمفاتيح والأسرار تلقائيًا)", "پیش‌نمایش گزارش با پنهان‌سازی خودکار نشانی‌های IPv6 و MAC، کلیدها و اطلاعات محرمانه"],
     privacy: ["внешний IP не запрашивается, а IPv6, MAC-адреса и токены замаскированы. Скачайте файл и прикрепите его к GitHub Issue.", "Your public IP is never requested. IPv6 addresses, MAC addresses and tokens are masked. Download the file and attach it to a GitHub issue.", "不会查询公网 IP。IPv6 地址、MAC 地址和令牌已隐藏。请下载文件并附到 GitHub Issue。", "لا يُطلب عنوان IP الخارجي وتُحجب عناوين IPv6 وMAC والرموز المميّزة. نزّل الملف وأرفقه ببلاغ على GitHub.", "نشانی IP عمومی شما هرگز درخواست نمی‌شود. نشانی‌های IPv6 و MAC و توکن‌ها پنهان می‌شوند. فایل را دانلود و به گزارش مشکل در GitHub پیوست کنید."],
     reviewBefore: ["Проверьте отчёт перед отправкой:", "Review the report before sending:", "发送前请检查报告：", "راجع التقرير قبل إرساله:", "پیش از ارسال، گزارش را بازبینی کنید"],
@@ -875,7 +884,12 @@
     check_dns: ["DNS-резолв", "DNS resolution", "DNS 解析", "تحليل أسماء DNS", "تبدیل نام به نشانی با DNS"],
     help_dns: ["Имена сайтов успешно разрешаются через активный DNS", "The active DNS server resolves site names", "当前 DNS 服务器可解析网站域名", "يحلّ خادم DNS النشط أسماء المواقع", "سرور DNS فعال نام سایت‌ها را به نشانی IP تبدیل می‌کند"],
     check_dns_local: ["Локальный SmartDNS", "Local SmartDNS", "本地 SmartDNS", "\u200fSmartDNS محلي", "SmartDNS محلی"],
-    help_dns_local: ["Локальный резолвер SmartDNS FSR запущен и принимает запросы на {0}", "FSR’s local SmartDNS resolver is running and accepts queries on {0}", "FSR 本地 SmartDNS 解析器正在运行，并在 {0} 接收查询", "محلّل SmartDNS المحلي لـ FSR يعمل ويستقبل الاستعلامات على {0}", "سرویس SmartDNS محلی FSR در حال اجراست و درخواست‌ها را روی {0} می‌پذیرد"],
+    apiDnsExternal: ["Порт DNS занят другой службой", "The DNS port belongs to another service", "DNS 端口已被其他服务占用", "منفذ DNS محجوز لخدمة أخرى", "درگاه DNS در اختیار سرویس دیگری است"],
+    apiDnsUnknown: ["Не удалось проверить, кто занял порт DNS", "Cannot verify DNS port ownership", "无法确认 DNS 端口的使用者", "تعذّر تحديد الخدمة التي تستخدم منفذ DNS", "سرویس مالک درگاه DNS مشخص نشد"],
+    apiRegionKept: ["Регион Opera недоступен. Прежний туннель сохранён.", "Opera region unavailable, previous tunnel retained", "Opera 区域不可用，已保留原有隧道。", "منطقة Opera غير متاحة. تم الاحتفاظ بالنفق السابق.", "منطقهٔ Opera در دسترس نیست. تونل قبلی حفظ شد."],
+    apiRegionBusy: ["Локальный порт для проверки региона Opera занят", "Opera region check port is busy", "Opera 区域检测所需的本地端口已被占用", "المنفذ المحلي لفحص منطقة Opera مشغول", "درگاه محلی آزمون منطقهٔ Opera اشغال است"],
+    dnsOther: ["Порт {0} занят другой службой. FSR работает в режиме external и не меняет её настройки.", "Port {0} is in use by another service. FSR is in external mode and leaves its settings alone.", "端口 {0} 已被其他服务占用。FSR 使用 external 模式，不会修改该服务的设置。", "تستخدم خدمة أخرى المنفذ {0}. يعمل FSR في الوضع الخارجي (external) ويترك إعدادات الخدمة كما هي.", "سرویس دیگری از درگاه {0} استفاده می‌کند. FSR در حالت خارجی (external) تنظیمات آن را تغییر نمی‌دهد."],
+    help_dns_local: ["Проверяем ответ DNS для example.com через {0}", "Check for a DNS answer for example.com on {0}", "通过 {0} 查询 example.com，检查 DNS 应答", "التحقق من إجابة DNS لاسم example.com عبر {0}", "بررسی پاسخ DNS برای example.com از طریق {0}"],
     check_d2k_proc: ["D2K движок", "D2K engine", "D2K 引擎", "محرك D2K", "موتور D2K"],
     help_d2k_proc: ["Процессы d2kd (датапат) и d2kc (контроллер) работают", "Both d2kd (data path) and d2kc (controller) are running", "d2kd（数据路径）和 d2kc（控制器）进程均在运行", "تعمل عمليتا d2kd (مسار البيانات) وd2kc (وحدة التحكم)", "هر دو فرایند d2kd برای انتقال داده و d2kc برای کنترل در حال اجرا هستند"],
     check_d2k_live: ["Свежесть данных D2K", "D2K data freshness", "D2K 数据时效", "حداثة بيانات D2K", "به‌روز بودن داده‌های D2K"],
@@ -1038,7 +1052,12 @@
     recommendCdn: ["Напрямую соединение рвётся ТСПУ, а через WARP открывается стабильно. Кнопка ниже добавит сразу и {0}, и его домены оформления ({1}), чтобы грузились стили и картинки.", "A TSPU interrupts direct access. WARP works reliably. The button below adds {0} and its CDN domains ({1}) so styles and images load.", "TSPU 中断了直连，通过 WARP 访问稳定。下方按钮可同时添加 {0} 及其 CDN 域名（{1}），以加载样式和图片。", "يقطع TSPU الاتصال المباشر بينما يعمل WARP بثبات. يضيف الزر أدناه {0} ونطاقات CDN التابعة له ({1}) لتحميل الأنماط والصور.", "TSPU اتصال مستقیم را قطع می‌کند ولی WARP پایدار است. با دکمهٔ زیر، {0} و دامنه‌های CDN آن ({1}) را به WARP اضافه کنید تا ظاهر و تصاویر صفحه درست بارگیری شوند."],
     recommendHint: ["Напрямую соединение рвётся ТСПУ, а через туннель WARP сайт открывается стабильно. Можно добавить в WARP в 1 клик (домен также запишется в отчёт для автора D2K).", "A TSPU interrupts direct access. The site works reliably via WARP. Add it to WARP in one click to include it in the D2K report as well.", "TSPU 中断了直连，网站通过 WARP 隧道访问稳定。可一键加入 WARP，同时记录到 D2K 作者报告中。", "يقطع TSPU الاتصال المباشر ويعمل الموقع بثبات عبر نفق WARP. أضفه إلى WARP بنقرة واحدة ليُدرج أيضًا في تقرير مطوّر D2K.", "TSPU اتصال مستقیم را قطع می‌کند. سایت از طریق WARP پایدار است. با یک کلیک سایت را به WARP اضافه کنید تا در گزارش D2K هم ثبت شود."],
     geoTitle: ["Вероятная гео-блокировка (HTTP {0})", "Likely regional restriction (HTTP {0})", "可能存在地区限制（HTTP {0}）", "حظر جغرافي محتمل (HTTP {0})", "احتمال محدودیت جغرافیایی (HTTP {0})"],
-    foreignTitle: ["Зарубежный выход (обход геоблока)", "Foreign exit for region-blocked sites", "境外出口（解除地区限制）", "خروج خارجي لتجاوز الحظر الجغرافي", "خروجی خارجی برای رفع محدودیت جغرافیایی"],
+    navLog: ["Журнал", "Log", "日志", "السجل", "گزارش"],
+    navTransport: ["Транспорт", "Transport", "传输", "النقل", "انتقال"],
+    foreignTitle: ["Зарубежный выход (Opera поверх WARP)", "Foreign exit (Opera over WARP)", "境外出口（通过 WARP 连接 Opera）", "خروج خارجي (Opera عبر WARP)", "خروجی خارجی (Opera روی WARP)"],
+    operaRegionsHint: ["Европа (NL) — основной стабильный регион. США и Азия зависят от доступности серверов Opera.", "Europe (NL) is the most reliable option. US and Asia depend on Opera server availability.", "欧洲 (NL) 是首选的稳定区域。美国和亚洲能否使用取决于 Opera 服务器的可用性。", "أوروبا (NL) هي المنطقة الأساسية الأكثر استقرارًا. يعتمد الاتصال بأمريكا وآسيا على توفّر خوادم Opera.", "اروپا (NL) پایدارترین گزینه و منطقهٔ اصلی است. دسترسی به آمریکا و آسیا به وضعیت سرورهای Opera بستگی دارد."],
+    operaKept: ["Регион {0} сейчас недоступен на стороне Opera. Сохранён рабочий регион {1}.", "Opera cannot connect to {0} right now. Your connection to {1} is still active.", "Opera 目前无法连接到{0}，已保留{1}的正常连接。", "منطقة {0} غير متاحة حاليًا لدى Opera. ما زال اتصالك بمنطقة {1} يعمل.", "منطقهٔ {0} در حال حاضر از طرف Opera در دسترس نیست. اتصال به {1} همچنان برقرار است."],
+    dnsOccupied: ["Порт {0} занят", "Port {0} in use", "端口 {0} 已占用", "المنفذ {0} مستخدم", "درگاه {0} در حال استفاده است"],
     geoAdvice: ["Попробуйте выход с зарубежным IP в стране, где сайт доступен.", "Try an exit IP in a country where the site is available.", "请尝试使用可访问该网站的其他国家或地区的出口 IP。", "جرّب عنوان IP للخروج في بلد يتوفر فيه الموقع.", "یک IP خروجی در کشوری که سایت در آن در دسترس است امتحان کنید."],
     accessDenied: ["Сайт отказал в доступе (HTTP 403)", "The site denied access (HTTP 403)", "网站拒绝访问（HTTP 403）", "رفض الموقع الوصول (HTTP 403)", "سایت دسترسی را رد کرد (HTTP 403)"],
     accessDeniedHint: ["Причина не подтверждена. Возможны авторизация, защита от ботов или гео-ограничение.", "The cause is unconfirmed. The site may require a login, block bots or limit access by region.", "原因尚未确认。可能需要登录，也可能是反爬虫保护或地区限制。", "السبب غير مؤكد. قد يلزم تسجيل الدخول أو قد يكون السبب حماية من الروبوتات أو تقييدًا جغرافيًا.", "دلیل قطعی نیست. ممکن است سایت به ورود نیاز داشته باشد یا دسترسی را برای ربات‌ها یا برخی مناطق محدود کند."],
@@ -1096,14 +1115,14 @@
 
   // Match only known router output. Keep original checks, logs and form values intact.
   const byText = new Map([
-    ["VPN Gate catalogue unavailable", "exitCatalogDown"],
+    ["VPN Gate catalogue unavailable", "exitLegacy"],
     ["Invalid catalogue request", "exitBad"],
-    ["Invalid VPN Gate cache", "exitCatalogDown"],
+    ["Invalid VPN Gate cache", "exitLegacy"],
     ["Unknown donor", "exitBad"],
     ["Switch the live tunnel first", "exitSwitchFirst"],
     ["Invalid or missing exit settings", "exitBad"],
     ["Install warp-cli first", "exitNeedCLI"],
-    ["No servers for this country", "exitNoServers"],
+    ["No servers for this country", "exitLegacy"],
     ["Invalid exit trace", "exitTraceFailed"],
     ["Exit country mismatch", "exitMismatch"],
     ["Enable Opera automatic fallback first", "exitAllowOpera"],
@@ -1115,7 +1134,7 @@
   for (const [key, row] of Object.entries(messages)) {
     if (row[0].includes("{")) continue;
     byText.set(row[0], key);
-    if (key.startsWith("api") || key === "noD2k") byText.set(row[1], key);
+    if (key.startsWith("api") || key === "noD2k" || key === "localDnsOff") byText.set(row[1], key);
   }
 
 
@@ -1195,6 +1214,8 @@
       const table = /\btable (\d+)\b/.exec(title);
       if (table) result.title = t("check_table", table[1]);
     } else if (id === "dns") {
+      const foreign = /^external: (\d+)$/.exec(detail);
+      if (foreign) return {...result, title:t("externalDns"), detail:t("dnsOther", foreign[1]), what:t("apiDnsExternal")};
       const addr = /127\.0\.0\.1:\d+/.exec(what + " " + detail);
       if (addr || title === messages.check_dns_local[0]) {
         result.title = t("check_dns_local");

@@ -139,15 +139,16 @@ fi
 # 9. dns — DNS-резолв
 _dns_target="127.0.0.1"
 _dns_label="через роутер"
-if [ "${SMARTDNS_MODE:-external}" = "local" ]; then
-  _sd_p="$(fsr_smartdns_port)"
-  _sd_pid="$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null | tr -cd '0-9')"
-  _sd_sock=0
-  (netstat -tuln 2>/dev/null || ss -tuln 2>/dev/null || true) | grep -q "127\.0\.0\.1:${_sd_p} " && _sd_sock=1
-  if [ -n "$_sd_pid" ] && fsr_owns_smartdns "$_sd_pid" && [ "$_sd_sock" = "1" ]; then
-    add_check "dns" "ok" "Локальный SmartDNS" "127.0.0.1:${_sd_p} слушает (pid $_sd_pid)" "Локальный резолвер SmartDNS FSR запущен и принимает запросы на 127.0.0.1:${_sd_p}"
+fsr_dns_effective
+_sd_p="$(fsr_smartdns_port)"
+if [ "$FSR_DNS_STATE" = foreign ]; then
+  add_check "dns" "warn" "Внешний DNS" "external: $_sd_p" "Порт занят сторонней службой. FSR не управляет этим резолвером."
+elif [ "$SMARTDNS_MODE" = local ]; then
+  _what_dns="Реальный DNS-ответ на запрос example.com через 127.0.0.1:$_sd_p"
+  if [ "$FSR_DNS_STATE" = owned ] && fsr_smartdns_answer; then
+    add_check "dns" "ok" "Локальный SmartDNS" "127.0.0.1:$_sd_p · DNS OK" "$_what_dns"
   else
-    add_check "dns" "fail" "Локальный SmartDNS" "не отвечает на 127.0.0.1:${_sd_p}" "Локальный резолвер SmartDNS FSR запущен и принимает запросы на 127.0.0.1:${_sd_p}"
+    add_check "dns" "fail" "Локальный SmartDNS" "не отвечает на 127.0.0.1:$_sd_p" "$_what_dns"
   fi
 else
   if [ -n "$EXTERNAL_DNS_IP" ]; then
@@ -155,7 +156,7 @@ else
     _dns_label="через $EXTERNAL_DNS_IP (AdGuard)"
   fi
   if command -v nslookup >/dev/null 2>&1; then
-    if nslookup youtube.com "$_dns_target" >/dev/null 2>&1; then
+    if fsr_dns_run nslookup youtube.com "$_dns_target" >/dev/null 2>&1; then
       add_check "dns" "ok" "DNS-резолв" "$_dns_label" "Имена сайтов успешно разрешаются через активный DNS"
     else
       add_check "dns" "fail" "DNS-резолв" "ошибка ответа ($_dns_label)" "Имена сайтов успешно разрешаются через активный DNS"

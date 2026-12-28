@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera, feat/v041-opera-transparent-tunnel, feat/v042-opera-diagnostics-ux, feat/v044-warp-sni-resilience, feat/v050-openwrt-d2k-redesign, feat/v060-warp-exit-country, feat/v061-live-waves-service-probe, feat/v062-foreign-exit-opera-over-warp ]
+    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera, feat/v041-opera-transparent-tunnel, feat/v042-opera-diagnostics-ux, feat/v044-warp-sni-resilience, feat/v050-openwrt-d2k-redesign, feat/v060-warp-exit-country, feat/v061-live-waves-service-probe, feat/v062-foreign-exit-opera-over-warp, feat/v064-reliability-and-mobile ]
   pull_request:
     branches: [ main ]
 
@@ -61,6 +61,7 @@ jobs:
         run: sudo unshare --net --pid --fork --mount-proc sh tests/openwrt-integration.sh
 
       - name: Isolated Linux network, CGI and installer tests
-        timeout-minutes: 5
+        # Includes real DNS silence, region recovery and a full updater cycle.
+        timeout-minutes: 7
         run: |
           sudo unshare --net --pid --fork --mount-proc sh tests/linux-netns.sh "$(readlink /proc/self/ns/net)"
