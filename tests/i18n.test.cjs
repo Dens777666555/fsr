@@ -2584,9 +2584,12 @@ test("all five guides use the packaged version, the same installation commands a
       assert.ok(guide.includes(key),file+" -> "+key);
     }
     assert.doesNotMatch(intro, /--takeover-usque|opera-last\.log|GOMEMLIMIT|scripts\/build-release\.sh/);
-    for (const keyword of ["VPN Gate", "WireGuard", "SOCKS5"]) assert.ok(intro.includes(keyword), file + " -> " + keyword);
+    assert.doesNotMatch(guide, /VPN Gate/);
+    for (const keyword of ["WireGuard", "SOCKS5"]) assert.ok(intro.includes(keyword), file + " -> " + keyword);
     for (const name of ["autopilot-dark", "autopilot-light", "expert-d2k", "health-issues",
                         "country-dark", "country-light", "country-mobile", "country-rtl",
+                        "expert-mobile", "mobile-fa", "snow-globe-dark", "snow-globe-light", "snow-globe-shake",
+                        "winter-d2k", "probe-cs2", "probe-fa",
                         "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl"]) {
       const shot = "docs/screenshots/" + name + ".png";
       assert.ok(guide.includes(shot) && fs.existsSync(path.join(__dirname, "..", shot)), file + " -> " + shot);
