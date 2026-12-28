@@ -37,6 +37,23 @@ Chrome 截图使用测试数据。 [专家模式 · D2K 引擎](docs/screenshots
 
 ## 快速安装
 
+通过 SSH（`root`）连接路由器并执行一条命令 —— `get.sh` 会自动更新软件包、下载 `fsr-v0.7.0.tar.gz`、校验 `SHA256SUMS`、检测型号/CPU/内存并依次安装 **D2K → SmartDNS → WARP → FSR 面板**（若已安装则原地无损更新）：
+
+```sh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
+```
+
+如果路由器尚未安装 `curl`，可使用 `wget`：
+
+```sh
+sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
+```
+
+安装完成后访问 **`http://192.168.1.1:8095`**（替换为路由器 LAN 地址）。**面板没有密码，仅限可信局域网访问。**
+
+<details>
+<summary><strong>如果路由器无法直连 GitHub（手动 / 离线安装）</strong></summary>
+
 先备份路由器配置。v0.7.0 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.7.0.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
 
 ### Keenetic / Netcraze · Entware
@@ -68,6 +85,8 @@ cd fsr-0.7.0 && sh install.sh --dry-run
 ```
 
 检查通过后，在当前目录执行 `sh install.sh`。将 `http://192.168.1.1:8095` 的地址换成路由器 LAN 地址后访问。**面板没有密码，仅限可信局域网访问。**
+
+</details>
 
 在全新路由器上执行 `sh install.sh` 即可分五步安装。FSR 先显示型号、CPU、内存、磁盘可用空间和资源配置，再依次安装 D2K、SmartDNS、WARP 和面板。使用 `--dry-run` 可在不写入文件的情况下查看计划。若 `/opt` 或 OpenWrt 目标分区（`/overlay` 或 `/`）可用空间不足 20 MiB，安装将停止。解压 D2K 需要额外空间，包括 `/tmp` 中的空间。
 
