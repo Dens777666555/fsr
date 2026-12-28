@@ -875,6 +875,52 @@ if (
   fsr_stop_pid "$FSR_RUN/test.pid" panel && [ "$(cat "$FSR_RUN/signals")" = "-TERM 43210" ]
 ); then ok "PID ownership requires the service and FSR arguments before signaling"; else fail "PID ownership"; fi
 
+# Exercise the actual status serializer with unsmoothed KiB values and
+# synthetic procfs. No daemon is started and kill is limited to a mock -0.
+if (
+  FSR_RUN="$TMP_TEST/ram"
+  proc="$FSR_RUN/proc"
+  mkdir -p "$proc"
+  sed "s|/proc/|$proc/|g" "$ROOT_DIR/scripts/lib.sh" > "$FSR_RUN/lib.sh"
+  . "$FSR_RUN/lib.sh"
+  sed -n '/^proc_info_json() {/,/^list_entries_json() {/p' "$ROOT_DIR/www/cgi-bin/api.cgi" |
+    sed "\$d; s|/proc/|$proc/|g" > "$FSR_RUN/processes.sh"
+  . "$FSR_RUN/processes.sh"
+  FSR_PLATFORM=openwrt FSR_HTTPD=uhttpd FSR_DNS_STATE=owned FSR_PID="$FSR_RUN/uhttpd.pid"
+  USQUE_IFACE=usque0 D2K_PRESENT=true
+  fsr_usque_managed() { return 0; }
+  kill() { [ "$1" = -0 ] && [ -s "$proc/$2/status" ]; }
+  pidof() {
+    case "$1" in d2kd) echo 52002 ;; d2kc) echo 52003 ;; d2ktg) echo 52004 ;; *) echo 52008 ;; esac
+  }
+  fsr_opera_owned() { _op_pid=52007; [ -f "$FSR_RUN/opera-proxy.owner" ]; }
+  fsr_hev_owned() { _hev_pid=52008; [ -f "$FSR_RUN/opera-tun.owner" ]; }
+  for n in 1 2 3 4 5 6 7 8; do
+    mkdir "$proc/5200$n"
+    printf 'VmSize:\t99999 kB\nVmRSS:\t%s kB\n' "$((n*1024+31))" > "$proc/5200$n/status"
+  done
+  echo 52001 > "$FSR_RUN/usque.pid"
+  printf '%s\0' "$FSR_SBIN/warp-cli" -awg -config "$FSR_USQUE_DIR/awg.json" -tun usque0 \
+    -status-file "$FSR_RUN/usque-loc" -route-hook "$FSR_SCRIPTS/warp-country.sh" > "$proc/52001/cmdline"
+  echo 52005 > "$FSR_PID"
+  printf '%s\0' /usr/sbin/uhttpd -h "$FSR_WWW" > "$proc/52005/cmdline"
+  echo 52006 > "$FSR_RUN/smartdns.pid"
+  printf '%s\0' smartdns -c "$FSR_ETC/smartdns.conf" -p "$FSR_RUN/smartdns.pid" > "$proc/52006/cmdline"
+  echo 52007 > "$FSR_RUN/opera-proxy.pid"
+  echo 52008 > "$FSR_RUN/opera-tun.pid"
+  touch "$FSR_RUN/opera-proxy.owner" "$FSR_RUN/opera-tun.owner"
+  processes_json | "$TEST_JQ" -e '
+    map(.name)==["usque","d2kd","d2kc","d2ktg","uhttpd","smartdns","opera-proxy","hev-socks5-tunnel"] and
+    all(.[]; .running and (.rss_kb==((.pid-52000)*1024+31)) and .rss_mb==(.pid-52000)) and
+    (.[1].rss_kb+.[2].rss_kb==5182) and .[3].rss_kb==4127 and
+    (.[6].rss_kb+.[7].rss_kb==15422)' >/dev/null || exit 1
+  D2K_PRESENT=false FSR_DNS_STATE=foreign
+  rm "$FSR_RUN/opera-tun.owner" "$FSR_RUN/opera-proxy.owner"
+  echo foreign > "$proc/52001/cmdline"
+  echo 'VmRSS: bad' > "$proc/52005/status"
+  processes_json | "$TEST_JQ" -e 'length==5 and all(.[]; .running==false and .pid==0 and .rss_kb==0 and .rss_mb==0)' >/dev/null
+); then ok "Per-service VmRSS: AWG, D2K, Telegram, panel, DNS, Opera and stale owners"; else fail "Service process memory"; fi
+
 # 36. Never overwrite a live configuration after a failed transform.
 if (
   FSR_CONF="$TMP_TEST/save.conf"

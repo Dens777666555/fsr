@@ -213,7 +213,7 @@
     .nav-cluster { display: contents; }
     #railToggle, .nav-short { display: none; }
     .rail-content { min-width: 0; }
-    .module-list > h2, .router-panel > h2 {
+    .module-list > h2, .service-ram > h2, .router-panel > h2 {
       display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 620; color: var(--muted);
       letter-spacing: .06em; text-transform: uppercase; margin-block: 3px 7px;
     }
@@ -253,6 +253,21 @@
     .nav-item[data-tab="d2k"] .ico { grid-row: 1 / 3; }
     .nav-item.active { background: var(--sub-bg); color: var(--text); font-weight: 620; }
     #navD2kMode { grid-column: 2; font-size: 11px; font-weight: 520; color: var(--muted); }
+    .service-ram { margin-block-start: 18px; font-variant-numeric: tabular-nums; }
+    .service-ram h2 { justify-content: space-between; }
+    #ramTotal { color: var(--text); font-size: 13px; letter-spacing: normal; font-weight: 620; white-space: nowrap; }
+    .ram-values {
+      display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
+      align-items: center; gap: clamp(5px, 4vh - 30px, 12px) 8px; font-size: 12px; line-height: 16px;
+    }
+    .ram-row { display: contents; }
+    .ram-row > bdi:first-child { justify-self: start; }
+    .ram-row .route-track { height: 3px; }
+    .ram-row .route-track i { background: var(--slate); }
+    .ram-amount { justify-self: end; color: var(--muted); white-space: nowrap; }
+    #ramTransport { font-size: 10px; color: var(--muted); }
+    .ram-shared .route-track { display: none; }
+    .ram-shared .ram-amount { grid-column: 2 / -1; }
     .router-panel { margin-top: auto; padding-top: 15px; }
     .router-panel > h2 .ico { width: 15px; height: 15px; }
     .meter-row {
@@ -373,7 +388,7 @@
       #healthSub { font-size: 11.5px; }
     }
     @media (min-width: 900px) and (max-width: 1150px), (max-width: 540px) {
-      .route-track { display: none; }
+      .route-row .route-track { display: none; }
       .group-counts { grid-template-columns: minmax(0,1fr); }
       .route-row { display: flex; align-items: center; flex-wrap: wrap; gap: 1px 5px; }
       .route-row > :first-child { flex: 1 0 auto; }
@@ -1197,7 +1212,7 @@
     [dir="rtl"] :is(input, textarea)::placeholder { direction: rtl; text-align: right; }
     [dir="rtl"] #addRuleBulkText::placeholder { direction: ltr; text-align: left; }
     [dir="rtl"] .meter-row bdi { text-align: left; }
-    [dir="rtl"] :is(h1,h2,h3,.kpi-value,.module-list > h2,#flowRate,#dialogRate,.router-panel > h2) { letter-spacing: normal; }
+    [dir="rtl"] :is(h1,h2,h3,.kpi-value,.module-list > h2,.service-ram > h2,#flowRate,#dialogRate,.router-panel > h2) { letter-spacing: normal; }
     #operaMode { font-weight: 600; }
     #tab-expert [hidden], #scModal [hidden] { display:none; }
     .opera-progress {
@@ -1379,9 +1394,10 @@
       #tab-overview:has(.d2k-missing) { flex: none; grid-template-rows: auto auto auto; }
       .expert-active .top-bar { flex-wrap: wrap; }
       .expert-active #expertTitleWrap { flex: 1 1 220px; }
-      .expert-active .sidebar { scrollbar-gutter: stable; gap: 12px; }
-      .expert-active .module { padding-block: 10px; }
-      .expert-active .nav-item { padding-block: 6px; }
+      .expert-active .sidebar { gap: 12px; }
+      .expert-active .module { padding-block: 8px; }
+      .expert-active .nav-item { padding-block: 5px; min-height: 32px; }
+      .expert-active .ram-values { row-gap: 7px; }
       .live-panels { grid-template-rows: minmax(0,1fr); }
       .stream-map { --orb: clamp(146px, 35cqi, 164px); }
       .searches-box { scrollbar-gutter: stable; }
@@ -1426,15 +1442,17 @@
       .object-toolbar { gap: 6px; }
       .object-toolbar .segments button { padding-inline: 8px; }
     }
-    @media (min-width:1024px) and (max-height:855px) {
-      body { --gap: 12px; --pad: 15px; --inset: 18px; }
-      #tab-overview { --live-height: clamp(264px, 100vh - 527px, 318px); }
-      .top-bar { padding-block: 9px; min-height: 64px; }
+    @media (min-width:1024px) and (max-height:945px) {
       .sidebar { gap: 15px; padding-bottom: 14px; }
       .brand { height: 64px; margin-bottom: -8px; }
       .module { padding-block: 11px; }
       .rail-links { padding-top: 9px; }
       .meter-row { min-height: 30px; }
+    }
+    @media (min-width:1024px) and (max-height:855px) {
+      body { --gap: 12px; --pad: 15px; --inset: 18px; }
+      #tab-overview { --live-height: clamp(264px, 100vh - 527px, 318px); }
+      .top-bar { padding-block: 9px; min-height: 64px; }
       .kpi { padding-block: 10px 12px; }
       .kpi-value { font-size: 22px; }
       .live-panels > section { padding-block: 11px; }
@@ -1487,6 +1505,56 @@
       .object-toolbar { padding-block: 4px; }
       .scene-head h2 { font-size: 14px; }
       .d2k-split h3 { padding-block: 5px 0; }
+    }
+    /* Tighten the rail before the RAM rows would displace router telemetry. */
+    @media (min-width:1024px) and (max-height:1100px) {
+      .router-panel:has(#sideFailOpen:not([hidden])) { padding-top: 3px; }
+      .router-panel:has(#sideFailOpen:not([hidden])) .meter-row { min-height: 21px; }
+      .router-panel:has(#sideFailOpen:not([hidden])) #sideModel { margin-block-start: 3px; }
+      #sideUptime, #sideFailOpen { margin-block-start: 2px; line-height: 1.28; }
+    }
+    @media (min-width:1024px) and (max-height:1060px) {
+      .expert-active .sidebar { gap: 8px; padding: 0 13px 9px; }
+      .expert-active .brand { height: 56px; min-height: 0; margin-bottom: -5px; }
+      .expert-active .nav-item { min-height: 28px; padding-block: 3px; }
+      .expert-active .module { padding-block: 5px; }
+      .expert-active .module-label { gap: 2px; }
+      .expert-active .rail-links { padding-top: 8px; gap: 6px; }
+      .expert-active .rail-link { padding-block: 5px; min-height: 32px; }
+      .expert-active .meter-row { min-height: 26px; }
+      .expert-active .router-panel { padding-top: 8px; }
+      .expert-active .service-ram { margin-block-start: 13px; }
+      .expert-active .ram-values { row-gap: 5px; }
+    }
+    @media (min-width:1024px) and (max-height:890px) {
+      .sidebar { gap: 10px; padding: 0 13px 9px; }
+      .brand { height: 54px; min-height: 0; margin-bottom: -4px; }
+      .module { padding-block: 7px; }
+      .rail-links { padding-top: 8px; gap: 6px; }
+      .rail-link { padding-block: 5px; min-height: 32px; }
+      .meter-row { min-height: 26px; }
+      .router-panel { padding-top: 8px; }
+      .service-ram { margin-block-start: 13px; }
+      .expert-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+      .expert-nav .nav-item, .expert-nav .nav-item[data-tab="d2k"] { display: flex; gap: 6px; padding-inline: 5px; font-size: 12px; }
+      .expert-nav .nav-item[data-tab="expert"] { grid-column: 1 / -1; }
+      .expert-nav .nav-short { display: inline; }
+      .expert-nav .nav-long, .expert-nav #navD2kMode { display: none; }
+    }
+    @media (min-width:1024px) and (max-height:855px) {
+      .sidebar, .expert-active .sidebar { gap: 6px; }
+      .sidebar .ram-values { row-gap: 3px; line-height: 15px; }
+      .module-label { gap: 2px; }
+      .module-label > span { font-size: 11px; }
+      .expert-active .module { padding-block: 4px; }
+      .expert-active .module-label { line-height: 1.25; }
+      .expert-active #mc-telegram { display: flex; align-items: center; }
+      .expert-active #mc-telegram .module-label { flex: 1; flex-flow: row; align-items: center; justify-content: space-between; }
+      .expert-active #mc-telegram .ico, .expert-active .rail-link .ico { display: none; }
+      .expert-active .backend { margin-top: 0; }
+      .expert-active .backend button { padding-inline: 5px; }
+      .expert-active .rail-links { grid-template-columns: 1.22fr 1fr; }
+      .expert-active .rail-link { justify-content: center; text-align: center; padding: 4px 2px; font-size: 12px; line-height: 1.2; }
     }
 
     /* On phones the mode switch and appearance controls stay above the data. */
@@ -1705,7 +1773,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.7.0</span>
+        <span id="fsrVersion" dir="ltr">v0.7.1</span>
       </div>
       <div class="nav-cluster">
         <div class="rail-head">
@@ -1764,6 +1832,30 @@
           <button type="button" class="rail-link" data-act="fsr_report" data-i18n-title="diagnostics" data-i18n-aria-label="diagnostics"><svg aria-hidden="true" class="ico"><use href="#ic-report"/></svg><span data-i18n="diagnostics">Диагностика FSR</span></button>
           <button type="button" class="rail-link" data-act="check_updates" data-i18n-title="checkAll" data-i18n-aria-label="checkAll"><svg aria-hidden="true" class="ico"><use href="#ic-update"/></svg><span data-i18n="panelUpdates">Обновления</span></button>
         </div>
+
+        <section id="serviceRam" class="service-ram" aria-labelledby="ramHeading" hidden>
+          <h2><span id="ramHeading" data-i18n="serviceRam">ОЗУ служб</span><bdi id="ramTotal">—</bdi></h2>
+          <div class="ram-values">
+            <div id="ramD2K" class="ram-row">
+              <bdi>D2K</bdi><span class="route-track" aria-hidden="true"><i></i></span><bdi class="ram-amount">—</bdi>
+            </div>
+            <div id="ramWarp" class="ram-row">
+              <bdi>WARP <small id="ramTransport"></small></bdi><span class="route-track" aria-hidden="true"><i></i></span><bdi class="ram-amount">—</bdi>
+            </div>
+            <div id="ramTelegram" class="ram-row">
+              <bdi data-i18n="check_telegram">Telegram</bdi><span class="route-track" aria-hidden="true"><i></i></span><bdi class="ram-amount">—</bdi>
+            </div>
+            <div id="ramFsr" class="ram-row">
+              <bdi>FSR</bdi><span class="route-track" aria-hidden="true"><i></i></span><bdi class="ram-amount">—</bdi>
+            </div>
+            <div id="ramDns" class="ram-row">
+              <bdi>SmartDNS</bdi><span class="route-track" aria-hidden="true"><i></i></span><bdi class="ram-amount">—</bdi>
+            </div>
+            <div id="ramOpera" class="ram-row">
+              <bdi>Opera</bdi><span class="route-track" aria-hidden="true"><i></i></span><bdi class="ram-amount">—</bdi>
+            </div>
+          </div>
+        </section>
       </div>
 
       <section class="router-panel">
@@ -3680,6 +3772,49 @@
         return path;
       }
 
+      function processKb(p) {
+        if (!p?.running) return 0;
+        // Older status replies contain only rounded MiB.
+        const kb = p.rss_kb ?? p.rss_mb * 1024;
+        return Number.isFinite(kb) && kb > 0 ? kb : 0;
+      }
+
+      function renderServiceRam(data) {
+        const list = data.processes;
+        const panel = $("serviceRam");
+        panel.hidden = !Array.isArray(list) || !list.length;
+        if (panel.hidden) return;
+        const cfg = data.config || {};
+        const kb = name => processKb(list.find(p => p.name === name));
+        const viaWarp = cfg.tg_backend !== "d2ktg";
+        const local = cfg.smartdns_mode === "local" && cfg.smartdns_socket !== "foreign";
+        const usage = {
+          D2K: kb("d2kd") + kb("d2kc"),
+          Warp: kb("usque"),
+          Telegram: viaWarp ? 0 : kb("d2ktg"),
+          Fsr: kb(data.system?.platform === "openwrt" ? "uhttpd" : "lighttpd"),
+          Dns: local ? kb("smartdns") : 0,
+          Opera: kb("opera-proxy") + kb("hev-socks5-tunnel")
+        };
+        const transport = data.usque?.transport || (data.warp_exit?.active ? "h3" : "");
+        $("ramTransport").textContent = usage.Warp && ["h3", "h2", "awg"].includes(transport)
+          ? transport.toUpperCase() : "";
+        $("ramDns").hidden = !usage.Dns;
+        $("ramOpera").hidden = !usage.Opera && !Number(data.opera?.enabled) && !data.opera?.running;
+        const mb = value => t("mb", (value / 1024).toFixed(1));
+        const peak = Math.max(1, ...Object.values(usage));
+        let total = 0;
+        for (const [key, value] of Object.entries(usage)) {
+          total += value;
+          const row = $("ram" + key);
+          const shared = key === "Telegram" && viaWarp;
+          row.classList.toggle("ram-shared", shared);
+          row.querySelector(".ram-amount").textContent = shared ? t("ramViaWarp") : value ? mb(value) : "—";
+          row.querySelector("i").style.width = (100 * value / peak) + "%";
+        }
+        $("ramTotal").textContent = mb(total);
+      }
+
       function renderMetrics(data) {
         const sample = statusSample(data);
         const format = (v, unit) => v == null ? "—" : v + unit;
@@ -4047,6 +4182,7 @@
         for (const id of ["d2kHero", "tab-d2k"]) $(id).dataset.live = "false";
         $("d2kModeBadge").dataset.health = "";
         $("d2kModeBadge").textContent = t("disconnected");
+        renderServiceRam({});
         renderGroups({}, false);
         renderChannel({}, false);
         renderDnsKpi({});
@@ -4838,6 +4974,7 @@
         $("flModel").textContent = sys.model || t("router");
         $("flProfile").textContent = sys.profile ? sys.profile.toUpperCase() : t("automatic");
         renderMetrics(data);
+        renderServiceRam(data);
         $("flDiskTemp").textContent = sys.disk_temp_c ? t("diskTemp", sys.disk_temp_c) : t("diskNA");
         const disk = sys.disk_opt || {};
         $("flOpt").textContent = (isOpenWrt ? "/ " : "/opt ") + t("mb", (disk.used_mb || 0) + "/" + (disk.total_mb || 0));
@@ -4934,7 +5071,7 @@
             btn.dataset.running = "0";
           }
         });
-        const sumRss = procs.reduce((a, p) => a + (p.running ? Number(p.rss_mb || 0) : 0), 0);
+        const sumRss = procs.reduce((a, p) => a + processKb(p), 0) / 1024;
         $("procSumLbl").textContent = t("rss", t("mb", sumRss.toFixed(1)));
         const restartMap = { usque: "usque", d2kd: "d2k", uhttpd: "uhttpd", lighttpd: "lighttpd", smartdns: "smartdns" };
         $("procTable").innerHTML = procs.map((p) => {
@@ -4943,13 +5080,13 @@
             (p.name === "d2kd" && !canControlD2k) ? null : restartMap[p.name];
           const actBtn = svc
             ? `<button class="btn btn-sm btn-blue" data-act="restart_svc" data-v1="${esc(svc)}">${t("restart")}</button>`
-            : `<span class="muted" style="font-size:11px;">${p.name === "smartdns" ? "—" : t("viaD2k")}</span>`;
+            : `<span class="muted" style="font-size:11px;">${["d2kc", "d2ktg"].includes(p.name) ? t("viaD2k") : "—"}</span>`;
           return `
           <tr>
             <td><strong>${esc(p.name)}</strong></td>
             <td class="${p.running ? 'ok-txt' : 'muted'}">${p.running ? t("running") : t("stopped")}</td>
             <td class="tabular muted">${p.pid || '—'}</td>
-            <td class="tabular">${p.running ? t("mb", p.rss_mb.toFixed(1)) : '—'}</td>
+            <td class="tabular">${p.running ? t("mb", (processKb(p) / 1024).toFixed(1)) : '—'}</td>
             <td class="nowrap">${actBtn}</td>
           </tr>`;
         }).join("");
@@ -6048,7 +6185,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.7.0");
+        $("fsrVersion").textContent = "v" + (data.version || "0.7.1");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -6511,7 +6648,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.7.0") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.7.1") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;

@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.7.0
+FSR_VERSION=0.7.1
 FSR_GEO_TTL=60
 FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 

@@ -1,6 +1,6 @@
 <div dir="rtl">
 
-# FSR v0.7.0 — Free Smart Router
+# FSR v0.7.1 — Free Smart Router
 
 <p align="center" dir="ltr">
   <a href="README.md">Русский</a> ·
@@ -18,7 +18,9 @@
 | --- | --- |
 | ![حالت تیره](docs/screenshots/autopilot-dark.png) | ![حالت روشن · گوی زمستانی](docs/screenshots/autopilot-light.png) |
 
-تصاویر Chrome با داده‌های آزمایشی گرفته شده‌اند. [حالت پیشرفته · موتور D2K](docs/screenshots/expert-d2k.png) · [سلامت شبکه 12/15](docs/screenshots/health-issues.png) · [نمای گوشی](docs/screenshots/autopilot-mobile.png) · [العربية](docs/screenshots/desktop-ar.png) · [فارسی](docs/screenshots/mobile-fa.png)
+تصاویر Chrome با داده‌های آزمایشی گرفته شده‌اند. [حالت پیشرفته · موتور D2K](docs/screenshots/expert-d2k.png) · [سلامت شبکه 12/15](docs/screenshots/health-issues.png) · [نمای گوشی](docs/screenshots/autopilot-mobile.png) · [العربية](docs/screenshots/desktop-ar.png) · [فارسی](docs/screenshots/desktop-fa.png) · [فارسی · موبایل](docs/screenshots/mobile-fa.png)
+
+**حافظهٔ سرویس‌ها** در نوار کناری همراه با وضعیت روتر به‌روز می‌شود. در گوشی بخش «ماژول‌ها» را باز کنید. طول نوارها نسبت به پرمصرف‌ترین سرویس تعیین می‌شود. هر یک از ردیف‌های D2K و Opera مجموع مصرف پردازش‌های همان سرویس را نشان می‌دهد. حافظهٔ تلگرام در حالت WARP فقط در ردیف WARP محاسبه می‌شود. ممکن است در مجموع `VmRSS` صفحه‌های مشترک حافظه چند بار شمرده شوند.
 
 پیش از ورود به حالت «پیشرفته» هشدار را بخوانید. گزینهٔ پیش‌فرض ماندن در حالت خودکار است. تنها با علامت زدن کادر و تأیید ورود، مرورگر انتخاب شما را به خاطر می‌سپارد. تصاویر Chrome با داده‌های آزمایشی در دو پوستهٔ [تیره](docs/screenshots/expert-warning-dark.png) و [روشن](docs/screenshots/expert-warning-light.png) در دسترس‌اند.
 
@@ -39,7 +41,7 @@
 
 ## نصب سریع
 
-با SSH (`root`) به روتر وصل شوید و یک فرمان اجرا کنید — `get.sh` بسته‌ها را به‌روز می‌کند، `fsr-v0.7.0.tar.gz` را می‌گیرد، `SHA256SUMS` را بررسی می‌کند، مدل/CPU/RAM را تشخیص می‌دهد و **D2K ← SmartDNS ← WARP ← پنل FSR** را نصب می‌کند (یا نصب فعلی را بدون از دست رفتن تنظیمات به‌روز می‌کند):
+با SSH (`root`) به روتر وصل شوید و یک فرمان اجرا کنید — `get.sh` بسته‌ها را به‌روز می‌کند، `fsr-v0.7.1.tar.gz` را می‌گیرد، `SHA256SUMS` را بررسی می‌کند، مدل/CPU/RAM را تشخیص می‌دهد و **D2K ← SmartDNS ← WARP ← پنل FSR** را نصب می‌کند (یا نصب فعلی را بدون از دست رفتن تنظیمات به‌روز می‌کند):
 
 <div dir="ltr">
 
@@ -64,7 +66,7 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.
 <details>
 <summary><strong>اگر GitHub روی روتر در دسترس نیست (نصب دستی / آفلاین)</strong></summary>
 
-از تنظیمات روتر نسخهٔ پشتیبان بگیرید. پس از انتشار v0.7.0، دو فایل `fsr-v0.7.0.tar.gz` و `SHA256SUMS` را از [همان نسخه](https://github.com/Dens777666555/fsr/releases) بگیرید. در پوشهٔ دانلود دستورهای سکوی خود را با نشانی و درگاه SSH روتر اجرا کنید.
+از تنظیمات روتر نسخهٔ پشتیبان بگیرید. پس از انتشار v0.7.1، دو فایل `fsr-v0.7.1.tar.gz` و `SHA256SUMS` را از [همان نسخه](https://github.com/Dens777666555/fsr/releases) بگیرید. در پوشهٔ دانلود دستورهای سکوی خود را با نشانی و درگاه SSH روتر اجرا کنید.
 
 ### Keenetic / Netcraze · Entware
 
@@ -73,7 +75,7 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.
 <div dir="ltr">
 
 ```sh
-scp -O -P 222 fsr-v0.7.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.7.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -86,7 +88,7 @@ ssh -p 222 root@192.168.1.1
 <div dir="ltr">
 
 ```sh
-scp -O fsr-v0.7.0.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.7.1.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -100,8 +102,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.7.0 && tar -xzf fsr-v0.7.0.tar.gz -C fsr-0.7.0 &&
-cd fsr-0.7.0 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.7.1 && tar -xzf fsr-v0.7.1.tar.gz -C fsr-0.7.1 &&
+cd fsr-0.7.1 && sh install.sh --dry-run
 ```
 
 </div>
@@ -282,14 +284,14 @@ AWG از WireGuard روی UDP استفاده می‌کند. FSR هر بار یک
 <details>
 <summary><strong>نصب از Git، ارتقا با SSH و مدیریت usque</strong></summary>
 
-پس از انتشار برچسب v0.7.0 در Entware می‌توانید به‌جای بایگانی، کد را با Git بگیرید. فضای کافی در `/tmp` و پوشهٔ تازه لازم است. اگر کد را دارید، در ریشهٔ آن `sh install.sh --dry-run` اجرا کنید.
+پس از انتشار برچسب v0.7.1 در Entware می‌توانید به‌جای بایگانی، کد را با Git بگیرید. فضای کافی در `/tmp` و پوشهٔ تازه لازم است. اگر کد را دارید، در ریشهٔ آن `sh install.sh --dry-run` اجرا کنید.
 
 <div dir="ltr">
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.7.0 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.0 &&
-cd /tmp/fsr-0.7.0 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.7.1 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.1 &&
+cd /tmp/fsr-0.7.1 && sh install.sh --dry-run
 ```
 
 </div>
@@ -318,7 +320,7 @@ sh install.sh --takeover-usque
 
 FSR برای خود و usque با `curl` دارای HTTPS، ‏`jq`، ‏`sha256sum` و `tar` دارای gzip یا `unzip` مقدار SHA-256 را می‌سنجد. در نبود یا ناهماهنگی مقدار، ارتقا متوقف می‌شود. فایل و مجموع از همان انتشار GitHub می‌آیند و امضای منتشرکننده جداگانه بررسی نمی‌شود. D2K و SmartDNS از سازوکار خود استفاده می‌کنند.
 
-- **FSR** بایگانی `fsr-<tag>.tar.gz` را با `SHA256SUMS` می‌سنجد. ‏`install.sh` باید در ریشه یا یک پوشهٔ بالایی مانند `fsr-0.7.0/` باشد. پیوندها، مسیر مطلق، ‏`..` و فایل‌های بیرون ریشه رد می‌شوند. نصب در پس‌زمینه با `--adopt` انجام می‌شود. HTTP 202 به معنی آغاز است و صفحه هشت ثانیه بعد بارگیری می‌شود.
+- **FSR** بایگانی `fsr-<tag>.tar.gz` را با `SHA256SUMS` می‌سنجد. ‏`install.sh` باید در ریشه یا یک پوشهٔ بالایی مانند `fsr-0.7.1/` باشد. پیوندها، مسیر مطلق، ‏`..` و فایل‌های بیرون ریشه رد می‌شوند. نصب در پس‌زمینه با `--adopt` انجام می‌شود. HTTP 202 به معنی آغاز است و صفحه هشت ثانیه بعد بارگیری می‌شود.
 - **D2K** در هر دو سکو از به‌روزرسان خود استفاده می‌کند. وضعیت و یادداشت نسخه از `update.json` دریافت می‌شوند.
 - برای **usque** نشان `$FSR_ETC/usque.owned` لازم است که هنگام نصب یا واگذاری صریح Entware ساخته می‌شود. FSR بستهٔ ZIP مربوط به معماری را با `checksums.txt` می‌سنجد و در شکست راه‌اندازی فایل قبلی را بازمی‌گرداند. تونل بیرونی را با مدیر خودش به‌روز کنید.
 - **SmartDNS** باید از پیش نصب شده باشد. FSR نسخهٔ قبل و بعد از `opkg update` و `opkg upgrade smartdns` یا `apk update` و `apk upgrade smartdns` را مقایسه می‌کند. در حالت محلی فعال، ‏`smartdns-sync.sh apply` را هم اجرا و سوکت UDP فرایند خود را بررسی می‌کند. هنگام وجود نمونهٔ دیگر یا فعال بودن SmartDNS سیستمی OpenWrt دستی به‌روز کنید.
@@ -346,14 +348,14 @@ FSR از POSIX sh، ‏jq و lighttpd یا uhttpd استفاده می‌کند. 
 | Standard | 256 مگابایت | D2K + WARP · `GOMEMLIMIT=16M` · تلگرام به‌طور پیش‌فرض از WARP |
 | Full | 512+ مگابایت | همهٔ ماژول‌ها، تلگرام از WARP یا d2ktg · `GOMEMLIMIT=24M` |
 
-نتایج Netcraze Titan SE از آزمایش‌های میدانی پیشین هستند. بررسی‌های v0.7.0 با دادهٔ آزمایشی و شبکهٔ ایزولهٔ لینوکس انجام می‌شوند.
+نتایج Netcraze Titan SE از آزمایش‌های میدانی پیشین هستند. بررسی‌های v0.7.1 با دادهٔ آزمایشی و شبکهٔ ایزولهٔ لینوکس انجام می‌شوند.
 
 | مؤلفه | وضعیت |
 | --- | --- |
 | پنل، PWA، پوسته‌ها و D2K | قبلاً روی Netcraze Titan SE آزموده شده |
 | مسیریابی WARP، ‏Fail-Open و انتخاب درگاه | قبلاً روی Netcraze Titan SE آزموده شده |
 | DNS بیرونی و SmartDNS مستقل (حدود ۷٫۵ مگابایت VmRSS) | قبلاً روی Netcraze Titan SE آزموده شده |
-| آزمون پیکربندی، CSRF، بازگشت، قواعد و پشتیبان | 69/69 · `sh` + `busybox sh` |
+| آزمون پیکربندی، CSRF، بازگشت، قواعد و پشتیبان | 70/70 · `sh` + `busybox sh` |
 | زیر بار با ۱۲۸ یا ۲۵۶ مگابایت | در انتظار بررسی میدانی |
 | هدایت خودکار شبکه به DNS محلی | هدایت درگاه ۵۳ دستی است |
 
@@ -381,7 +383,7 @@ FSR از POSIX sh، ‏jq و lighttpd یا uhttpd استفاده می‌کند. 
 
 FSR سرویس‌های خود را متوقف و مسیرهای ثبت‌شده، هوک‌های خود و `S97usque` مدیریت‌شده را حذف می‌کند. در صورت شکست توقف یا پاک‌سازی، اسکریپت‌ها برای تلاش دوباره می‌مانند. ‏`opera-proxy` دستی، تونل بیرونی، ‏D2K، ‏AdGuard Home و SmartDNS دیگر حفظ می‌شوند.
 
-**ساخت از مخزن.** اسکریپت نسخه را از `scripts/lib.sh` می‌خواند، فایل‌ها را بر اساس فهرست بسته‌بندی و استخراج را با اعتبارسنج به‌روزرسانی آزمایش می‌کند. خروجی `dist/fsr-v0.7.0.tar.gz` و `dist/SHA256SUMS` است.
+**ساخت از مخزن.** اسکریپت نسخه را از `scripts/lib.sh` می‌خواند، فایل‌ها را بر اساس فهرست بسته‌بندی و استخراج را با اعتبارسنج به‌روزرسانی آزمایش می‌کند. خروجی `dist/fsr-v0.7.1.tar.gz` و `dist/SHA256SUMS` است.
 
 <div dir="ltr">
 
