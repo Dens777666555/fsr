@@ -983,6 +983,9 @@ fsr_exec_usque() {
   export GOMEMLIMIT="${GOMEMLIMIT_MB}MiB"
   if [ "$USQUE_TRANSPORT" = awg ]; then
     fsr_warp_cli_installed && [ ! -L "$FSR_USQUE_DIR/awg.json" ] || return 1
+    if [ -z "${SSL_CERT_FILE:-}" ] && [ -r /opt/etc/ssl/certs/ca-certificates.crt ]; then
+      export SSL_CERT_FILE=/opt/etc/ssl/certs/ca-certificates.crt
+    fi
     exec "$FSR_SBIN/warp-cli" -awg -config "$FSR_USQUE_DIR/awg.json" \
       -tun "$USQUE_IFACE" -status-file "$FSR_RUN/usque-loc" \
       -route-hook "$FSR_SCRIPTS/warp-country.sh"
