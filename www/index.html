@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · MASQUE</title>
-  <script src="/i18n.js?v=14"></script>
+  <script src="/i18n.js?v=15"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -1017,7 +1017,58 @@
     .sc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
     .sc-title { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.015em; }
     .sc-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
-    /* A single scroll area keeps the long domain list and its action reachable on a phone. */
+    /* One warning per explicit, remembered consent. Both dialogs use a
+       single scroll area so the actions stay reachable in landscape. */
+    #expertWarning, #warpRecsModal { z-index: 94; }
+    #expertWarning .sc-card { width: min(554px, 100%); padding: clamp(16px, 3vw, 26px); gap: 17px; }
+    :is(#expertWarning,#warpRecsModal) .sc-card > * { flex-shrink: 0; min-width: 0; }
+    .guide-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
+    .guide-heading .guide-mark {
+      width: 42px; height: 42px; padding: 10px; flex: none; border-radius: 13px;
+      background: var(--sub-bg); color: var(--ok);
+    }
+    #expertWarning .guide-mark { color: var(--warn); background: color-mix(in srgb, var(--amber) 14%, var(--surface)); }
+    #expertWarningTitle { text-wrap: balance; font-size: 20px; line-height: 1.25; }
+    #expertWarningText { font-size: 14px; line-height: 1.55; }
+    #expertWarningText p { margin: 0; }
+    #expertWarningText p + p { margin-top: 10px; color: var(--muted); }
+    .risk-choice {
+      display: flex; align-items: center; gap: 10px; padding-top: 16px; cursor: pointer;
+      border-top: 1px solid var(--divider); font-size: 13px; font-weight: 540; line-height: 1.45;
+    }
+    .risk-choice input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--text); }
+    .guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .guide-actions .btn { flex: 1 1 auto; min-height: 40px; white-space: normal; }
+    #expertWarning .guide-actions .btn { flex: 1 1 205px; }
+    .search-panel .scene-head { flex-wrap: wrap; gap: 7px 12px; }
+    .search-panel .scene-head h2 { flex: 1 1 auto; }
+    #warpRecsOpen { font-size: 12px; padding: 5px 9px; min-height: 30px; max-width: 100%; }
+    #warpRecsOpen.has-recs { color: var(--ok); }
+    #warpRecsModal .sc-card { width: min(724px, 100%); gap: 16px; }
+    #warpRecsRows { margin: 0; padding: 0; list-style: none; }
+    #warpRecsRows:empty { display: none; }
+    .rec-target {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 9px 16px; padding-block: 15px; border-top: 1px solid var(--divider);
+    }
+    .rec-target:last-child { border-bottom: 1px solid var(--divider); }
+    .rec-target strong { font-size: 15px; overflow-wrap: anywhere; }
+    .rec-target .sc-sub { font-variant-numeric: tabular-nums; }
+    .rec-target .guide-actions { gap: 6px; align-items: center; }
+    .rec-target .btn { min-height: 34px; padding-inline: 9px; font-size: 12px; }
+    .rec-target .rec-report { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+    #warpRecsHint { max-width: 60ch; line-height: 1.45; }
+    #warpRecsModal [data-act="recs_move"]:not(:disabled) { color: var(--ok); }
+    @media (max-width: 660px) {
+      .guide-heading { align-items: flex-start; gap: 10px; }
+      .guide-heading .guide-mark { width: 34px; height: 34px; padding: 7px; border-radius: 10px; }
+      #expertWarningTitle { font-size: 17px; }
+      #warpRecsModal .sc-card { padding: 16px; gap: 12px; }
+      .rec-target .guide-actions { width: 100%; }
+      .rec-target .btn { min-height: 39px; }
+      .rec-target .rec-report { flex: 1 1 100%; min-height: 34px; }
+    }
+
     #probeModal .sc-card { width: min(856px, 100%); gap: 15px; }
     #probeModal .sc-card > * { flex-shrink: 0; min-width: 0; }
     #probeForm { display: flex; gap: 8px; }
@@ -1639,7 +1690,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.6.4</span>
+        <span id="fsrVersion" dir="ltr">v0.6.5</span>
       </div>
       <div class="nav-cluster">
         <div class="rail-head">
@@ -1841,6 +1892,7 @@
               <div class="scene-head">
                 <h2><svg aria-hidden="true" class="ico"><use href="#ic-target"/></svg><span data-i18n="liveSelection">Текущий подбор D2K</span></h2>
                 <span id="searchCountLbl">—</span>
+                <button type="button" class="btn btn-sm" id="warpRecsOpen" data-act="recs_open" aria-haspopup="dialog" aria-controls="warpRecsModal" data-i18n="warpRecsTitle">Рекомендации в WARP</button>
               </div>
               <div class="live-toolbar">
                 <div class="d2k-identity">
@@ -2176,7 +2228,7 @@
             </div>
           </div>
 
-          <details class="sc-how" style="padding:10px 14px;">
+          <details id="presetEditor" class="sc-how" style="padding:10px 14px;">
             <summary data-i18n="listEditor">Текстовый редактор списков (для опытных)</summary>
             <div class="grid-2" style="margin-top:10px;">
               <div>
@@ -2424,10 +2476,8 @@
                 <div id="operaHint" class="muted"></div>
                 <div id="operaInstall" class="warn-txt" hidden></div>
               </div>
-              <button type="button" class="btn btn-sm" data-act="probe_site">
-                <span id="operaCount"></span>
-                <span class="exit-probe" data-i18n="geoCheck">Проверить сайт</span>
-              </button>
+              <button type="button" class="btn btn-sm" id="operaCount" data-act="edit_geo" data-i18n-title="editGeo" aria-controls="edGeo"></button>
+              <button type="button" class="btn btn-sm exit-probe" data-act="probe_site" data-i18n="geoCheck">Проверить сайт</button>
             </div>
             <div id="operaProgress" class="opera-progress" hidden>
               <div id="operaStep" role="status" aria-atomic="true"></div>
@@ -2793,6 +2843,46 @@
         <button id="scCopy" class="btn" onclick="copySelfcheck()" disabled data-i18n="copyReport">Скопировать отчёт</button>
         <button class="btn btn-primary" onclick="closeSelfcheck()" data-i18n="close">Закрыть</button>
       </div>
+    </div>
+  </div>
+
+  <div id="expertWarning" class="sc-overlay" role="alertdialog" aria-modal="true"
+       aria-labelledby="expertWarningTitle" aria-describedby="expertWarningText">
+    <div class="glass sc-card">
+      <div class="guide-heading">
+        <svg class="guide-mark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.3 4.4a2 2 0 0 1 3.4 0l8 14A2 2 0 0 1 20 21H4a2 2 0 0 1-1.7-2.6zM12 9v5M12 17h.01"/>
+        </svg>
+        <h2 id="expertWarningTitle" class="sc-title" data-i18n="expertWarningTitle">Режим «Эксперт» — для опытных пользователей</h2>
+      </div>
+      <div id="expertWarningText">
+        <p data-i18n="expertWarningRisk">Здесь находятся тонкие настройки маршрутов, DNS, движка D2K и туннелей. Если вы не понимаете, за что отвечает параметр — лучше не менять его, иначе можно нарушить доступ к сайтам или интернету на роутере.</p>
+        <p data-i18n="expertWarningAuto">Для обычной работы достаточно вкладки «Автопилот» — там уже есть все основные переключатели, проверка сайтов и готовые рекомендации.</p>
+      </div>
+      <label class="risk-choice"><input type="checkbox" id="expertRemember" autocomplete="off">
+        <span data-i18n="expertRemember">Понимаю риски, больше не показывать на этом устройстве</span>
+      </label>
+      <div class="guide-actions">
+        <button type="button" class="btn btn-primary" id="expertStay" data-act="expert_cancel" data-i18n="expertStay">Остаться в Автопилоте</button>
+        <button type="button" class="btn" data-act="expert_enter" data-i18n="expertEnter">Всё равно перейти в Эксперт</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="warpRecsModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="warpRecsTitle" aria-describedby="warpRecsHint">
+    <div class="glass sc-card">
+      <div class="sc-head">
+        <div class="guide-heading">
+          <svg class="ico guide-mark" aria-hidden="true"><use href="#ic-shield"/></svg>
+          <div>
+            <h2 class="sc-title" id="warpRecsTitle" data-i18n="warpRecsTitle">Рекомендации в WARP</h2>
+            <div class="sc-sub" id="warpRecsHint"></div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-icon" id="warpRecsClose" data-act="recs_close" aria-label="Закрыть" data-i18n-aria-label="close">✕</button>
+      </div>
+      <ul id="warpRecsRows"></ul>
+      <div class="guide-actions" id="warpRecsActions"></div>
     </div>
   </div>
 
@@ -3925,6 +4015,7 @@
 
       function showDisconnected() {
         disconnected = true;
+        updateWarpSuggestions();
         $("pageBody").classList.add("offline");
         for (const id of ["d2kHero", "tab-d2k"]) $(id).dataset.live = "false";
         $("d2kModeBadge").dataset.health = "";
@@ -4403,12 +4494,13 @@
         const action = recoveryActions()[act];
         if (!action || transportBusy || lastStatus.rollback_armed || !$("scModal").classList.contains("open")) return;
         window.closeSelfcheck();
-        lastExpertTab = "expert";
-        window.setMode("expert");
-        const card = $(action === "warp_probe" ? "warpProbeCard" : "operaCard");
-        card.focus({ preventScroll: true });
-        card.scrollIntoView({ block: "center" });
-        return transportAction(action);
+        return window.setMode("expert", "expert", () => {
+          if (recoveryActions()[act] !== action || transportBusy || lastStatus.rollback_armed) return;
+          const card = $(action === "warp_probe" ? "warpProbeCard" : "operaCard");
+          card.focus({ preventScroll: true });
+          card.scrollIntoView({ block: "center" });
+          return transportAction(action);
+        });
       }
 
       let operaScopeChoice = "";
@@ -4797,6 +4889,7 @@
           recBadge.querySelector("bdi").textContent = recs.length;
         }
         renderWarpRecs(recs);
+        updateWarpSuggestions();
         renderD2kFallbacks(data.d2k_fallbacks || []);
         const btnAf = $("btnAutoFailover");
         if (btnAf) {
@@ -4887,8 +4980,38 @@
         if (!document.hidden) { poll(); schedulePoll(); }
       });
 
-      let lastExpertTab = "d2k";
-      window.setMode = function (mode, destination) {
+      let lastExpertTab = "d2k", pendingExpert = null;
+      const expertKey = "fsr_expert_ack";
+      function answerExpert(enter) {
+        const pending = pendingExpert;
+        if (!pending) return;
+        pendingExpert = null;
+        $("expertWarning").classList.remove("open");
+        if (enter && $("expertRemember").checked) {
+          try { localStorage.setItem(expertKey, "1"); } catch (_) {}
+        }
+        $("expertRemember").checked = false;
+        if (!enter) return pending.trigger?.focus();
+        $("btnExpert").focus({preventScroll:true});
+        return applyMode("expert", pending.destination, pending.after);
+      }
+
+      window.setMode = function (mode, destination, after) {
+        if (mode === "expert" && activeTab === "overview") {
+          let remembered = false;
+          try { remembered = localStorage.getItem(expertKey) === "1"; } catch (_) {}
+          if (!remembered) {
+            pendingExpert = {destination, after, trigger:document.activeElement};
+            $("expertRemember").checked = false;
+            $("expertWarning").classList.add("open");
+            $("expertStay").focus({preventScroll:true});
+            return;
+          }
+        }
+        return applyMode(mode, destination, after);
+      };
+
+      function applyMode(mode, destination, after) {
         const isExp = mode === "expert";
         $("segThumb").classList.toggle("expert", isExp);
         $("expertNav").classList.toggle("hidden", !isExp);
@@ -4898,9 +5021,11 @@
         $("railToggle").setAttribute("aria-expanded", "false");
         if (isExp) window.openTab(destination || lastExpertTab || "d2k", !!destination);
         else window.openTab("overview");
-      };
+        if (after) return after();
+      }
 
       window.openTab = function (id, fromUser) {
+        let ready;
         if (activeTab === "expert" && id !== activeTab) clearExitSecrets();
         activeTab = id;
         syncWaves();
@@ -4923,7 +5048,7 @@
           renderD2kOverview(lastStatus.d2k);
         }
         if (id === "groups") {
-          if (!presetsLoaded) window.loadPresets();
+          if (!presetsLoaded) ready = window.loadPresets();
           window.loadLanDevices();
         }
         if (id === "logs") {
@@ -4937,14 +5062,25 @@
           $("railToggle").setAttribute("aria-expanded", "false");
           $("expertTitleWrap").scrollIntoView({block: "start"});
         }
+        return ready;
       };
 
       function openOverviewTab(id) {
-        window.setMode("expert", id);
-        const target = $("tab-" + id);
-        target.setAttribute("tabindex", "-1");
-        target.focus({preventScroll: true});
-        if (window.innerWidth >= 1024) $("expertTitleWrap").scrollIntoView({block: "start"});
+        window.setMode("expert", id, () => {
+          const target = $("tab-" + id);
+          target.setAttribute("tabindex", "-1");
+          target.focus({preventScroll: true});
+          if (window.innerWidth >= 1024) $("expertTitleWrap").scrollIntoView({block: "start"});
+        });
+      }
+
+      async function openGeoEditor() {
+        await window.openTab("groups", true);
+        if (activeTab !== "groups") return;
+        const editor = $("presetEditor"), field = $("edGeo");
+        editor.open = true;
+        (field.disabled ? editor.querySelector("summary") : field).focus({preventScroll:true});
+        field.scrollIntoView({block:"center"});
       }
 
       window.openSmartdnsSettings = function () { openOverviewTab("smartdns"); };
@@ -5014,10 +5150,7 @@
         } catch (_) { toast(t("smartCheckError")); }
       };
 
-      window.openGroupsTab = function () {
-        window.setMode("expert");
-        window.openTab("groups", true);
-      };
+      window.openGroupsTab = function () { openOverviewTab("groups"); };
 
       // #2 Instant cached health report vs fresh selfcheck
       function renderSelfcheckResult(r) {
@@ -5437,6 +5570,113 @@
       };
 
       // #10 D2K -> WARP smart recommendations
+      // Combine the backend's candidates with still-running searches in this live snapshot.
+      function warpSuggestions(data) {
+        if (unavailableReason(data?.d2k)) return [];
+        const byHost = new Map(), now = Date.now() + serverOffset;
+        const domain = target => flowDomain(target) && /\.[a-z]{2,}$/i.test(target) ? target.toLowerCase() : "";
+        for (const row of data.warp_recommendations || []) {
+          const host = domain(row.target);
+          if (host) byHost.set(host, message(row.reason) || t("noMatch", row.attempts || 0));
+        }
+        for (const s of data.d2k.searches || []) {
+          const host = domain(s.target);
+          if (!host) continue;
+          if (s.warp_excluded) { byHost.delete(host); continue; }
+          const longSearch = typeof s.since === "string" && now - Date.parse(s.since) >= 60000;
+          if (s.step === 6 || (!longSearch && !(s.attempts >= 5))) continue;
+          const details = [t(STEP_NAMES[s.step] || "queue"), searchAge(s.since, now),
+            t("searchAttempts") + " " + (s.attempts ?? 0)];
+          byHost.set(host, details.filter(Boolean).join(" · "));
+        }
+        return [...byHost].map(([host, detail]) => ({host, detail}));
+      }
+
+      let movingRecs = false, recSignature = "", displayedRecs = [];
+      function updateWarpSuggestions() {
+        const rows = warpSuggestions(lastStatus), count = rows.length;
+        $("warpRecsOpen").textContent = t("warpRecsTitle") + (count ? " · " + count : "");
+        $("warpRecsOpen").classList.toggle("has-recs", count > 0);
+        if (!$("warpRecsModal").classList.contains("open")) return;
+        const block = warpGroupBlock(false) || (lastStatus?.rollback_armed ? t("apiOperaPending") : "");
+        const disabled = movingRecs || siteSaving || updateBusy || !!block;
+        $("warpRecsHint").textContent = count ? block || t("warpRecsHint") :
+          unavailableReason(lastStatus?.d2k) || t("warpRecsEmpty");
+        displayedRecs = rows.map(r=>r.host);
+        const signature = JSON.stringify([document.documentElement.lang,displayedRecs,disabled,movingRecs,siteSaving]);
+        // Keep keyboard focus and scroll position when polling only changes timers.
+        if (signature === recSignature) {
+          $("warpRecsRows").querySelectorAll(".sc-sub").forEach((el, i) => el.textContent = rows[i].detail);
+          return;
+        }
+        recSignature = signature;
+        const actions = (host, all) => {
+          const arg = host ? ` data-v1="${esc(host)}"` : "";
+          return `<button class="btn btn-sm btn-primary" data-act="recs_probe"${arg}${siteSaving ? " disabled" : ""}>${esc(t(all ? "recCheckAll" : "test"))}</button>
+            <button class="btn btn-sm" data-act="recs_move"${arg}${disabled ? " disabled" : ""}>${esc(t(movingRecs ? "adding" : all ? "recMoveAll" : "recMove"))}</button>
+            <button class="btn btn-sm rec-report" data-act="d2k_report"${arg}>${esc(t("reportD2k"))}</button>`;
+        };
+        $("warpRecsRows").innerHTML = rows.map(r => `<li class="rec-target">
+          <div><strong><bdi dir="ltr">${esc(r.host)}</bdi></strong><div class="sc-sub">${esc(r.detail)}</div></div>
+          <div class="guide-actions">${actions(r.host, false)}</div></li>`).join("");
+        $("warpRecsActions").innerHTML = count ? actions("", count > 1) :
+          `<button class="btn btn-primary" data-act="recs_any">${esc(t("recCheckAny"))}</button>`;
+      }
+
+      function openWarpSuggestions() {
+        $("warpRecsModal").classList.add("open");
+        updateWarpSuggestions();
+        $("warpRecsClose").focus({preventScroll:true});
+      }
+
+      function closeWarpSuggestions() {
+        $("warpRecsModal").classList.remove("open");
+        $("warpRecsOpen").focus({preventScroll:true});
+      }
+
+      async function suggestionAction(act, host) {
+        if (!$("warpRecsModal").classList.contains("open")) return;
+        if (act === "recs_any") { closeWarpSuggestions(); return window.openProbeModal(); }
+        // Never expand a click to a new target that just crossed the one-minute threshold.
+        const current = new Set(warpSuggestions(lastStatus).map(r => r.host));
+        const domains = displayedRecs.filter(d => current.has(d) && (!host || d === host));
+        if (!domains.length) return updateWarpSuggestions();
+        if (act === "d2k_report") {
+          closeWarpSuggestions();
+          return window.openD2kIssueModal(domains);
+        }
+        if (siteSaving) return;
+        if (act === "recs_probe") {
+          closeWarpSuggestions();
+          window.openProbeModal(domains.length === 1 ? domains[0] : t("warpRecsTitle"));
+          return window.runSiteProbe(domains.length === 1 ? undefined : domains);
+        }
+        if (act !== "recs_move" || movingRecs || updateBusy || lastStatus.rollback_armed || warpGroupBlock(false)) return;
+        const text = domains.join("\n");
+        if (text.length > 1024) return toast(t("recTooMany"));
+        if (domains.length > 1 && !window.confirm(t("recConfirm") + "\n\n" + text)) return;
+        movingRecs = true;
+        updateWarpSuggestions();
+        try {
+          const result = await apiPost("bulk_add", {list:"custom", text, verify_warp:true});
+          let note = serviceSaveMessage(result).text;
+          if (result.ok && result.added > 0) presetsLoaded = false;
+          if (result.ok && !result.warp_routed) note += " " + t("gamePartial");
+          if (result.ok && result.warp_routed && result.added > 0) {
+            for (const domain of domains) {
+              const saved = await apiPost("d2k_fallback_record", {domain,reason:"D2K не подобрал (из рекомендаций)",boxes:""});
+              if (!saved?.ok) { note += " " + requestError(saved, "requestError"); break; }
+            }
+          }
+          toast(note);
+        } catch (_) { toast(t("requestError")); }
+        finally {
+          movingRecs = false;
+          updateWarpSuggestions();
+          poll();
+        }
+      }
+
       function renderWarpRecs(recs) {
         const box = $("warpRecsBox");
         if (!box) return;
@@ -5523,20 +5763,27 @@
         }
       };
 
-      window.closeD2kIssueModal = function () { $("d2kIssueModal").classList.remove("open"); };
-      window.openD2kIssueModal = async function () {
+      let issueRequest = 0;
+      window.closeD2kIssueModal = function () { issueRequest++; $("d2kIssueModal").classList.remove("open"); };
+      window.openD2kIssueModal = async function (targets = []) {
+        const request = ++issueRequest;
+        const domains = [...new Set(targets.filter(flowDomain))];
+        $("d2kIssueGhLink").removeAttribute("href");
         $("d2kIssueModal").classList.add("open");
         $("d2kIssueText").value = t("makingReport");
         try {
           const r = await fetch("/cgi-bin/api.cgi?action=d2k_issue_report", { cache: "no-store" });
           const d = await r.json();
-          const md = (d && d.markdown) || t("noReport");
+          if (request !== issueRequest) return;
+          const context = domains.length ? "### " + t("reportTargets") + "\n\n" +
+            domains.map(domain => "- " + domain).join("\n") + "\n\n" : "";
+          const md = context + ((d && d.markdown) || t("noReport"));
           $("d2kIssueText").value = md;
           const title = encodeURIComponent(t("d2kIssue"));
           const body = encodeURIComponent(md);
           $("d2kIssueGhLink").href = "https://github.com/necronicle/d2k/issues/new?title=" + title + "&body=" + body;
         } catch (_) {
-          $("d2kIssueText").value = t("reportError");
+          if (request === issueRequest) $("d2kIssueText").value = t("reportError");
         }
       };
       window.copyD2kIssue = function () {
@@ -5658,7 +5905,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.6.4");
+        $("fsrVersion").textContent = "v" + (data.version || "0.6.5");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -6056,6 +6303,21 @@
       };
 
       document.addEventListener("keydown", (e) => {
+        const dialog = pendingExpert ? $("expertWarning") : $("warpRecsModal");
+        if (dialog.classList.contains("open")) {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            if (pendingExpert) answerExpert(false); else closeWarpSuggestions();
+          } else if (e.key === "Tab") {
+            const controls = dialog.querySelectorAll("button:not(:disabled),input:not(:disabled)");
+            const first = controls[0], last = controls[controls.length - 1];
+            if (document.activeElement === (e.shiftKey ? first : last) || !dialog.contains(document.activeElement)) {
+              e.preventDefault();
+              (e.shiftKey ? last : first).focus();
+            }
+          }
+          return;
+        }
         if (e.key === "Escape") {
           closeFlows();
           window.closeSelfcheck();
@@ -6106,7 +6368,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.6.4") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.6.5") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -6190,10 +6452,10 @@
         const denied = c => ["403","451"].includes(c?.http_code);
         const blocked = c => (["ok","warn"].includes(c.status) && denied(c)) ||
           (c.status === "fail" && c.http_code === "000" && c.timed_out === true);
-        const allSame = opera && [direct,warp,opera].every(c =>
-          ["ok","warn"].includes(c.status) && c.http_code === direct.http_code);
-        const api = allSame && ["401","404"].includes(direct.http_code);
-        const waf = allSame && direct.http_code === "403" && !r.geoblock && !r.warp_geoblock && !r.opera_geoblock;
+        const allSame = opera && !r.geoblock && !r.warp_geoblock && !r.opera_geoblock &&
+          [direct,warp,opera].every(c => ["ok","warn"].includes(c.status) && !c.timed_out && c.http_code === direct.http_code);
+        const api = allSame && ["400","401","404","405"].includes(direct.http_code);
+        const waf = allSame && direct.http_code === "403";
         const safe = dns.status === "ok" && domain.length <= 253 &&
           /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain) &&
           domain.split(".").every(part=>part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"));
@@ -6204,7 +6466,8 @@
           success(warp) && !r.warp_geoblock && (blocked(direct) ||
             (direct.status === "fail" && direct.http_code === "000"));
         let verdict = "svcReply";
-        if (dns.status !== "ok") verdict = "dnsProblem";
+        if (/^5\d\d$/.test((direct.status === "skip" ? warp : direct).http_code)) verdict = "svcServer";
+        else if (dns.status !== "ok") verdict = "dnsProblem";
         else if (api) verdict = "svcApi";
         else if (waf) verdict = "svcWaf";
         else if (geo) verdict = "svcOperaWorks";
@@ -6214,7 +6477,7 @@
           verdict = warp.status === "ok" ? "inWarp" : warp.status === "warn" ? "svcHttp" : "svcNoReply";
         }
         else if (direct.status === "fail") verdict = "svcNoReply";
-        else if (direct.status === "warn") verdict = "svcDenied";
+        else if (direct.status === "warn") verdict = denied(direct) ? "svcDenied" : "svcHttp";
         else if (d2k.status === "warn") verdict = "svcD2k";
         else if (/^[45]/.test(direct.http_code)) verdict = "svcHttp";
         const neutral = verdict === "svcApi" || verdict === "svcWaf";
@@ -6273,14 +6536,15 @@
           if (has("checkError") || has("dnsProblem")) note += " " + t(has("checkError") ? "svcRetry" : "svcDnsHint");
           const label = run.saving ? t("adding") : service.udp ? t("gameEnable",service.name) : t("addWarp");
           button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${siteSaving || run.saving || block || lastStatus?.rollback_armed ? " disabled" : ""}>${esc(label)}</button>`;
+          if (rows.some(r => r.eligible)) button += `<button type="button" class="btn btn-amber" data-act="d2k_report">${esc(t("reportD2k"))}</button>`;
         } else {
-          const advice = has("dnsProblem") ? "svcDnsHint" : has("checkError") ? "svcRetry" :
+          const advice = has("svcServer") ? "serverErrorHint" : has("dnsProblem") ? "svcDnsHint" : has("checkError") ? "svcRetry" :
             rows.some(r=>r.inGeo && r.operaDenied) ? "geoAlsoDenied" :
             rows.some(r=>r.inGeo) ? "geoAlready" : service.udp && rows.every(r=>r.routed) ? "gameActive" :
             has("svcGeo") || has("svcWarpGeo") ? "geoAdvice" :
             has("svcDenied") || has("svcNoReply") || has("svcD2k") ? "svcReview" :
             has("svcHttp") ? "svcHttpHint" : has("svcWaf") ? "svcWafHint" :
-            has("svcApi") ? "svcApiHint" : "svcHealthy";
+            has("svcApi") && rows.every(r=>r.neutral) ? "svcApiHint" : "svcHealthy";
           note = t(advice);
           tone = ["gameActive","svcHealthy"].includes(advice) ? "ok" :
             ["svcWafHint","svcApiHint","geoAlready"].includes(advice) ? "" : "warn";
@@ -6436,7 +6700,7 @@
 
       async function probeOne(domain, service) {
         const controller = new AbortController();
-        // Up to three bounded HTTP requests plus DNS and CGI overhead.
+        // Direct, WARP, Opera and an optional TUN retry plus DNS and CGI overhead.
         const timer = setTimeout(() => controller.abort(), 36000);
         try {
           const target = service && domain === "store.supercell.com" ? {domain,path:"/brawlstars"} : {domain};
@@ -6448,11 +6712,12 @@
         }
       }
 
-      window.runSiteProbe = async function () {
+      window.runSiteProbe = async function (batch) {
         if (siteRun?.pending || siteSaving || !$("probeModal").classList.contains("open")) return;
         const input = $("probeDomainInp"), value = input.value.trim();
         if (!value) { toast(t("enterDomain")); input.focus(); return; }
-        const matches = serviceMatches(value);
+        const matches = Array.isArray(batch) && batch.length && batch.every(flowDomain) ?
+          [{name:t("warpRecsTitle"), domains:batch}] : serviceMatches(value);
         if (matches.length > 1) { toast(t("svcChoose")); input.focus(); return; }
         const service = matches[0];
         if (service) input.value = service.name;
@@ -6535,6 +6800,12 @@
             <p class="probe-note">${esc(t(measured.verdict+"Hint"))}</p></div></div>`;
           return;
         }
+        if (measured.verdict === "svcServer") {
+          const code = measured.direct.status === "skip" ? measured.warp.http_code : measured.direct.http_code;
+          box.innerHTML = rows + `<div class="sc-row warn" role="status"><div><strong>${esc(t("serverError", code))}</strong>
+            <p class="probe-note">${esc(t("serverErrorHint"))}</p></div></div>`;
+          return;
+        }
         const geo = geoAdvice(siteRun);
         if (r.in_geo && !siteRun?.geo?.saved) {
           const denied = r.opera_geoblock || r.checks?.some(c => c.id === "opera" && ["403","451"].includes(c.http_code));
@@ -6560,6 +6831,7 @@
         } else if (measured.eligible) {
           const lbl = t("addWarp");
           actBtn += `<button class="btn btn-green" data-act="probe_warp" data-v1="${esc(r.domain)}" data-v2="${esc(dirDet)}" data-v3="${esc(d2kDet)}" data-v4="${esc(cdnStr)}">${esc(lbl)}</button>`;
+          actBtn += `<button class="btn btn-amber" data-act="d2k_report" data-v1="${esc(r.domain)}">${esc(t("reportD2k"))}</button>`;
         }
         if (r.action === "dns") {
           actBtn += `<button class="btn btn-blue" data-act="probe_dns">${t("openDns")}</button>`;
@@ -6860,6 +7132,8 @@
           renderFlows(lastStatus.d2k.flows || {}, unavailableReason(lastStatus.d2k));
       });
       document.addEventListener("click", (e) => {
+        if (e.target === $("expertWarning")) { answerExpert(false); return; }
+        if (e.target === $("warpRecsModal")) { closeWarpSuggestions(); return; }
         if (e.target === $("flowsModal")) { closeFlows(); return; }
         if (e.target === $("probeModal")) { window.closeProbeModal(); return; }
         const btn = e.target.closest("[data-act]");
@@ -6872,7 +7146,18 @@
         if (act === "theme") chooseTheme(v1);
         else if (act === "toggle_winter") toggleWinter();
         else if (act === "mode") window.setMode(v1);
-        else if (act === "expert_tab") window.openTab(btn.dataset.tab, true);
+        else if (act === "expert_cancel") answerExpert(false);
+        else if (act === "expert_enter") answerExpert(true);
+        else if (act === "expert_tab") window.setMode("expert", btn.dataset.tab);
+        else if (act === "edit_geo") openGeoEditor();
+        else if (act === "recs_open") openWarpSuggestions();
+        else if (act === "recs_close") closeWarpSuggestions();
+        else if (act === "d2k_report" && $("probeModal").classList.contains("open")) {
+          const targets = siteRun?.service ? siteRun.rows.filter(r => r.eligible).map(r => r.domain) : [v1];
+          window.closeProbeModal();
+          window.openD2kIssueModal(targets);
+        }
+        else if (["recs_any","recs_probe","recs_move","d2k_report"].includes(act)) suggestionAction(act, v1);
         else if (act === "toggle_modules") {
           const open = btn.getAttribute("aria-expanded") !== "true";
           btn.setAttribute("aria-expanded", String(open));
@@ -6901,17 +7186,14 @@
         else if (act === "open_groups") window.openGroupsTab();
         else if (act === "dns_settings") window.openSmartdnsSettings();
         else if (act === "open_catalog") openOverviewTab("d2k");
-        else if (act === "opera_settings") {
-          lastExpertTab = "expert";
-          window.setMode("expert");
+        else if (act === "opera_settings") window.setMode("expert", "expert", () => {
           $("operaCard").focus({preventScroll:true});
           $("operaCard").scrollIntoView({block:"center"});
-        } else if (act === "warp_settings") {
-          lastExpertTab = "expert";
-          window.setMode("expert");
+        });
+        else if (act === "warp_settings") window.setMode("expert", "expert", () => {
           const opera = lastStatus && lastStatus.active_tunnel === "opera0";
           $(opera ? "operaCard" : "warpProbeCard").scrollIntoView({block:"nearest"});
-        }
+        });
         else if (act === "d2k_protocol") {
           d2kProtocol = v1;
           document.querySelectorAll('[data-act="d2k_protocol"]').forEach(item =>
@@ -6952,7 +7234,7 @@
         else if (act === "check_updates") window.checkAllUpdates();
         else if (act === "close_updates") window.closeUpdModal();
         else if (act === "probe_dns") { window.closeProbeModal(); window.openSmartdnsSettings(); }
-        else if (act === "probe_d2k") { window.closeProbeModal(); window.setMode("expert"); window.openTab("d2k", true); }
+        else if (act === "probe_d2k") { window.closeProbeModal(); openOverviewTab("d2k"); }
         else if (act === "restore_backup") window.restoreBackup(v1);
         else if (act === "toggle_dev_excl") window.toggleDeviceExclude(v1, v2, v3 === "1");
         else if (act === "pick_ai_prov") window.pickBestAiProvider(v1);

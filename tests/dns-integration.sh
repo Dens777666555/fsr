@@ -19,6 +19,43 @@
   [ "$elapsed" -ge 3 ] && [ "$elapsed" -lt 7 ] && [ ! -s "$box/lookup" ]
   echo 'PASS: silent geo resolver bounded to 3s without timeout or busybox timeout'
 
+  # Exercise all CGI lookup sites using the same minimal path and a
+  # genuinely silent resolver, without exposing the host or upstream DNS.
+  (
+    box="$(mktemp -d)"
+    trap 'rm -rf "$box"' 0
+    export CONTENT_TYPE=application/json
+    setup_cgi
+    printf 'MOD_SMARTDNS="0"\n' > "$FSR_CONF"
+    mkdir "$box/limited"
+    for tool in awk cat sleep mktemp rm; do ln -s "$(command -v "$tool")" "$box/limited/$tool"; done
+    printf '#!/bin/sh\nexec sleep 15\n' > "$box/limited/nslookup"
+    chmod +x "$box/limited/nslookup"
+    # Only replace PATH during the real fsr_dns_run. A raw nslookup would
+    # instead see a positive fixture and fail both the time and data checks.
+    sed -i '/^fsr_dns_run() {$/a\  PATH="$FSR_RUN/../limited"; export PATH' "$FSR_LIB"
+    cat >> "$FSR_LIB" <<'PROBE'
+nslookup() {
+  if [ "$PATH" = "$FSR_RUN/../limited" ]; then exec "$FSR_RUN/../limited/nslookup"; fi
+  printf 'Name: silent.example\nAddress: 93.184.216.11\n'
+}
+curl() { printf '000 0 0'; return 6; }
+PROBE
+    for action in probe_site resolve_add bulk_add; do
+      before="$(date +%s)"
+      cgi POST "$action" '{"domain":"silent.example","target":"silent.example","text":"silent.example","list":"custom"}'
+      elapsed=$(($(date +%s) - before))
+      [ "$elapsed" -ge 3 ] && [ "$elapsed" -lt 8 ] || exit 1
+      case "$action" in
+        probe_site) jq -e '.ok and .action=="dns"' "$box/json" >/dev/null ;;
+        resolve_add) jq -e '.ok==false' "$box/json" >/dev/null ;;
+        bulk_add) jq -e '.ok and .errors==1 and .added==0' "$box/json" >/dev/null; confirm_change ;;
+      esac
+      [ ! -s "$FSR_PRESETS/custom.list" ]
+    done
+    echo 'PASS: site probe and both domain editors time out with no partial addresses'
+  )
+
   cc -x c -o "$box/smartdns" - <<'SERVER'
 #include <unistd.h>
 #include <signal.h>

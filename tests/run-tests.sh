@@ -56,6 +56,57 @@ if (
 ); then ok "Opera geo cache hits at 59s and expires at 60s"; else fail "Opera geo cache TTL"; fi
 
 if (
+  . "$ROOT_DIR/scripts/opera-routes.sh"
+  FSR_RUN="$TMP_TEST/last-good"; FSR_PRESETS="$FSR_RUN"
+  mkdir "$FSR_RUN"
+  EXTERNAL_DNS_IP=127.0.0.1; USQUE_ENDPOINT=162.159.198.1
+  date() { printf '%s\n' "$tick"; }
+  fsr_dns_run() {
+    case "$2:$tick" in
+      old.example:100) printf 'Name: old.example\nAddress: 93.184.216.31\nAddress: 93.184.216.32\n' ;;
+      old.example:160) printf 'Name: old.example\nAddress: 93.184.216.39\n'; return 124 ;;
+      old.example:220) printf 'Name: old.example\nAddress: 127.0.0.1\n' ;;
+      old.example:280) printf 'Name: old.example\nAddress: 93.184.216.38\n' ;;
+      fast.example:100|gone.example:100) printf 'Name: %s\nAddress: 93.184.216.33\n' "$2" ;;
+      fast.example:*) printf 'Name: fast.example\nAddress: 93.184.216.34\n' ;;
+      *) return 1 ;;
+    esac
+  }
+  list="$FSR_PRESETS/geo_exit.list"; cache="$FSR_RUN/geo-resolved"
+  printf '%s\n' old.example fast.example gone.example > "$list"
+  tick=100; fsr_geo_refresh || exit 1
+  printf '%s\n' old.example fast.example new.example > "$list"
+  for tick in 160 220; do
+    fsr_geo_refresh || exit 1
+    grep -qx 'old.example 93.184.216.31' "$cache" &&
+      grep -qx 'old.example 93.184.216.32' "$cache" &&
+      grep -qx 'fast.example 93.184.216.34' "$cache" || exit 1
+    if grep -Eq '^(gone|new)\.example ' "$cache"; then exit 1; fi
+    [ "$(fsr_geo_addresses | sort | tr '\n' ' ')" = '93.184.216.31 93.184.216.32 93.184.216.34 ' ] || exit 1
+  done
+  tick=280; fsr_geo_refresh || exit 1
+  grep -qx 'old.example 93.184.216.38' "$cache" || exit 1
+  [ "$(grep -c '^old\.example ' "$cache")" = 1 ] || exit 1
+  : > "$list"; fsr_geo_refresh && [ ! -e "$cache" ]
+); then ok "Geo cache retains only active domains on DNS errors and replaces recovered IPs"; else fail "Geo cache DNS recovery"; fi
+
+if (
+  # Use the production pipeline. A non-zero timeout may still have stdout.
+  sed -n '/^site_dns_ipv4() ($/,/^)/p' "$ROOT_DIR/www/cgi-bin/api.cgi" > "$TMP_TEST/probe-dns.sh"
+  . "$TMP_TEST/probe-dns.sh"
+  fsr_dns_run() {
+    [ "$1 $2 $3" = 'nslookup partial.example 127.0.0.1' ] || return 2
+    printf 'Address: 127.0.0.1\nName: partial.example\nAddress: 93.184.216.32\nAddress: 93.184.216.31\n'
+    return "$rc"
+  }
+  rc=0
+  [ "$(site_dns_ipv4 partial.example 127.0.0.1 1)" = 93.184.216.31 ] || exit 1
+  for rc in 1 124 137; do
+    [ -z "$(site_dns_ipv4 partial.example 127.0.0.1 8)" ] || exit 1
+  done
+); then ok "CGI discards partial nslookup output on failure or timeout"; else fail "CGI partial lookup"; fi
+
+if (
   SMARTDNS_PORT=5354
   dig() { :; }
   fsr_dns_run() {

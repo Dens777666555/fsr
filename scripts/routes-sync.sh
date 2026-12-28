@@ -319,8 +319,9 @@ sync_up() {
   fsr_ensure_run_dir || return 1
   GEO_ADDRESSES=""
   if [ "$USE_OPERA" = 1 ]; then
-    fsr_geo_refresh || return 1
-    GEO_ADDRESSES="$(fsr_geo_addresses)" || return 1
+    # Read the merged last-good answers before touching the old rules.
+    # Reapply all current address and endpoint exclusions on every sync.
+    fsr_geo_refresh && GEO_ADDRESSES="$(fsr_geo_addresses)" || return 1
   fi
   if [ "$CURRENT" != "$IFACE" ] || { [ "$DUAL" = 0 ] && fsr_opera_split; }; then
     # Use the old interface to delete only our own exact firewall entries.
