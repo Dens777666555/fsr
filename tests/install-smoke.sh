@@ -333,6 +333,7 @@ echo 'Checking optional binaries, CGI permissions and static assets'
 [ ! -e "$root/usr/bin/opera-proxy" ] && [ ! -e "$root/usr/share/fsr/bin/usque" ] || exit 1
 [ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
 [ -x "$root/usr/share/fsr/scripts/updater.sh" ]
+cmp scripts/d2k-report.sh "$root/usr/share/fsr/scripts/d2k-report.sh"
 [ -x "$root/usr/share/fsr/scripts/warp-probe.sh" ]
 [ -x "$root/usr/share/fsr/scripts/warp-country.sh" ]
 cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
@@ -355,6 +356,41 @@ run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
 cmp "$root/tmp/before" "$root/etc/fsr/fsr.conf"
 [ ! -e "$root/etc/fsr/adopt" ]
 rmdir "$root/tmp/fsr-run/update.lock"
+# An upgrade from a panel with no LuCI helper creates two external files.
+# Force its recovery branch. Never source the failed tree while cleaning it.
+run_image /bin/sh -ec '
+  FSR_LIB=/usr/share/fsr/scripts/lib.sh
+  . "$FSR_LIB"
+  fsr_load_conf
+  . "$FSR_SCRIPTS/updater.sh"
+  . "$FSR_SCRIPTS/luci.sh"
+  fsr_luci_remove
+  rm "$FSR_SHARE/luci.sha256" "$FSR_SCRIPTS/luci.sh"
+  UPD_PREV="$FSR_RUN/prev-fsr"
+  fsr_update_lock
+  fsr_update_save_panel
+  FSR_SELF_UPDATE=1 sh /src/install.sh --adopt
+  fsr_luci_owned "$FSR_LUCI_MENU"
+  fsr_luci_owned "$FSR_LUCI_VIEW"
+  echo "touch /tmp/unexpected" > "$FSR_SCRIPTS/luci.sh"
+  touch /tmp/luci-indexcache.failed
+  fsr_update_panel_status() { echo "$1" > /tmp/recovery; }
+  fsr_update_panel_ready() { sleep 1; fsr_pid_running "$FSR_PID" panel; }
+  UPD_TAG=v9.0.0
+  if (fsr_update_recover_panel http_failed); then exit 1; fi
+  grep -qx rolled_back /tmp/recovery
+  test ! -e "$FSR_SCRIPTS/luci.sh"
+  test ! -e "$FSR_LUCI_MENU"
+  test ! -e "$FSR_LUCI_VIEW"
+  test ! -e /tmp/luci-indexcache.failed
+  test ! -e /tmp/unexpected
+  UPD_WORK="" UPD_SWAP="" UPD_DISCARD_PREV=1
+  fsr_update_cleanup
+'
+run_image /bin/sh /src/install.sh --adopt
+cmp etc/luci/luci-app-fsr.json "$menu"
+sed 's/__FSR_PORT__/9087/g' etc/luci/fsr.js | cmp - "$view"
+echo 'PASS: emergency rollback to a pre-LuCI snapshot removes both assets and allows a clean retry'
 # A port-only refresh and a failed application upgrade must leave the
 # last good LuCI target in place, including the ownership receipt.
 run_image /bin/sh -ec '

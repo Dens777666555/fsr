@@ -1459,6 +1459,94 @@ test("winter follows the local Dec 15–Jan 15 season until explicitly changed",
   assert.ok(flakes.length >= 10 && flakes.length <= 12);
 });
 
+test("router curves advance between polls on one clock and honor exact thresholds and motion settings", () => {
+  let now=10, frame=null;
+  const changes={}, paths={}, motion={matches:false,addEventListener(event,cb){changes[event]=cb;}};
+  for (const id of ["cpuSpark","ramSpark","tempSpark"]) {
+    const row={dataset:{}};
+    paths[id]={row,closest(selector){assert.equal(selector,".meter-row");return row;},
+      setAttribute(key,d){assert.equal(key,"d");assert.doesNotMatch(d,/NaN|Infinity/);this.d=d;}};
+  }
+  const env={window:{matchMedia(q){assert.equal(q,"(prefers-reduced-motion: reduce)");return motion;}},
+    $:id=>paths[id],document:{hidden:false,addEventListener(event,cb){changes[event]=cb;}},
+    performance:{now:()=>now},
+    requestAnimationFrame(cb){assert.equal(frame,null);frame=cb;return 7;},
+    cancelAnimationFrame(id){assert.equal(id,7);frame=null;}};
+  vm.runInNewContext(panelPart("function statusSample","function processKb"),env);
+  const meter=env.createMeterMotion(), history={cpu:[],ram:[],temp:[]};
+  const poll=(cpu,ram,temp)=>{
+    env.collectSamples(history,{cpu,ram,temp});
+    meter.update(history);
+    return Object.values(paths).map(p=>p.row.dataset.level);
+  };
+  const advance=ms=>{
+    const callback=frame;frame=null;now+=ms;
+    assert.equal(typeof callback,"function");
+    callback(now);
+  };
+  const normal=["normal","normal","normal"], warn=["warn","warn","warn"], hot=["hot","hot","hot"];
+  assert.deepEqual(poll(69.99,74.95,67.9),normal);
+  assert.equal(frame,null);
+  const before=paths.cpuSpark.d;
+  now+=2500;
+  assert.deepEqual(poll(70,75,68),warn);
+  assert.equal(paths.cpuSpark.d,before);
+  advance(500);
+  const first=paths.cpuSpark.d;
+  assert.notEqual(first,before);
+  advance(500);
+  assert.notEqual(paths.cpuSpark.d,first);
+  assert.notEqual(paths.cpuSpark.d,env.sparkPath(history.cpu));
+  advance(1500);
+  assert.equal(paths.cpuSpark.d,env.sparkPath(history.cpu));
+  assert.equal(frame,null);
+  assert.deepEqual(poll(84.9,100*225/256,77.9),warn);
+  advance(150);
+  const inFlight=paths.ramSpark.d;
+  assert.deepEqual(poll(85,88,78),hot);
+  assert.equal(paths.ramSpark.d,inFlight);
+  env.document.hidden=true;changes.visibilitychange();
+  assert.equal(frame,null);
+  poll(20,65,60);
+  assert.equal(frame,null);
+  env.document.hidden=false;changes.visibilitychange();
+  poll(71,55,45);
+  assert.ok(frame);
+  motion.matches=true;changes.change();
+  assert.equal(frame,null);
+  assert.equal(paths.ramSpark.d,env.sparkPath(history.ram));
+  assert.deepEqual(poll(12,50,null),["normal","normal",""]);
+  assert.equal(paths.tempSpark.d,"");
+  poll(12,50,60);
+  assert.equal(paths.tempSpark.d.split("M").length,3);
+  assert.equal(frame,null);
+  for(let i=0;i<23;i++) poll(i,50+i,45+i);
+  motion.matches=false;changes.change();
+  now+=2500;
+  poll(57,84,79);
+  const frozen=JSON.stringify(history);
+  advance(1200);
+  assert.match(paths.cpuSpark.d,/^M-/);
+  assert.equal(JSON.stringify(history),frozen);
+  advance(1300);
+  assert.equal(frame,null);
+  assert.equal(paths.cpuSpark.d,env.sparkPath(history.cpu));
+  meter.update(history);
+  assert.equal(frame,null); // An identical curve needs no animation frame.
+  poll(58,85,80);
+  assert.ok(frame);
+  meter.clear();
+  assert.equal(frame,null);
+  for (const path of Object.values(paths)) {
+    assert.equal(path.d,"");
+    assert.equal(path.row.dataset.level,"");
+  }
+  assert.match(html,/\.meter-row path \{ stroke: var\(--metric, var\(--muted\)\); transition: stroke \.6s/);
+  assert.match(html,/\.meter-row bdi \{[^}]*transition: color \.6s/);
+  for (const [level,token] of [["normal","trace"],["warn","amber"],["hot","danger"]])
+    assert.ok(html.includes('.meter-row[data-level="'+level+'"] { --metric: var(--'+token+'); }'));
+});
+
 test("four live metrics keep 20 real polls and handle absent sensors, stale and missing D2K", () => {
   const env = {};
   vm.runInNewContext(panelPart("function statusSample", "function setModCard"), env);
@@ -1467,7 +1555,7 @@ test("four live metrics keep 20 real polls and handle absent sensors, stale and 
     d2k: {present:true,live:true,live_age_sec:1,flows:{in_kbps:412.6}}
   };
   const sample = () => JSON.parse(JSON.stringify(env.statusSample(data)));
-  assert.deepEqual(sample(), {cpu:0,ram:38,temp:47,rate:412.6});
+  assert.deepEqual(sample(), {cpu:0,ram:37.5,temp:47,rate:412.6});
   const history = {cpu:[], ram:[], temp:[], rate:[]};
   for (let i=0;i<30;i++) {
     data.system.cpu.total=i;
@@ -1928,7 +2016,13 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
       calls.push(q.get("domain"));
       // Deliberately include unrelated rows to test both layers of filtering.
       return {json:async()=>({ok:true,model:"Router",arch:"arm64",version:"1.2.3",mode:"apply",
-        domain:q.get("domain")||"",rows})};
+        domain:q.get("domain")||"",rows,log_state:"ok",log_lines:[
+          "[d2kc.log] 09:14:13 итог поиска: search=77 target=test.example protocol=quic",
+          "[d2kd.log] 09:14:14 QUIC timeout 198.51.100.34 10.2.3.4 172.22.3.1 01-23-45-67-89-AB token=unsafe",
+          "[d2kc.log] 09:14:15 tcp16 ```\n# forged cookie: unsafe",
+          "[d2kd.log] 09:14:16 test.example pass=0 fail=1 session_id=unsafe",
+          "untrusted source"
+        ]})};
     }};
     vm.runInNewContext(panelPart("function flowDomain","function protocolBadges")+
       panelPart("let issueRequest","window.copyD2kIssue"),env);
@@ -1944,6 +2038,12 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
     assert.ok(body.includes(t("noBoxesProblem")) && body.includes(t("applying")));
     assert.match(body,/HTTP 403.+HTTP 200[\s\S]+HTTP 451/);
     assert.doesNotMatch(body,/forged|127\.0|192\.0|AA:BB|other\.example|sub\.test|503|404|private|secret/);
+    assert.ok(body.includes("### "+t("issueLog")+"\n\n```text\n[d2kc.log]"));
+    assert.match(body,/search=77[\s\S]*\[d2kd\.log\] 09:14:14 QUIC timeout/);
+    assert.ok(body.includes("test.example pass=0 fail=1 [redacted]"));
+    assert.equal(body.split("```").length,3);
+    assert.doesNotMatch(body,/198\.51|10\.2|172\.22|01-23|unsafe|untrusted source/);
+    assert.equal($("issueLong").hidden,true);
     assert.equal(new URL(link.href).searchParams.get("body"),body);
     await env.showIssueScope("all");
     assert.equal(calls[1],null);
@@ -1952,6 +2052,7 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
     assert.ok(all.includes(t("issueAll")));
     assert.match(all,/other\.example/);
     assert.doesNotMatch(all,/HTTP 403/);
+    assert.match(all,/\[d2kc\.log\][\s\S]*tcp16/);
     assert.equal(new URL(link.href).searchParams.get("body"),all);
     const normal=env.fetch;
     let finish;
@@ -1967,8 +2068,28 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
     await env.showIssueScope("single");
     assert.equal($("d2kIssueText").value,t("reportError"));
     assert.equal(link.href,undefined);
+    for (const key of ["issueLog","issueLogMissing","issueLogEmpty","issueLogSite","issueLogError","issueLong"]) {
+      assert.notEqual(t(key),key,lang+" "+key);
+    }
+    const excerpt = async (state, lines, scope="single") => {
+      env.fetch = async()=>({json:async()=>({ok:true,domain:scope==="single"?domain:"",rows:[],
+        log_state:state,log_lines:lines})});
+      await env.showIssueScope(scope);
+      return $("d2kIssueText").value;
+    };
+    assert.ok((await excerpt("missing",[])).includes(t("issueLogMissing")));
+    assert.ok((await excerpt("empty",[])).includes(t("issueLogSite",domain)));
+    assert.ok((await excerpt("empty",[],"all")).includes(t("issueLogEmpty")));
+    assert.ok((await excerpt("ok",["[d2kc.log] monkey.example timeout"],"all")).includes("monkey.example timeout"));
+    assert.ok((await excerpt("unavailable",[])).includes(t("issueLogError")));
+    const long = await excerpt("ok",Array.from({length:35},(_,i)=>"[d2kc.log] "+i+" "+"итог поиска ".repeat(20)));
+    assert.equal((long.match(/\[d2kc\.log\]/g)||[]).length,24);
+    assert.ok(long.includes("[d2kc.log] 34 "));
+    assert.equal($("issueLong").hidden,false);
+    assert.equal(new URL(link.href).searchParams.has("body"),false);
     env.fetch=normal;
     await env.window.openD2kIssueModal();
+    assert.equal($("issueLong").hidden,true);
     assert.equal($("issueScope").hidden,true);
     assert.equal($("d2kIssueText").value,all);
     env.window.closeD2kIssueModal();
@@ -3105,7 +3226,8 @@ test("all five guides use the packaged version, the same installation commands a
                         "winter-d2k", "winter-d2k-dark", "winter-d2k-light", "probe-cs2", "probe-fa",
                         "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl",
                         "awg-home-dark", "awg-home-light", "awg-transport-dark", "awg-transport-light",
-                        "d2k-single", "d2k-all", "opera-dns-cache"]) {
+                        "d2k-single", "d2k-all", "opera-dns-cache", "d2k-log-report",
+    "router-normal-dark", "router-normal-light", "router-high-dark", "router-high-light"]) {
       const shot = "docs/screenshots/" + name + ".png";
       assert.ok(guide.includes(shot) && fs.existsSync(path.join(__dirname, "..", shot)), file + " -> " + shot);
     }

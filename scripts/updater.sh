@@ -346,6 +346,27 @@ fsr_update_save_panel() {
     fsr_update_extra_files save
 }
 
+# The old snapshot may predate LuCI. Never source a helper from the failed
+# tree or use the paths listed in its receipt as deletion targets.
+fsr_update_clean_luci() (
+  _receipt="$1/luci.sha256"
+  [ "$FSR_PLATFORM" = openwrt ] && [ ! -L "$1" ] &&
+    [ -f "$_receipt" ] && [ ! -L "$_receipt" ] || exit 0
+  for _file in /usr/share/luci/menu.d/luci-app-fsr.json /www/luci-static/resources/view/fsr.js; do
+    [ -f "$_file" ] && [ ! -L "$_file" ] && [ "$(readlink -f "$_file")" = "$_file" ] || continue
+    _digest="$(sha256sum "$_file")" || exit 1
+    if grep -Fxq "$_digest" "$_receipt"; then
+      rm -f "$_file" || exit 1
+    else
+      [ "$?" = 1 ] || exit 1
+    fi
+  done
+  set +f
+  for _cache in /tmp/luci-indexcache*; do
+    if [ -f "$_cache" ] || [ -L "$_cache" ]; then rm -f "$_cache" || exit 1; fi
+  done
+)
+
 fsr_update_restore_panel() (
   # Replace the whole tree, including deleted files and excluding new ones.
   # Prepare on the target volume before moving the failed installation aside.
@@ -362,18 +383,21 @@ fsr_update_restore_panel() (
   fsr_restore_file "$UPD_PREV/fsr" "$FSR_BIN/fsr" &&
     fsr_restore_file "$UPD_PREV/init" "$FSR_INIT" &&
     fsr_update_extra_files restore || exit 1
-  # LuCI assets live outside the panel tree. Use the restored helper and
-  # only remove assets still matching the failed version's receipt.
-  if [ "$FSR_PLATFORM" = openwrt ] && [ -f "$FSR_SCRIPTS/luci.sh" ] &&
-     [ -f "$_dir/failed/luci.sha256" ]; then
-    . "$FSR_SCRIPTS/luci.sh"
-    (FSR_SHARE="$_dir/failed"; fsr_luci_remove) || fsr_log "LuCI: failed to remove the updated view"
-    if [ -f "$FSR_SHARE/luci.sha256" ]; then
-      fsr_luci_sync "$FSR_PORT" || fsr_log "LuCI: failed to restore the previous view"
+  _luci_rc=0
+  if [ "$FSR_PLATFORM" = openwrt ] && [ -f "$_dir/failed/luci.sha256" ]; then
+    fsr_update_clean_luci "$_dir/failed" || _luci_rc=1
+    if [ -f "$FSR_SHARE/luci.sha256" ] && [ -f "$FSR_SCRIPTS/luci.sh" ] && [ ! -L "$FSR_SCRIPTS/luci.sh" ]; then
+      . "$FSR_SCRIPTS/luci.sh"
+      fsr_luci_sync "$FSR_PORT" || _luci_rc=1
     fi
   fi
+  # Still restart the panel on a LuCI error. Keep the backup for recovery.
   umask 022
-  "$FSR_INIT" restart
+  "$FSR_INIT" restart || exit 1
+  if [ "$_luci_rc" != 0 ]; then
+    fsr_log "LuCI: failed to restore menu during panel recovery"
+    exit 1
+  fi
 )
 
 fsr_update_panel_ready() (

@@ -39,6 +39,61 @@ TEST_HEXDUMP="$(command -v hexdump || true)"
 FSR_LIB="$ROOT_DIR/scripts/lib.sh"
 . "$FSR_LIB"
 
+# Report logs are sampled on demand, never by the periodic status action.
+if (
+  . "$ROOT_DIR/scripts/d2k-report.sh"
+  logs="$TMP_TEST/d2k-logs"
+  mkdir "$logs" || exit 1
+  if fsr_d2k_excerpt site.example "$logs"; then exit 1; else [ "$?" = 2 ] || exit 1; fi
+  cat > "$logs/d2kc.log" <<'CONTROLLER'
+12:34:51 замер id=42 pass=0 fail=3 TCP
+12:34:53 итог поиска: search=42 target=SITE.example protocol=quic outcome=inconclusive
+12:34:54 по sub.site.example план 3 search=420 unrelated
+12:34:55 DNS pilot SYN timeout site.example 192.168.3.4 10.1.2.3 172.16.0.1 172.31.1.9
+12:34:56 site.example план tcp16 203.0.113.17:443 AA:bb:cc:DE:0a:0f 00-11-22-33-44-55
+12:34:57 site.example QUIC fd00::1 api_token=PRIVATE1
+12:34:58 по site.example план 1 password="PRIVATE2" other=PRIVATE
+12:34:59 по good.example план 1 search=99
+12:35:00 итог поиска: search=99 target=good.example outcome=probe-confirmed
+12:35:01 Итог поиска: search=91 target=monkey.example session_id=PRIVATE7
+CONTROLLER
+  cat > "$logs/d2kd.log" <<'DATAPATH'
+12:34:52 QUIC search=42 retry
+12:34:54 search=420 unrelated
+12:34:56 timeout search=42 bearer PRIVATE3
+12:34:59 tcp16 site.example Authorization: Basic PRIVATE4
+12:35:01 site.example tcp16 private_key = PRIVATE5
+12:35:02 сайт: site.example cookie: PRIVATE6
+12:35:03 timeout no-site.example
+12:35:04 собственные планы семейства не подтвердились
+DATAPATH
+  fsr_d2k_excerpt site.example "$logs" > "$logs/one" || exit 1
+  for expected in '[d2kc.log] 12:34:51 замер id=42 pass=0 fail=3' '[d2kd.log] 12:34:52 QUIC search=42' \
+                  'итог поиска:' 'DNS pilot' 'план' 'tcp16' '[ip]' '[mac]' '[redacted]'; do
+    grep -Fq "$expected" "$logs/one" || exit 1
+  done
+  if grep -Ei 'PRIVATE|unrelated|sub[.]|no-site|good[.]|семейства|192[.]168|10[.]1|172[.]|203[.]|fd00|aa:bb|00-11' "$logs/one"; then exit 1; fi
+  [ -z "$(fsr_d2k_excerpt none.example "$logs")" ] || exit 1
+  fsr_d2k_excerpt "" "$logs" > "$logs/all" &&
+    grep -Fq 'собственные планы семейства' "$logs/all" &&
+    grep -Fq 'target=monkey.example' "$logs/all" &&
+    grep -Fq 'sub.site.example' "$logs/all" && ! grep -Eq 'PRIVATE|good.example' "$logs/all"
+); then ok "D2K excerpts join exact searches across logs and remove addresses and credentials"; else fail "D2K report isolation"; fi
+
+if (
+  . "$ROOT_DIR/scripts/d2k-report.sh"
+  logs="$TMP_TEST/d2k-rolling"
+  mkdir "$logs" || exit 1
+  awk 'BEGIN {for(i=0;i<80;i++) print "site.example timeout event=" i}' > "$logs/d2kc.log"
+  fsr_d2k_excerpt site.example "$logs" > "$logs/one" && fsr_d2k_excerpt "" "$logs" > "$logs/all" || exit 1
+  [ "$(wc -l < "$logs/one")" -eq 24 ] && [ "$(wc -l < "$logs/all")" -eq 28 ] &&
+    head -n 1 "$logs/one" | grep -q 'event=56$' && tail -n 1 "$logs/all" | grep -q 'event=79$' || exit 1
+  awk 'BEGIN {s="очень длинная запись ";for(i=0;i<5;i++)s=s s; for(i=0;i<140;i++) print "site.example timeout " i " " s}' > "$logs/d2kc.log"
+  fsr_d2k_excerpt "" "$logs" > "$logs/many" &&
+    [ "$(wc -l < "$logs/many")" -eq 28 ] &&
+    [ "$(wc -c < "$logs/many")" -le 3584 ] && grep -q 'timeout 139 ' "$logs/many"
+); then ok "D2K excerpts retain the latest 24/28 entries within a byte limit"; else fail "D2K report size"; fi
+
 if (
   . "$ROOT_DIR/scripts/opera-routes.sh"
   FSR_RUN="$TMP_TEST/ttl"; FSR_PRESETS="$FSR_RUN"
@@ -594,6 +649,28 @@ if (
     [ "$("$FSR_BIN/fsr")" = cli ] && [ "$(cat "$FSR_SHARE/scripts/test")" = old ] &&
     [ "$(cat "$FSR_SHARE/.installed")" = hidden ] && [ ! -e "$FSR_SHARE/extra" ]
 ); then ok "Panel snapshot restores the exact tree, CLI and init before restart"; else fail "Panel recovery"; fi
+
+# No restored LuCI helper is required. Ignore unowned files, stale hashes
+# and extra entries even when a failed version put them into its receipt.
+if (
+  mkdir "$TMP_TEST/luci-recovery" || exit 1
+  fixture="$(readlink -f "$TMP_TEST/luci-recovery")" || exit 1
+  sed -n '/^fsr_update_clean_luci() ($/,/^)/p' "$ROOT_DIR/scripts/updater.sh" |
+    sed "s|/usr/share/luci/menu.d/luci-app-fsr.json|$fixture/menu|g;s|/www/luci-static/resources/view/fsr.js|$fixture/view|g;s|/tmp/luci-indexcache|$fixture/luci-indexcache|g" > "$fixture/cleanup"
+  . "$fixture/cleanup"
+  echo ours > "$fixture/menu"
+  echo ours > "$fixture/view"
+  echo foreign > "$fixture/extra"
+  touch "$fixture/luci-indexcache.tmp"
+  sha256sum "$fixture/menu" "$fixture/view" "$fixture/extra" > "$fixture/luci.sha256"
+  echo edited > "$fixture/view"
+  FSR_PLATFORM=keenetic_entware
+  fsr_update_clean_luci "$fixture" && [ -f "$fixture/menu" ] && [ -f "$fixture/luci-indexcache.tmp" ] || exit 1
+  FSR_PLATFORM=openwrt
+  fsr_update_clean_luci "$fixture" &&
+    [ ! -e "$fixture/menu" ] && [ ! -e "$fixture/luci-indexcache.tmp" ] &&
+    grep -qx edited "$fixture/view" && grep -qx foreign "$fixture/extra"
+); then ok "Emergency LuCI cleanup is limited to unchanged, known OpenWrt assets"; else fail "LuCI cleanup ownership"; fi
 
 # 25. Simulate elapsed time in the worker without sleeping or contacting a router.
 if (

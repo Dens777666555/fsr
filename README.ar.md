@@ -1,6 +1,6 @@
 <div dir="rtl">
 
-# FSR v0.7.3 — Free Smart Router
+# FSR v0.7.4 — Free Smart Router
 
 <p align="center" dir="ltr">
   <a href="README.md">Русский</a> ·
@@ -22,6 +22,8 @@
 
 يتحدّث قسم **ذاكرة الخدمات** في الشريط الجانبي مع حالة الموجّه. على الهاتف افتح «الوحدات». يمثّل أطول شريط الخدمة الأكثر استهلاكًا للذاكرة. يجمع كلّ من D2K وOpera استهلاك عملياته. عند استخدام Telegram عبر WARP تُحتسب الذاكرة ضمن WARP فقط. قد يشمل مجموع `VmRSS` صفحات الذاكرة المشتركة أكثر من مرة.
 
+يحرّك المتصفح مخططات **الموجّه** بسلاسة بين تحديثات الحالة. يتحوّل لون المعالج والذاكرة ودرجة الحرارة إلى الكهرماني عند بلوغ 70٪ و75٪ و68 °م على الترتيب، وإلى الأحمر عند بلوغ 85٪ و88٪ و78 °م. تتوقّف الحركة عند إخفاء علامة التبويب أو تفعيل تقليل الحركة. قارن قراءات الاختبار تحت الحمل العادي ([داكن](docs/screenshots/router-normal-dark.png)، [فاتح](docs/screenshots/router-normal-light.png)) والحمل المرتفع ([داكن](docs/screenshots/router-high-dark.png)، [فاتح](docs/screenshots/router-high-light.png)).
+
 اقرأ التحذير قبل الدخول إلى وضع «خبير». الخيار الافتراضي هو البقاء في وضع «تلقائي». يتذكر المتصفح اختيارك فقط إذا حدّدت المربع وأكّدت الانتقال. لقطتا Chrome ببيانات تجريبية في المظهر [الداكن](docs/screenshots/expert-warning-dark.png) و[الفاتح](docs/screenshots/expert-warning-light.png).
 
 على الشاشات التي يقل عرضها عن 1024 بكسل، تبقى [تبويبات الخبير الخمسة](docs/screenshots/expert-mobile.png) تحت مفتاح الوضع. مرّر أفقيًا لإظهار أي تبويب مخفي.
@@ -41,7 +43,7 @@
 
 ## التثبيت السريع
 
-اتصل بالموجّه عبر SSH (`root`) ونفّذ أمرًا واحدًا — يقوم `get.sh` بتحديث الحزم وتنزيل `fsr-v0.7.3.tar.gz` والتحقق من `SHA256SUMS` وكشف المعالج والذاكرة ثم تثبيت **D2K ← SmartDNS ← WARP ← لوحة FSR** (أو تحديث التثبيت الحالي دون فقدان الإعدادات):
+اتصل بالموجّه عبر SSH (`root`) ونفّذ أمرًا واحدًا — يقوم `get.sh` بتحديث الحزم وتنزيل `fsr-v0.7.4.tar.gz` والتحقق من `SHA256SUMS` وكشف المعالج والذاكرة ثم تثبيت **D2K ← SmartDNS ← WARP ← لوحة FSR** (أو تحديث التثبيت الحالي دون فقدان الإعدادات):
 
 <div dir="ltr">
 
@@ -68,7 +70,7 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.
 <details>
 <summary><strong>إذا تعذّر الوصول إلى GitHub من الموجّه (التثبيت اليدوي)</strong></summary>
 
-احفظ نسخة احتياطية من الإعدادات. بعد نشر v0.7.3 نزّل `fsr-v0.7.3.tar.gz` و`SHA256SUMS` من [الإصدار نفسه](https://github.com/Dens777666555/fsr/releases). نفّذ أوامر منصتك من مجلد التنزيل مع تعديل عنوان الموجّه ومنفذ SSH.
+احفظ نسخة احتياطية من الإعدادات. بعد نشر v0.7.4 نزّل `fsr-v0.7.4.tar.gz` و`SHA256SUMS` من [الإصدار نفسه](https://github.com/Dens777666555/fsr/releases). نفّذ أوامر منصتك من مجلد التنزيل مع تعديل عنوان الموجّه ومنفذ SSH.
 
 ### Keenetic / Netcraze · Entware
 
@@ -77,7 +79,7 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.
 <div dir="ltr">
 
 ```sh
-scp -O -P 222 fsr-v0.7.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.7.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -90,7 +92,7 @@ ssh -p 222 root@192.168.1.1
 <div dir="ltr">
 
 ```sh
-scp -O fsr-v0.7.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.7.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -104,8 +106,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.7.3 && tar -xzf fsr-v0.7.3.tar.gz -C fsr-0.7.3 &&
-cd fsr-0.7.3 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.7.4 && tar -xzf fsr-v0.7.4.tar.gz -C fsr-0.7.4 &&
+cd fsr-0.7.4 && sh install.sh --dry-run
 ```
 
 </div>
@@ -176,6 +178,8 @@ cd fsr-0.7.3 && sh install.sh --dry-run
 إذا تعذّر الاتصال المباشر ونجح WARP، فاختر **إضافة إلى WARP** أو افتح [مسودة تقرير D2K](docs/screenshots/probe-d2k-report.png). راجع النطاقات قبل المشاركة. لا ينشر FSR التقرير تلقائيًا.
 
 تقتصر [مسودة الموقع الواحد](docs/screenshots/d2k-single.png) على النطاق ونتائج اتصاله وحالاته المحفوظة. انتقل إلى [التقرير الشامل](docs/screenshots/d2k-all.png) لعرض جميع الحالات. عند تعذّر حل الأسماء تعرض [حالة Opera](docs/screenshots/opera-dns-cache.png) وقت آخر رد DNS ناجح للعناوين المحفوظة. عند تأثّر عدة نطاقات يظهر أقدم هذه الأوقات بتوقيت المتصفح. تختفي الرسالة عند عودة الردود.
+
+عند فتح المسوّدة يقرأ FSR آخر 64 KiB على الأكثر من كلّ من `d2kc.log` و`d2kd.log`. يعرض [المقتطف](docs/screenshots/d2k-log-report.png) حتى 24 سطرًا للنطاق المحدّد وعمليات البحث المرتبطة به أو حتى 28 سطرًا لعمليات البحث التي واجهت مشكلات في التقرير الشامل. يحدّ FSR حجم المقتطف بـ 3.5 KiB ويخفي عناوين IP وMAC والبيانات السرية التي يتعرّف عليها. راجع المسوّدة قبل إرسالها. إذا كان الرابط طويلًا جدًا، انسخ نص Markdown والصقه في GitHub. تعرض الصورة عيّنة أُخفيت هويتها من [بلاغ D2K رقم 90](https://github.com/necronicle/d2k/issues/90).
 
 يفحص الموجّه 3–4 عُقد ويب لكلّ من [CS2/FACEIT](docs/screenshots/probe-cs2.png) و[Fortnite](docs/screenshots/probe-fortnite.png) و[Brawl Stars](docs/screenshots/probe-brawl-stars.png) وRoblox. إذا لم تكن المجموعة تمر عبر WARP، فيمكن إضافتها بزر واحد. يتحقق FSR من مسارات عناوين IPv4 المعروفة ويستبعد شبكات CDN الخارجية. تختار اللعبة خادم المباراة عند بدئها. يحتاج UDP إلى **WARP H3** أو **AWG**، ويدعم Opera بروتوكول TCP فقط. لا يؤكد فحص الويب إمكانية دخول المباراة. [مثال بالفارسية](docs/screenshots/probe-fa.png).
 
@@ -290,14 +294,14 @@ cd fsr-0.7.3 && sh install.sh --dry-run
 <details>
 <summary><strong>التثبيت من Git والترقية عبر SSH وإدارة usque</strong></summary>
 
-بعد إتاحة وسم v0.7.3 يمكن لمستخدمي Entware جلب المصدر عبر Git بدل الأرشيف. وفّر مساحة في `/tmp` واستخدم مجلدًا جديدًا. عند توفر المصدر نفّذ `sh install.sh --dry-run` من جذره.
+بعد إتاحة وسم v0.7.4 يمكن لمستخدمي Entware جلب المصدر عبر Git بدل الأرشيف. وفّر مساحة في `/tmp` واستخدم مجلدًا جديدًا. عند توفر المصدر نفّذ `sh install.sh --dry-run` من جذره.
 
 <div dir="ltr">
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.7.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.3 &&
-cd /tmp/fsr-0.7.3 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.7.4 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.4 &&
+cd /tmp/fsr-0.7.4 && sh install.sh --dry-run
 ```
 
 </div>
@@ -326,7 +330,7 @@ sh install.sh --takeover-usque
 
 يتحقق FSR من SHA-256 له ولـ usque باستخدام `curl` مع HTTPS و`jq` و`sha256sum` و`tar` مع gzip أو `unzip`. يتوقف التحديث عند غياب القيمة أو عدم تطابقها. يأتي الملفان من إصدار GitHub نفسه دون فحص مستقل لتوقيع الناشر. يستخدم D2K وSmartDNS آلياتهما الخاصة.
 
-- يتحقق **FSR** من `fsr-<tag>.tar.gz` عبر `SHA256SUMS`. يجب أن يكون `install.sh` في الجذر أو داخل مجلد واحد مثل `fsr-0.7.3/`. تُرفض الروابط والمسارات المطلقة و`..` والملفات خارج الجذر. يبدأ التثبيت في الخلفية مع `--adopt`. يعني HTTP 202 بدء العملية وتُعاد الصفحة بعد ثماني ثوانٍ.
+- يتحقق **FSR** من `fsr-<tag>.tar.gz` عبر `SHA256SUMS`. يجب أن يكون `install.sh` في الجذر أو داخل مجلد واحد مثل `fsr-0.7.4/`. تُرفض الروابط والمسارات المطلقة و`..` والملفات خارج الجذر. يبدأ التثبيت في الخلفية مع `--adopt`. يعني HTTP 202 بدء العملية وتُعاد الصفحة بعد ثماني ثوانٍ.
 - يستخدم **D2K** محدّثه الأصلي على المنصتين وتأتي الحالة وملاحظات الإصدار من `update.json`.
 - يتطلب **usque** علامة `$FSR_ETC/usque.owned` التي تنشأ عند التثبيت أو التسليم الصريح على Entware. يفحص FSR ملف ZIP الخاص بالمعمارية مقابل `checksums.txt` ويستعيد البرنامج السابق عند فشل التشغيل. حدّث الأنفاق الخارجية من مديرها.
 - يلزم وجود **SmartDNS** مسبقًا. يقارن FSR الإصدار قبل وبعد `opkg update` و`opkg upgrade smartdns` أو `apk update` و`apk upgrade smartdns`. في الوضع المحلي ينفّذ أيضًا `smartdns-sync.sh apply` ويفحص مقبس UDP لعمليته. حدّث يدويًا عند وجود نسخة أخرى أو تفعيل خدمة OpenWrt النظامية.
@@ -354,14 +358,14 @@ sh install.sh --takeover-usque
 | Standard | 256 ميغابايت | D2K + WARP · `GOMEMLIMIT=16M` · Telegram عبر WARP افتراضيًا |
 | Full | 512+ ميغابايت | كل الوحدات، Telegram عبر WARP أو d2ktg · `GOMEMLIMIT=24M` |
 
-تعود نتائج Netcraze Titan SE إلى اختبارات ميدانية سابقة. تستخدم فحوص v0.7.3 بيانات تجريبية وشبكة Linux معزولة.
+تعود نتائج Netcraze Titan SE إلى اختبارات ميدانية سابقة. تستخدم فحوص v0.7.4 بيانات تجريبية وشبكة Linux معزولة.
 
 | المكوّن | الحالة |
 | --- | --- |
 | اللوحة وPWA والمظهر وD2K | اختُبر سابقًا على Netcraze Titan SE |
 | توجيه WARP وFail-Open واختيار المنافذ | اختُبر سابقًا على Netcraze Titan SE |
 | DNS خارجي وSmartDNS مستقل (نحو 7.5 ميغابايت VmRSS) | اختُبر سابقًا على Netcraze Titan SE |
-| اختبارات المحلّل وCSRF والاستعادة والقواعد والنسخ | 71/71 · `sh` + `busybox sh` |
+| اختبارات المحلّل وCSRF والاستعادة والقواعد والنسخ | 74/74 · `sh` + `busybox sh` |
 | الضغط على 128 و256 ميغابايت | بانتظار التحقق الميداني |
 | توجيه كامل الشبكة تلقائيًا إلى DNS المحلي | تحويل المنفذ 53 يدوي |
 
@@ -389,7 +393,7 @@ sh install.sh --takeover-usque
 
 يوقف FSR خدماته ويزيل المسارات المسجلة وخطافاته و`S97usque` المُدار. عند فشل الإيقاف أو التنظيف تبقى السكربتات للمحاولة مجددًا. يُحفظ `opera-proxy` المثبّت يدويًا والنفق الخارجي وD2K وAdGuard Home وSmartDNS الخارجي.
 
-**البناء من المستودع.** يقرأ السكربت الإصدار من `scripts/lib.sh` ويجمع قائمة ملفات محددة ويفحص الاستخراج بمدقّق التحديث. الناتجان `dist/fsr-v0.7.3.tar.gz` و`dist/SHA256SUMS`.
+**البناء من المستودع.** يقرأ السكربت الإصدار من `scripts/lib.sh` ويجمع قائمة ملفات محددة ويفحص الاستخراج بمدقّق التحديث. الناتجان `dist/fsr-v0.7.4.tar.gz` و`dist/SHA256SUMS`.
 
 <div dir="ltr">
 

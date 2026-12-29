@@ -2129,21 +2129,35 @@ EOF
           api_error "400 Bad Request" bad_domain "Invalid report domain" ;;
     esac
     response_headers
-    MODEL="$(fsr_detect_model)"
-    ARCH="$(fsr_detect_arch)"
-    D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo 'n/a')"
-    D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'apply')"
+    . "$FSR_SCRIPTS/d2k-report.sh"
+    # Fixed locations only. The standard OpenWrt bridge also uses /opt/d2k.
+    set -- /opt/d2k/log
+    if [ "$FSR_PLATFORM" = openwrt ]; then
+      set -- "$@" /tmp/d2k/log /tmp/d2k /var/log/d2k /var/log
+    fi
+    if REPORT_LOG="$(fsr_d2k_excerpt "$REPORT_HOST" "$@")"; then
+      if [ -n "$REPORT_LOG" ]; then LOG_STATE=ok; else LOG_STATE=empty; fi
+    else
+      case "$?" in 2) LOG_STATE=missing ;; *) LOG_STATE=unavailable ;; esac
+      REPORT_LOG=""
+    fi
+    MODEL="$(fsr_detect_model | fsr_d2k_filter fields | head -n 1)"
+    ARCH="$(fsr_detect_arch | fsr_d2k_filter fields | head -n 1)"
+    D2K_VER="$(head -n 1 /opt/d2k/release-id 2>/dev/null | fsr_d2k_filter fields)"
+    D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | fsr_d2k_filter fields)"
     FB_FILE="$FSR_ETC/d2k_fallback.tsv"
     if [ ! -f "$FB_FILE" ] || [ -L "$FB_FILE" ]; then FB_FILE=/dev/null; fi
     report_rows() {
-      awk -F'\t' -v host="$REPORT_HOST" 'NF>=2 && (host=="" || tolower($2)==host)' "$FB_FILE"
+      fsr_d2k_filter rows "$REPORT_HOST" < "$FB_FILE"
     }
     # The offline panel localizes headings itself. Keep the original Markdown
     # contract for existing clients, with the exact same scope.
     if [ "$(query_param format)" = rows ]; then
       report_rows | jq -Rsc --arg domain "$REPORT_HOST" --arg model "$MODEL" --arg arch "$ARCH" \
+        --arg log_state "$LOG_STATE" --arg log "$REPORT_LOG" \
         --arg version "$D2K_VER" --arg mode "$D2K_MODE" --arg at "$(date '+%Y-%m-%d %H:%M')" '
           {ok:true,domain:$domain,model:$model,arch:$arch,version:$version,mode:$mode,at:$at,
+           log_state:$log_state,log_lines:($log | split("\n") | map(select(length>0))),
            rows:(split("\n") | map(select(length>0) | split("\t") |
              {domain:.[1],version:.[2],reason:.[3],boxes:.[4]}))}'
       exit 0
@@ -2155,6 +2169,16 @@ EOF
       echo "- **Роутер:** $MODEL ($ARCH)"
       echo "- **Версия D2K:** \`$D2K_VER\` (режим \`$D2K_MODE\`)"
       echo "- **Дата отчёта:** $(date '+%Y-%m-%d %H:%M' 2>/dev/null)"
+      echo ""
+      echo '### Журнал D2K'
+      echo '```text'
+      case "$LOG_STATE" in
+        ok) printf '%s\n' "$REPORT_LOG" ;;
+        missing) echo "Файлы d2kc.log и d2kd.log не найдены или недоступны." ;;
+        empty) echo "В конце журналов нет подходящих записей." ;;
+        *) echo "Не удалось прочитать журнал D2K." ;;
+      esac
+      echo '```'
       echo ""
       echo "| Домен | Версия D2K | Симптом напрямую | Сигналы коробок ТСПУ |"
       echo "| --- | --- | --- | --- |"

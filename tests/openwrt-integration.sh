@@ -20,7 +20,7 @@ esac
 sed 's|../share/fsr/scripts|../share/scripts|' "$ROOT/bin/fsr" > "$FSR_BIN/fsr"
 for f in "$FSR_BIN/fsr" "$FSR_LIB" "$FSR_SCRIPTS/platform.sh" "$FSR_SCRIPTS/selfcheck.sh" \
          "$FSR_SCRIPTS/updater.sh" "$FSR_WWW/cgi-bin/api.cgi"; do
-  sed "s|/tmp/fsr-last-selfcheck|$box/run/last-selfcheck|g;s|/etc/init.d/d2k|$box/etc/init.d/d2k|g;s|/opt/d2k/|$box/d2k/|g;s|/tmp/d2k/|$box/traffic/|g;s|/opt/etc/init.d/S99d2k|$box/bridge/S99d2k|g;s|/etc/config/smartdns|$box/system-dns|g" \
+  sed "s|/tmp/fsr-last-selfcheck|$box/run/last-selfcheck|g;s|/etc/init.d/d2k|$box/etc/init.d/d2k|g;s|/opt/d2k/|$box/d2k/|g;s|/tmp/d2k/|$box/traffic/|g;s|/tmp/d2k |$box/traffic |g;s|/var/log|$box/var/log|g;s|/opt/etc/init.d/S99d2k|$box/bridge/S99d2k|g;s|/etc/config/smartdns|$box/system-dns|g" \
     "$f" > "$box/rewrite"
   cat "$box/rewrite" > "$f"
 done
@@ -353,6 +353,29 @@ jq -e '.ok and .domain=="" and (.rows|length)==2' "$box/json" >/dev/null
 for query in 'domain=' 'domain=bad/name' 'domain=one.example&domain=other.example'; do
   cgi GET "d2k_issue_report&$query"; expect_failure 400
 done
+# OpenWrt can keep its controller and datapath logs on tmpfs.
+mkdir -p "$box/traffic/log"
+printf '10:41:00 итог поиска: search=18 target=one.example outcome=failed 192.168.1.2\n10:42:00 DNS pilot timeout other.one.example\n' > "$box/traffic/log/d2kc.log"
+printf '10:41:01 tcp16 search=18 198.51.100.24 02:aa:bb:cc:dd:ef token=PRIVATE\n' > "$box/traffic/log/d2kd.log"
+printf 'today\tone.example\tv1\tHTTP 403 10.0.2.8\tMAC 01-23-45-67-89-ab key=PRIVATE\n' > "$FSR_ETC/d2k_fallback.tsv"
+for format in markdown rows; do
+  cgi GET "d2k_issue_report&format=$format&domain=one.example"
+  if grep -Ei 'other.one.example|192[.]168|10[.]0|198[.]51|aa:bb|01-23|PRIVATE' "$box/json"; then exit 1; fi
+  if [ "$format" = rows ]; then
+    jq -e '.ok and .log_state=="ok" and (.log_lines|length)==2 and (.log_lines[1]|contains("tcp16"))' "$box/json" >/dev/null
+  else
+    jq -e '.markdown|contains("```text\n[d2kc.log]") and contains("[d2kd.log]")' "$box/json" >/dev/null
+  fi
+done
+cgi GET 'd2k_issue_report&format=rows&domain=none.example'
+jq -e '.log_state=="empty" and .log_lines==[]' "$box/json" >/dev/null
+cgi GET 'd2k_issue_report&format=rows'
+jq -e '.log_state=="ok" and (.log_lines|join(" ")|contains("other.one.example"))' "$box/json" >/dev/null
+rm "$box/traffic/log/d2kc.log" "$box/traffic/log/d2kd.log"
+if [ "$(uname -s)" = Linux ]; then ln -s "$FSR_CONF" "$box/traffic/log/d2kc.log"; fi
+cgi GET 'd2k_issue_report&format=rows'
+jq -e '.log_state=="missing" and .log_lines==[]' "$box/json" >/dev/null
+echo 'PASS: OpenWrt D2K report logs, sanitized Markdown and scoped rows'
 rm "$FSR_ETC/d2k_fallback.tsv"
 echo 'PASS: single-domain and full D2K reports stay separate'
 sh "$FSR_BIN/fsr" status > "$box/status"
