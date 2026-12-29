@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · WARP</title>
-  <script src="/i18n.js?v=16"></script>
+  <script src="/i18n.js?v=19"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -280,9 +280,15 @@
       display: grid; grid-template-columns: minmax(37px, auto) minmax(0, 1fr) auto;
       align-items: center; min-height: 36px; gap: 9px; font-size: 12px; color: var(--muted);
     }
-    .meter-row bdi { min-width: 47px; font-size: 15px; font-weight: 590; text-align: right; color: var(--text); }
+    .meter-row bdi { min-width: 47px; font-size: 15px; font-weight: 590; text-align: right; color: var(--metric, var(--text)); transition: color .6s; }
     .meter-row svg { width: 100%; height: 21px; }
-    .meter-row path, .spark-stroke { vector-effect: non-scaling-stroke; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: d .45s ease-out; }
+    .meter-row path, .spark-stroke { vector-effect: non-scaling-stroke; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    .spark-stroke { transition: d .45s ease-out; }
+    body:not([data-theme="dark"]) .meter-row { --amber: var(--warn); }
+    .meter-row[data-level="normal"] { --metric: var(--trace); }
+    .meter-row[data-level="warn"] { --metric: var(--amber); }
+    .meter-row[data-level="hot"] { --metric: var(--danger); }
+    .meter-row path { stroke: var(--metric, var(--muted)); transition: stroke .6s; }
     #sideModel { display: block; margin-block-start: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
     #sideUptime, #sideFailOpen { font-size: 11.5px; margin-block-start: 4px; line-height: 1.45; }
     #sideUptime { color: var(--muted); }
@@ -789,6 +795,10 @@
       color: var(--text); background: var(--sub-bg); overflow-wrap: anywhere;
     }
     #dnsReserve, #dnsCheck { color: var(--signal, var(--muted)); }
+    .dns-lan { line-height: 1.4; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+    .dns-lan[data-active="true"] { color: var(--trace); }
+    #dnsLanHint { flex-basis: 100%; }
+    #dnsLanExpert { margin-block-start: 7px; }
     .dns-body {
       display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
       gap: clamp(14px, 3.5cqi, 28px); flex: 1; font-size: 13px;
@@ -1032,7 +1042,10 @@
     #awgTerms { color:inherit; text-decoration:underline; text-decoration-color:var(--outline); text-underline-offset:3px; }
     #awgTerms:hover { color:var(--text); }
     #operaDnsCache, #dnsCacheStatus { font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
-    #issueScope { margin-block:2px 12px; }
+    #d2kIssueModal .sc-card { width: min(850px, 100%); }
+    #d2kIssueText { height: min(53vh, 520px); min-height: 185px; line-height: 1.55; unicode-bidi: plaintext; }
+    #issueLong { color: var(--warn); }
+    #issueScope { margin-block: 2px; flex-shrink: 0; }
     #issueScope .chip-btn { white-space:normal; line-height:1.35; }
     @media(max-width:650px) {
       .transport-actions, .transport-actions .chip-bar, #warpReconnect { width:100%; }
@@ -1174,6 +1187,8 @@
     .geo-action > div { flex:1 1 280px; min-width:0; }
     .geo-action p { margin:4px 0 0; }
     .geo-action .btn { white-space:normal; overflow-wrap:anywhere; max-width:100%; justify-content:center; }
+    .probe-search > div { flex-basis:100%; }
+    .probe-search strong { color:var(--warn); }
     .geo-action.ok { color:var(--ok); }
     .geo-action .fail { color:var(--danger); }
     .geo-action .btn:disabled { opacity:.65; }
@@ -1799,7 +1814,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.7.3</span>
+        <span id="fsrVersion" dir="ltr">v0.7.4</span>
       </div>
       <div class="nav-cluster">
         <div class="rail-head">
@@ -2168,6 +2183,7 @@
             </header>
             <div class="dns-status">
               <span id="dnsActiveMode">—</span>
+              <span id="dnsLanStatus" class="dns-lan" hidden></span>
               <button class="dns-opera-link" type="button" data-act="opera_settings" aria-controls="operaCard">Opera · <bdi id="dnsReserve">—</bdi> <span aria-hidden="true">↗</span></button>
             </div>
             <div class="warn-txt" id="dnsCacheStatus" hidden></div>
@@ -2201,6 +2217,7 @@
             <footer class="dns-foot">
               <span id="dnsCheck">—</span>
               <span data-i18n="defaultAiRoute">ИИ по умолчанию идёт мимо WARP</span>
+              <span id="dnsLanHint" data-i18n="dnsLanHint" hidden>Чтобы использовать DNS роутера, отключите свой «Безопасный DNS» (DoH) в браузере или на телефоне.</span>
             </footer>
           </section>
           <section class="surface catalog-preview" id="catalogPreview" aria-labelledby="catalogTitle">
@@ -2432,7 +2449,11 @@
             </button>
             <button type="button" id="sdMode-local" class="prof-card" onclick="selectSdnsMode('local')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="localSmartDns">Локальный SmartDNS</strong><span id="sdLocalBadge" class="pill-mini muted" style="background:var(--sub-bg);">Entware</span></div>
-              <div class="muted" style="margin-top:5px;" data-i18n="localDesc">Изолированный резолвер FSR на 127.0.0.1:5354 (~7.5 МБ RAM, DoH для ИИ и игр). Для перевода всей сети настройте перенаправление DNS-запросов с порта 53.</div>
+              <div class="muted" style="margin-top:5px;" data-i18n="localDesc">SmartDNS для локальной сети. При сбое запросы снова идут через прежний DNS.</div>
+              <div id="dnsLanExpert" class="dns-lan" hidden>
+                <strong id="dnsLanExpertStatus"></strong>
+                <div class="muted" data-i18n="dnsLanHint">Чтобы использовать DNS роутера, отключите свой «Безопасный DNS» (DoH) в браузере или на телефоне.</div>
+              </div>
             </button>
             <button type="button" id="sdMode-system" class="prof-card" onclick="selectSdnsMode('system')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="systemNdm">Системный (NDM)</strong><span class="pill-mini muted" style="background:var(--sub-bg);" data-i18n="basic">Базовый</span></div>
@@ -3133,11 +3154,11 @@
 
   <!-- GitHub Issue Report Modal for D2K Author -->
   <div id="d2kIssueModal" class="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="d2kIssueTitle" onclick="if(event.target===this)closeD2kIssueModal()">
-    <div class="glass sc-card" style="width:min(620px,100%);">
+    <div class="glass sc-card">
       <div class="sc-head">
         <div>
           <h2 id="d2kIssueTitle" class="sc-title" data-i18n="d2kGithub">Отчёт автору D2K для GitHub</h2>
-          <div class="sc-sub" data-i18n="d2kPreview">Готовый Markdown-текст без личных IP/MAC — скопируйте или сразу откройте Issue</div>
+          <div class="sc-sub" data-i18n="d2kPreview">IP и MAC скрыты. Перед отправкой проверьте домены и записи журнала.</div>
         </div>
         <button class="btn btn-icon" aria-label="Закрыть" data-i18n-aria-label="close" onclick="closeD2kIssueModal()">✕</button>
       </div>
@@ -3145,7 +3166,8 @@
         <button type="button" class="chip-btn" id="issueSingle" data-act="issue_scope" data-v1="single" data-i18n="issueSingle">Только этот сайт</button>
         <button type="button" class="chip-btn" id="issueAll" data-act="issue_scope" data-v1="all" data-i18n="issueAll">Общий отчёт по всем накопленным случаям</button>
       </div>
-      <textarea id="d2kIssueText" dir="ltr" class="preset-ed" style="min-height:220px;" readonly></textarea>
+      <textarea id="d2kIssueText" dir="ltr" class="preset-ed" aria-labelledby="d2kIssueTitle" readonly></textarea>
+      <div id="issueLong" class="sc-sub" role="status" data-i18n="issueLong" hidden>Отчёт не помещается в ссылку. Скопируйте Markdown и вставьте его в GitHub.</div>
       <div class="sc-foot">
         <button class="btn btn-blue" onclick="copyD2kIssue()" data-i18n="copyMarkdown">Скопировать Markdown</button>
         <a id="d2kIssueGhLink" class="btn btn-green" href="https://github.com/necronicle/d2k/issues/new" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;" data-i18n="d2kIssues">Открыть GitHub Issues D2K</a>
@@ -3212,6 +3234,7 @@
       let devicesLoaded = false;
 
       const $ = (id) => document.getElementById(id);
+      const meterMotion = createMeterMotion();
       const esc = (s) => String(s == null ? "" : s)
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -3755,9 +3778,9 @@
         const valid = v => Number.isFinite(v) && v >= 0;
         const rate = data.d2k && data.d2k.flows && data.d2k.flows.in_kbps;
         return {
-          cpu: valid(cpu.total) && cpu.total <= 100 ? Math.round(cpu.total) : null,
+          cpu: valid(cpu.total) && cpu.total <= 100 ? cpu.total : null,
           ram: valid(mem.total_mb) && mem.total_mb > 0 && valid(mem.used_mb) && mem.used_mb <= mem.total_mb
-            ? Math.round(100 * mem.used_mb / mem.total_mb) : null,
+            ? 100 * mem.used_mb / mem.total_mb : null,
           temp: valid(system.temp_c) && system.temp_c > 0 ? system.temp_c : null,
           rate: freshD2k(data.d2k) && valid(rate) ? rate : null
         };
@@ -3775,27 +3798,129 @@
         }
       }
 
-      // Cubic joins stay inside each pair's range. Missing readings break the trace.
-      function sparkPath(values) {
+      function sparkPoints(values) {
         const points = values.filter(Number.isFinite);
-        if (!points.length) return "";
+        if (!points.length) return [];
         const lo = Math.min(...points), hi = Math.max(...points);
-        const span = Math.max(hi - lo, 16);
-        const mid = (hi + lo) / 2;
-        let path = "", prev = null;
-        values.forEach((value, index) => {
-          if (!Number.isFinite(value)) { prev = null; return; }
-          const x = values.length < 2 ? 142 : 2 + 140 * index / (values.length - 1);
-          const y = +(22 - (value - mid) / span * 36).toFixed(2);
+        const span = Math.max(hi - lo, 16), mid = (hi + lo) / 2;
+        return values.map((value, i) => Number.isFinite(value) ? {
+          x: values.length < 2 ? 142 : 2 + 140 * i / (values.length - 1),
+          y: 22 - (value - mid) / span * 36
+        } : null);
+      }
+
+      // A shared slope at each interior point keeps the curve smooth without
+      // overshooting a peak or interpolating across a missing sensor reading.
+      function sparkCurve(points) {
+        const slope = (a,b) => a && b && b.x > a.x ? (b.y - a.y) / (b.x - a.x) : 0;
+        let path = "", tangent = 0;
+        for (let i=0; i<points.length; i++) {
+          const point = points[i], prev = points[i-1];
+          if (!point) { tangent = 0; continue; }
+          const x = point.x.toFixed(2), y = point.y.toFixed(2);
           if (prev) {
-            const cx = ((prev.x + x) / 2).toFixed(2);
-            path += " C" + cx + " " + prev.y + " " + cx + " " + y + " " + x.toFixed(2) + " " + y;
-          } else {
-            path += "M" + x.toFixed(2) + " " + y + "h0.01";
-          }
-          prev = {x, y};
-        });
+            const dx = (point.x - prev.x) / 3;
+            const a = slope(prev,point), b = slope(point,points[i+1]);
+            const next = a*b > 0 ? 2*a*b/(a+b) : 0;
+            path += " C" + (prev.x+dx).toFixed(2) + " " + (prev.y+dx*tangent).toFixed(2) +
+              " " + (point.x-dx).toFixed(2) + " " + (point.y-dx*next).toFixed(2) + " " + x + " " + y;
+            tangent = next;
+          } else path += "M" + x + " " + y + "h0.01";
+        }
         return path;
+      }
+
+      function sparkPath(values) {
+        return sparkCurve(sparkPoints(values));
+      }
+
+      // One clock for three SVGs. Only a real poll adds a reading. Interpolate
+      // coordinates (including changes in vertical scale), never the labels.
+      function createMeterMotion() {
+        const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+        const meters = [["cpu",70,85],["ram",75,88],["temp",68,78]].map(([id,warn,hot]) =>
+          ({id, warn, hot, path: $(id + "Spark"), shown: [], target: []}));
+        let frame = null, start = 0, duration = 2500, lastPoll = 0, lastDraw = 0;
+        function draw(m, points) {
+          m.shown = points;
+          m.path.setAttribute("d", sparkCurve(points));
+        }
+        function cancel() {
+          if (frame !== null) cancelAnimationFrame(frame);
+          frame = null;
+        }
+        function tick(now) {
+          frame = null;
+          if (document.hidden || motion?.matches) return;
+          const t = Math.min(1, Math.max(0, (now - start) / duration));
+          if (now - lastDraw >= 32 || t === 1) {
+            lastDraw = now;
+            for (const m of meters) {
+              if (!m.from) continue;
+              if (t === 1) {
+                draw(m, m.target);
+                m.from = null;
+              } else {
+                draw(m, m.from.map((p,i) => {
+                  const q = m.to[i];
+                  return p && q ? {x:p.x+(q.x-p.x)*t, y:p.y+(q.y-p.y)*t} : null;
+                }));
+              }
+            }
+          }
+          if (t < 1) frame = requestAnimationFrame(tick);
+        }
+        function settle() {
+          cancel();
+          for (const m of meters) {
+            if (m.from) draw(m, m.target);
+            m.from = null;
+          }
+          lastPoll = 0;
+        }
+        function update(history) {
+          cancel();
+          const now = performance.now();
+          duration = lastPoll ? Math.max(500, Math.min(5000, now-lastPoll)) : 2500;
+          start = lastPoll = now;
+          const animate = !document.hidden && !motion?.matches;
+          for (const m of meters) {
+            const values = history[m.id], v = values[values.length-1];
+            m.path.closest(".meter-row").dataset.level = v == null ? "" :
+              v >= m.hot ? "hot" : v >= m.warn ? "warn" : "normal";
+            m.target = v == null ? [] : sparkPoints(values);
+            m.from = null;
+            if (m.target.length === m.shown.length && m.target.every((p,i) =>
+              p?.x === m.shown[i]?.x && p?.y === m.shown[i]?.y)) continue;
+            if (!animate || v == null || values.length < 2 || !m.shown.length || m.shown.length + 1 < values.length) {
+              draw(m, m.target);
+              continue;
+            }
+            // The newest point grows from the previous tip. At capacity the
+            // oldest point exits through the left edge instead of vanishing.
+            m.from = m.shown.slice(-values.length);
+            m.to = m.target.slice();
+            if (m.from.length === m.to.length) {
+              m.to.unshift(m.from[0] && {x:2-140/(values.length-1), y:m.from[0].y});
+            }
+            m.from.push(m.from[m.from.length-1]);
+          }
+          if (meters.some(m => m.from)) frame = requestAnimationFrame(tick);
+        }
+        document.addEventListener("visibilitychange", settle);
+        const reduce = () => { if (motion.matches) settle(); };
+        if (motion?.addEventListener) motion.addEventListener("change", reduce);
+        else motion?.addListener(reduce);
+        function clear() {
+          cancel();
+          lastPoll = 0;
+          for (const m of meters) {
+            m.from = null;
+            m.path.closest(".meter-row").dataset.level = "";
+            draw(m, []);
+          }
+        }
+        return {update, clear};
       }
 
       function processKb(p) {
@@ -3841,15 +3966,16 @@
         $("ramTotal").textContent = mb(total);
       }
 
-      function renderMetrics(data) {
+      function renderMetrics(data, refresh) {
         const sample = statusSample(data);
-        const format = (v, unit) => v == null ? "—" : v + unit;
+        // Keep the exact samples. Rounding up 87.9% must not suggest a red 88%.
+        const format = (v, unit) => v == null ? "—" : (unit === "%" ? Math.floor(v) : v) + unit;
         $("flCpu").textContent = format(sample.cpu, "%");
         $("flRam").textContent = format(sample.ram, "%");
         $("flTemp").textContent = format(sample.temp, " °C");
         const mem = (data.system || {}).mem;
         $("flRam").title = sample.ram == null ? "" : t("mb", mem.used_mb + "/" + mem.total_mb);
-        for (const id of ["cpu", "ram", "temp"]) updateSpark(id, sample[id] == null ? [] : samples[id]);
+        if (!refresh) meterMotion.update(samples);
         updateSpark("flow", sample.rate == null ? [] : samples.rate);
         const rate = sample.rate == null ? "—" : String(sample.rate);
         $("flowRate").textContent = rate;
@@ -4218,6 +4344,7 @@
 
       function showDisconnected() {
         disconnected = true;
+        meterMotion.clear();
         updateWarpSuggestions();
         $("pageBody").classList.add("offline");
         for (const id of ["d2kHero", "tab-d2k"]) $(id).dataset.live = "false";
@@ -5014,7 +5141,7 @@
 
         $("flModel").textContent = sys.model || t("router");
         $("flProfile").textContent = sys.profile ? sys.profile.toUpperCase() : t("automatic");
-        renderMetrics(data);
+        renderMetrics(data, refresh);
         renderServiceRam(data);
         $("flDiskTemp").textContent = sys.disk_temp_c ? t("diskTemp", sys.disk_temp_c) : t("diskNA");
         const disk = sys.disk_opt || {};
@@ -5701,6 +5828,19 @@
         const mode = cfg.smartdns_mode;
         const local = mode === "local" && !!cfg.mod_smartdns;
         const foreign = cfg.smartdns_socket === "foreign";
+        const showLan = local && !foreign && !disconnected;
+        const active = showLan && cfg.smartdns_socket === "owned" && cfg.smartdns_lan_active === true;
+        const route = dnsNumber("53 → " + (cfg.smartdns_port || 5354));
+        const text = showLan ? t(active ? "dnsLanOn" : "dnsLanOff", route) : "";
+        for (const id of ["dnsLanStatus","dnsLanExpertStatus"]) {
+          const el = $(id);
+          if (el.textContent !== text) el.textContent = text;
+        }
+        for (const id of ["dnsLanStatus","dnsLanExpert"]) {
+          $(id).hidden = !showLan;
+          $(id).dataset.active = String(active);
+        }
+        $("dnsLanHint").hidden = !showLan;
         const note = foreign ? t("dnsOther", cfg.smartdns_port) : "";
         $("dnsForeign").hidden = !foreign;
         $("dnsForeign").textContent = note;
@@ -6051,9 +6191,19 @@
 
       function issueMarkdown(d, domain, draft) {
         if (d?.ok !== true || d.domain !== domain || !Array.isArray(d.rows)) throw new Error();
-        const cell = value => String(value || "—").replace(/[\r\n\t|`<>]/g, " ").slice(0,512);
-        const symptom = value => String(message(value) || "—")
-          .replace(/https?:\/\/\S+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}\b/gi, "…");
+        // Repeat the privacy checks at the preview boundary, also for replies
+        // from older installations. A log entry cannot close its code fence.
+        const scrub = value => String(value || "—").split(/[\r\n]/,1)[0]
+          .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069|~\x60<>]/g, " ")
+          .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[url]")
+          .replace(/\b(?:\d+\.){3}\d+\b/g, "[ip]")
+          .replace(/\b(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}\b|\b(?:[a-f\d]{4}\.){2}[a-f\d]{4}\b/gi, "[mac]")
+          .replace(/[\da-f:]*::[\da-f:]*|(?:[a-f\d]+:){3}[a-f\d:]+/gi, "[ip]")
+          .replace(/[a-z0-9_-]*(?:token|secret|password|passwd|passphrase|cookie|bearer|authorization|credential|signature|license|key|session|pwd|psk|device[_-]?id)[a-z0-9_-]*(?![a-z0-9_.-]).*$/i, "[redacted]")
+          .replace(/(?:^|[^a-z])(?:auth|sid|jwt|токен|пароль|ключ|pass(?!=\d+ fail=\d+))[ :=].*$/i, " [redacted]")
+          .replace(/\b(?:gh[pousr]_|github_pat_|sk-|AIza|xox[baprs]-|eyJ)\S+|[A-Za-z0-9+_\/=-]{24,}/g, "[redacted]");
+        const cell = value => scrub(value).slice(0,512);
+        const symptom = value => message(value) || "—";
         const rows = d.rows.filter(row => flowDomain(row.domain) && (!domain || row.domain.toLowerCase() === domain));
         const lines = ["### " + (domain ? t("issueSelectedLabel",domain) : t("issueAll")), "",
           "- " + t("issueRouter") + " · " + cell(d.model) + " (" + cell(d.arch) + ")",
@@ -6062,6 +6212,13 @@
           "- " + t("issueDate") + " · " + cell(d.at)];
         const observed = domain && issueCheck(draft.probe,domain);
         if (observed) lines.push("- " + t("issueProbe") + " · " + observed);
+        lines.push("", "### " + t("issueLog"), "", "```text");
+        const entries = Array.isArray(d.log_lines) ? d.log_lines.filter(line => typeof line === "string" &&
+          /^\[d2k[cd]\.log\] /.test(line)).slice(domain ? -24 : -28) : [];
+        if (entries.length) lines.push(...entries.map(line => scrub(line).slice(0,480)));
+        else if (d.log_state === "empty") lines.push(domain ? t("issueLogSite",domain) : t("issueLogEmpty"));
+        else lines.push(t(d.log_state === "unavailable" ? "issueLogError" : "issueLogMissing"));
+        lines.push("```");
         if (!domain && draft.domains.length > 1) lines.push("", "### " + t("reportTargets"), "",
           ...draft.domains.map(host => "- " + host));
         if (rows.length) {
@@ -6083,6 +6240,7 @@
           $(id).classList.toggle("active",selected);
           $(id).setAttribute("aria-pressed", String(selected));
         }
+        $("issueLong").hidden = true;
         $("d2kIssueGhLink").removeAttribute("href");
         $("d2kIssueText").value = t("makingReport");
         try {
@@ -6093,9 +6251,14 @@
           if (request !== issueRequest) return;
           const md = issueMarkdown(d,domain,draft);
           $("d2kIssueText").value = md;
+          $("d2kIssueText").scrollTop = 0;
           const title = domain ? "D2K · " + domain : t("d2kIssue");
-          $("d2kIssueGhLink").href = "https://github.com/necronicle/d2k/issues/new?title=" +
-            encodeURIComponent(title) + "&body=" + encodeURIComponent(md);
+          const issue = "https://github.com/necronicle/d2k/issues/new?title=" + encodeURIComponent(title);
+          const full = issue + "&body=" + encodeURIComponent(md);
+          // Keep the complete copyable draft even when the encoded URL is too long.
+          const fits = full.length <= 7500;
+          $("issueLong").hidden = fits;
+          $("d2kIssueGhLink").href = fits ? full : issue;
         } catch (_) {
           if (request === issueRequest) $("d2kIssueText").value = t("reportError");
         }
@@ -6226,7 +6389,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.7.3");
+        $("fsrVersion").textContent = "v" + (data.version || "0.7.4");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -6689,7 +6852,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.7.3") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.7.4") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -6782,6 +6945,15 @@
           domain.split(".").every(part=>part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"));
         const listed = r.in_warp === true, inGeo = r.in_geo === true;
         const routed = r.warp_routed === true || (r.warp_routed == null && listed);
+        // A direct timeout is provisional while D2K is working on this host.
+        // Keep it out of every automatic suggestion, including UDP game groups.
+        if (r.d2k_searching === true && dns.status === "ok" && direct.status === "fail" &&
+            (direct.http_code === "000" || (!direct.http_code && direct.timed_out === true))) {
+          const optionalWarp = safe && !inGeo && !routed && r.in_warp === false &&
+            warp.status === "ok" && warp.http_code === "200" && !warp.timed_out && !r.warp_geoblock;
+          return {domain, dns, direct, warp, d2k, opera, inGeo, listed, routed, optionalWarp,
+            verdict:"probeSearchTitle", searching:true, eligible:false, geo:false, gameTarget:false};
+        }
         const geo = safe && !inGeo && blocked(direct) && blocked(warp) && success(opera) && !r.opera_geoblock;
         const eligible = safe && !inGeo && !routed && r.in_warp === false && r.action === "warp" &&
           success(warp) && !r.warp_geoblock && (blocked(direct) ||
@@ -6806,7 +6978,8 @@
         return {domain, dns, direct, warp, d2k, opera, verdict, eligible, geo, operaDenied, inGeo, listed, routed,
           neutral, gameTarget:safe && !geo && !inGeo && !routed};
       }
-      function serviceCell(label, check, d2k, neutral) {
+      function serviceCell(label, check, d2k, neutral, searching) {
+        if (searching) return `<td data-col="${esc(label)}" class="warn" title="${esc(t("probeSearching"))}">… D2K</td>`;
         if (!check) return `<td data-col="${esc(label)}">—</td>`;
         const code = /^[1-5]\d\d$/.test(check.http_code) ? "HTTP " + check.http_code : "";
         const state = neutral ? "neutral" : check.status === "ok" && /^HTTP [45]/.test(code) ? "warn" : check.status;
@@ -6836,6 +7009,17 @@
         return "";
       }
 
+      function searchAdvice(row) {
+        // Offer only this host, never unverified CDN suggestions from the response.
+        const warp = row?.optionalWarp ? `<button type="button" class="btn" data-act="probe_warp"
+          data-v1="${esc(row.domain)}" data-v2="${esc(t("probeSearching"))}"${siteSaving || lastStatus?.rollback_armed ? " disabled" : ""}>${esc(t("addWarp"))}</button>` : "";
+        return `<div class="geo-action probe-search" role="status">
+          <div><strong>${esc(t("probeSearchTitle"))}</strong>
+            <p class="probe-note">${esc(t(row ? "probeSearchHint" : "probeBatchSearch"))}</p></div>
+          <button type="button" class="btn btn-primary" data-act="probe_retry">${esc(t("probeRetry"))}</button>${warp}
+        </div>`;
+      }
+
       function serviceAdvice(run) {
         const {rows, saved, service} = run;
         const udp = service.udp ? `<p class="probe-note">${esc(t("svcUdp"))}</p>` : "";
@@ -6844,6 +7028,8 @@
         if (geo && !run.geo?.saved) return geo + udp;
         const count = serviceTargets(run).length;
         const has = key => rows.some(r => r.verdict === key);
+        const searching = rows.some(row => row.searching);
+        if (searching && !count && !saved) return geo + searchAdvice() + udp;
         let note, tone = "", button = "";
         if (saved) {
           ({text:note, tone} = serviceSaveMessage(saved));
@@ -6854,6 +7040,7 @@
         } else if (count) {
           const block = warpGroupBlock(service.udp);
           note = block || (service.udp ? t("gameGroup",service.name,count) : t("svcBetter",count,rows.length));
+          if (searching) note += " " + t("probeBatchSearch");
           if (has("checkError") || has("dnsProblem")) note += " " + t(has("checkError") ? "svcRetry" : "svcDnsHint");
           const label = run.saving ? t("adding") : service.udp ? t("gameEnable",service.name) : t("addWarp");
           button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${siteSaving || run.saving || block || lastStatus?.rollback_armed ? " disabled" : ""}>${esc(label)}</button>`;
@@ -6887,7 +7074,7 @@
             row?.listed && row.verdict !== "inWarp" ? ` · ${esc(t("svcListed"))}` : "";
           return `<tr class="${kind}">
             <th scope="row"><bdi dir="ltr">${esc(domain)}</bdi></th>
-            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k,row?.neutral)}${serviceCell(cols[3],row?.warp,null,row?.neutral)}
+            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k,row?.neutral,row?.searching)}${serviceCell(cols[3],row?.warp,null,row?.neutral)}
             ${withOpera ? serviceCell("Opera",row?.opera,null,row?.neutral) : ""}
             <td class="${tone}">${esc(label)}${route}</td></tr>`;
         }).join("");
@@ -7042,7 +7229,7 @@
         if (matches.length > 1) { toast(t("svcChoose")); input.focus(); return; }
         const service = matches[0];
         if (service) input.value = service.name;
-        const run = siteRun = {value, service, rows:[], pending:true};
+        const run = siteRun = {value, service, batch, rows:[], pending:true};
         showSiteProbe();
         if (service) $("probeProgress").focus({preventScroll:true});
         else input.focus();
@@ -7103,19 +7290,27 @@
         };
         const measured = serviceResult(r.domain,r);
         const rows = (r.checks || []).map((c) => {
-          const state = measured.neutral && ["direct","warp","opera"].includes(c.id) ? "neutral" : c.status;
+          const waiting = measured.searching && (c.id === "direct" || c.id === "d2k");
+          const state = waiting ? "warn" : measured.neutral && ["direct","warp","opera"].includes(c.id) ? "neutral" : c.status;
+          const step = r.d2k_step;
+          if (waiting && c.id === "d2k" && !(Number.isInteger(step) && step > 0 && step < 6)) return "";
+          const detail = waiting ? t(c.id === "direct" ? "probeSearching" : STEP_NAMES[step]) : message(c.detail);
           return `
           <div class="sc-row ${esc(state)}">
-            <span class="sc-ico ${esc(state)}">${state === "neutral" ? "·" : SC_ICONS[state] || "–"}</span>
+            <span class="sc-ico ${esc(state)}">${waiting ? "…" : state === "neutral" ? "·" : SC_ICONS[state] || "–"}</span>
             <div class="sc-body">
               <div class="sc-line1">
                 <span class="sc-name" style="font-size:13.5px;">${esc(c.id === "opera" ? t("geoOperaCheck") : message(c.title))}</span>
-                <span class="sc-detail" style="font-size:12.5px;font-weight:600;color:inherit;">${esc(message(c.detail))}</span>
+                <span class="sc-detail" style="font-size:12.5px;font-weight:600;color:${waiting ? "var(--warn)" : "inherit"};">${esc(detail)}</span>
               </div>
-              ${PROBE_EXPLAIN[c.id] ? `<div class="sc-what" style="font-size:12px;opacity:0.95;margin-top:3px;">${PROBE_EXPLAIN[c.id]}</div>` : ''}
+              ${!waiting && PROBE_EXPLAIN[c.id] ? `<div class="sc-what" style="font-size:12px;opacity:0.95;margin-top:3px;">${PROBE_EXPLAIN[c.id]}</div>` : ''}
             </div>
           </div>`;
         }).join("");
+        if (measured.searching) {
+          box.innerHTML = rows + searchAdvice(measured);
+          return;
+        }
         if (measured.neutral) {
           box.innerHTML = rows + `<div class="geo-action" role="status"><div><strong>${esc(t(measured.verdict))}</strong>
             <p class="probe-note">${esc(t(measured.verdict+"Hint"))}</p></div></div>`;
@@ -7495,6 +7690,7 @@
         else if (act === "probe_site") window.openProbeModal();
         else if (act === "probe_close") window.closeProbeModal();
         else if (act === "probe_reset") resetSiteProbe();
+        else if (act === "probe_retry" && siteRun && !btn.disabled) window.runSiteProbe(siteRun.batch);
         else if (act === "probe_add_service") addServiceDomains();
         else if (act === "save_geo" && !btn.disabled) window.savePreset("geo_exit");
         else if (act === "probe_geo" && !btn.disabled) applyGeoExit();

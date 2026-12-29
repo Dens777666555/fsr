@@ -39,6 +39,61 @@ TEST_HEXDUMP="$(command -v hexdump || true)"
 FSR_LIB="$ROOT_DIR/scripts/lib.sh"
 . "$FSR_LIB"
 
+# Report logs are sampled on demand, never by the periodic status action.
+if (
+  . "$ROOT_DIR/scripts/d2k-report.sh"
+  logs="$TMP_TEST/d2k-logs"
+  mkdir "$logs" || exit 1
+  if fsr_d2k_excerpt site.example "$logs"; then exit 1; else [ "$?" = 2 ] || exit 1; fi
+  cat > "$logs/d2kc.log" <<'CONTROLLER'
+12:34:51 замер id=42 pass=0 fail=3 TCP
+12:34:53 итог поиска: search=42 target=SITE.example protocol=quic outcome=inconclusive
+12:34:54 по sub.site.example план 3 search=420 unrelated
+12:34:55 DNS pilot SYN timeout site.example 192.168.3.4 10.1.2.3 172.16.0.1 172.31.1.9
+12:34:56 site.example план tcp16 203.0.113.17:443 AA:bb:cc:DE:0a:0f 00-11-22-33-44-55
+12:34:57 site.example QUIC fd00::1 api_token=PRIVATE1
+12:34:58 по site.example план 1 password="PRIVATE2" other=PRIVATE
+12:34:59 по good.example план 1 search=99
+12:35:00 итог поиска: search=99 target=good.example outcome=probe-confirmed
+12:35:01 Итог поиска: search=91 target=monkey.example session_id=PRIVATE7
+CONTROLLER
+  cat > "$logs/d2kd.log" <<'DATAPATH'
+12:34:52 QUIC search=42 retry
+12:34:54 search=420 unrelated
+12:34:56 timeout search=42 bearer PRIVATE3
+12:34:59 tcp16 site.example Authorization: Basic PRIVATE4
+12:35:01 site.example tcp16 private_key = PRIVATE5
+12:35:02 сайт: site.example cookie: PRIVATE6
+12:35:03 timeout no-site.example
+12:35:04 собственные планы семейства не подтвердились
+DATAPATH
+  fsr_d2k_excerpt site.example "$logs" > "$logs/one" || exit 1
+  for expected in '[d2kc.log] 12:34:51 замер id=42 pass=0 fail=3' '[d2kd.log] 12:34:52 QUIC search=42' \
+                  'итог поиска:' 'DNS pilot' 'план' 'tcp16' '[ip]' '[mac]' '[redacted]'; do
+    grep -Fq "$expected" "$logs/one" || exit 1
+  done
+  if grep -Ei 'PRIVATE|unrelated|sub[.]|no-site|good[.]|семейства|192[.]168|10[.]1|172[.]|203[.]|fd00|aa:bb|00-11' "$logs/one"; then exit 1; fi
+  [ -z "$(fsr_d2k_excerpt none.example "$logs")" ] || exit 1
+  fsr_d2k_excerpt "" "$logs" > "$logs/all" &&
+    grep -Fq 'собственные планы семейства' "$logs/all" &&
+    grep -Fq 'target=monkey.example' "$logs/all" &&
+    grep -Fq 'sub.site.example' "$logs/all" && ! grep -Eq 'PRIVATE|good.example' "$logs/all"
+); then ok "D2K excerpts join exact searches across logs and remove addresses and credentials"; else fail "D2K report isolation"; fi
+
+if (
+  . "$ROOT_DIR/scripts/d2k-report.sh"
+  logs="$TMP_TEST/d2k-rolling"
+  mkdir "$logs" || exit 1
+  awk 'BEGIN {for(i=0;i<80;i++) print "site.example timeout event=" i}' > "$logs/d2kc.log"
+  fsr_d2k_excerpt site.example "$logs" > "$logs/one" && fsr_d2k_excerpt "" "$logs" > "$logs/all" || exit 1
+  [ "$(wc -l < "$logs/one")" -eq 24 ] && [ "$(wc -l < "$logs/all")" -eq 28 ] &&
+    head -n 1 "$logs/one" | grep -q 'event=56$' && tail -n 1 "$logs/all" | grep -q 'event=79$' || exit 1
+  awk 'BEGIN {s="очень длинная запись ";for(i=0;i<5;i++)s=s s; for(i=0;i<140;i++) print "site.example timeout " i " " s}' > "$logs/d2kc.log"
+  fsr_d2k_excerpt "" "$logs" > "$logs/many" &&
+    [ "$(wc -l < "$logs/many")" -eq 28 ] &&
+    [ "$(wc -c < "$logs/many")" -le 3584 ] && grep -q 'timeout 139 ' "$logs/many"
+); then ok "D2K excerpts retain the latest 24/28 entries within a byte limit"; else fail "D2K report size"; fi
+
 if (
   . "$ROOT_DIR/scripts/opera-routes.sh"
   FSR_RUN="$TMP_TEST/ttl"; FSR_PRESETS="$FSR_RUN"
@@ -271,7 +326,13 @@ if (
               astracat:dns.astracat.ru magicdns:dns.magicdns.ru dagami:dns.dagami.ru; do
     printf 'SMARTDNS_AI_ENABLED=1\nSMARTDNS_AI_PROVIDER=%s\nSMARTDNS_DOH_ENABLED=1\nSMARTDNS_GAMING_ENABLED=1\n' "${pair%%:*}" > "$FSR_CONF"
     fsr_load_conf
+    SD_ADDR=192.168.4.1
     generate_conf || exit 1
+    [ "$(grep -c '^bind' "$SD_CONF")" = 4 ] || exit 1
+    for directive in bind bind-tcp; do
+      grep -Fxq "$directive 127.0.0.1:5354" "$SD_CONF" &&
+        grep -Fxq "$directive 192.168.4.1:5354@$LAN_IFACE" "$SD_CONF" || exit 1
+    done
     url="https://${pair#*:}/dns-query"
     [ "$(grep -F ' -group ai ' "$SD_CONF")" = "server-https $url -group ai -exclude-default-group" ] || exit 1
     grep -Fxq "server-https $url -group gaming -exclude-default-group" "$SD_CONF" || exit 1
@@ -288,6 +349,77 @@ if (
     grep -Fxq 'server 1.1.1.1 -group default' "$SD_CONF" || exit 1
   ! grep -E ' -group ai |/ai$|^domain-rules ' "$SD_CONF"
 ); then ok "SmartDNS AI uses one selected provider, no speed tests, isolated gaming and bootstrap"; else fail "SmartDNS AI provider isolation"; fi
+
+# A loopback-only or wildcard listener must never arm LAN capture. Check
+# the words from /proc/net on both little- and big-endian routers.
+if (
+  sim="$TMP_TEST/lan-proc"
+  mkdir -p "$sim/net" || exit 1
+  sed -n '/^fsr_smartdns_state() (/,/^)/p' "$ROOT_DIR/scripts/lib.sh" |
+    sed 's|/proc/|$sim/|g' > "$sim/state"
+  . "$sim/state"
+  fsr_pid_running() { _fsr_pid=232; }
+  ls() { printf 'socket:[%s]\n' 101 102 103 104 105; }
+  SMARTDNS_PORT=5354
+  for words in 0100007F:0104A8C0 7F000001:C0A80401; do
+    lo="${words%:*}"; lan="${words#*:}"
+    printf '0: %s:14EA - 07 - - - - - 101\n1: %s:14EA - 07 - - - - - 102\n' "$lo" "$lan" > "$sim/net/udp"
+    printf '0: %s:14EA - 0A - - - - - 103\n' "$lo" > "$sim/net/tcp"
+    [ "$(fsr_smartdns_state 192.168.4.1)" = partial ] || exit 1
+    printf '1: %s:14EA - 0A - - - - - 104\n' "$lan" >> "$sim/net/tcp"
+    [ "$(fsr_smartdns_state 192.168.4.1)" = owned ] || exit 1
+    [ "$(fsr_smartdns_state 192.168.4.2)" = partial ] || exit 1
+    printf '2: 00000000:14EA - 07 - - - - - 105\n' >> "$sim/net/udp"
+    [ "$(fsr_smartdns_state 192.168.4.1)" = partial ] || exit 1
+    printf '3: 00000000:14EA - 07 - - - - - 999\n' >> "$sim/net/udp"
+    [ "$(fsr_smartdns_state 192.168.4.1)" = foreign ] || exit 1
+  done
+  [ "$(SMARTDNS_PORT=53 fsr_smartdns_port)" = 5354 ]
+); then ok "LAN DNS requires owned IPv4 UDP/TCP pairs on loopback and LAN (both byte orders)"; else fail "LAN DNS socket ownership"; fi
+
+if (
+  FSR_PRESETS="$TMP_TEST/lan-lists"
+  mkdir "$FSR_PRESETS" || exit 1
+  . "$ROOT_DIR/scripts/dns-lan.sh"
+  MOD_SMARTDNS=1
+  for SMARTDNS_MODE in external standby system; do if dns_local_enabled; then exit 1; fi; done
+  SMARTDNS_MODE=local
+  dns_local_enabled || exit 1
+  MOD_SMARTDNS=0
+  if dns_local_enabled; then exit 1; fi
+  fsr_detect_lan_ip() { echo 192.168.4.1; }
+  USQUE_IFACE=usque0
+  for LAN_IFACE in wan pppoe-wan lo usque0 opera0 'br0;'; do
+    if dns_lan_address >/dev/null; then exit 1; fi
+  done
+  LAN_IFACE=br0
+  [ "$(dns_lan_address)" = 192.168.4.1 ] || exit 1
+  list="$FSR_PRESETS/exclude_clients.list"
+  printf '192.168.4.3 # client\n192.168.4.3\n192.168.5.0/24\n' > "$list"
+  [ "$(dns_exclusions)" = "$(printf '192.168.4.3\n192.168.5.0/24')" ] || exit 1
+  for bad in '0.0.0.0/0' '001.2.3.4' '192.168.0.1;flush' 'lan' '1.2.3.256' '1.2.3.4/33'; do
+    echo "$bad" > "$list"
+    if dns_exclusions >/dev/null; then exit 1; fi
+  done
+  :
+); then ok "LAN DNS ignores external/system modes and rejects unsafe interfaces and exclusions"; else fail "LAN DNS gate"; fi
+
+if (
+  . "$ROOT_DIR/scripts/dnsmasq.sh"
+  uci() {
+    [ "$*" = '-q -N export dhcp' ] || return 1
+    printf '%s\n' "config dnsmasq 'first'" " option noresolv '0'" " list server '8.8.8.8#53'" \
+      " list server '/zone/2001:db8::2'" "$extra" "config dnsmasq" " list server 'other'"
+    return "$result"
+  }
+  extra=""; result=0
+  [ "$(dnsmasq_read)" = "$(printf '%s\n' "dnsmasq 'first'" 'option noresolv 0' 'list server 8.8.8.8#53' 'list server /zone/2001:db8::2')" ] || exit 1
+  extra=" list server 'two words'"
+  if dnsmasq_read >/dev/null; then exit 1; fi
+  extra=""; result=1
+  if dnsmasq_read >/dev/null; then exit 1; fi
+  :
+); then ok "dnsmasq snapshot keeps ordered lists, ignores other instances and refuses a truncated export"; else fail "dnsmasq snapshot"; fi
 
 # 15. Selection must skip both occupied tables and dangling rules.
 if (
@@ -594,6 +726,28 @@ if (
     [ "$("$FSR_BIN/fsr")" = cli ] && [ "$(cat "$FSR_SHARE/scripts/test")" = old ] &&
     [ "$(cat "$FSR_SHARE/.installed")" = hidden ] && [ ! -e "$FSR_SHARE/extra" ]
 ); then ok "Panel snapshot restores the exact tree, CLI and init before restart"; else fail "Panel recovery"; fi
+
+# No restored LuCI helper is required. Ignore unowned files, stale hashes
+# and extra entries even when a failed version put them into its receipt.
+if (
+  mkdir "$TMP_TEST/luci-recovery" || exit 1
+  fixture="$(readlink -f "$TMP_TEST/luci-recovery")" || exit 1
+  sed -n '/^fsr_update_clean_luci() ($/,/^)/p' "$ROOT_DIR/scripts/updater.sh" |
+    sed "s|/usr/share/luci/menu.d/luci-app-fsr.json|$fixture/menu|g;s|/www/luci-static/resources/view/fsr.js|$fixture/view|g;s|/tmp/luci-indexcache|$fixture/luci-indexcache|g" > "$fixture/cleanup"
+  . "$fixture/cleanup"
+  echo ours > "$fixture/menu"
+  echo ours > "$fixture/view"
+  echo foreign > "$fixture/extra"
+  touch "$fixture/luci-indexcache.tmp"
+  sha256sum "$fixture/menu" "$fixture/view" "$fixture/extra" > "$fixture/luci.sha256"
+  echo edited > "$fixture/view"
+  FSR_PLATFORM=keenetic_entware
+  fsr_update_clean_luci "$fixture" && [ -f "$fixture/menu" ] && [ -f "$fixture/luci-indexcache.tmp" ] || exit 1
+  FSR_PLATFORM=openwrt
+  fsr_update_clean_luci "$fixture" &&
+    [ ! -e "$fixture/menu" ] && [ ! -e "$fixture/luci-indexcache.tmp" ] &&
+    grep -qx edited "$fixture/view" && grep -qx foreign "$fixture/extra"
+); then ok "Emergency LuCI cleanup is limited to unchanged, known OpenWrt assets"; else fail "LuCI cleanup ownership"; fi
 
 # 25. Simulate elapsed time in the worker without sleeping or contacting a router.
 if (
@@ -1487,10 +1641,55 @@ if (
   fsr_d2k_present && [ "$(fsr_d2k_controller)" = "$root/etc/init.d/d2k" ]
 ); then ok "OpenWrt D2K discovery via service, live data or installation"; else fail "OpenWrt D2K discovery"; fi
 
+# Execute the real probe's live-data reader with a fixed clock, including
+# searches outside the dashboard's ten visible rows.
+sed -n '/^D2K_PHASE_JQ=/,/^}/p; /^site_d2k_state() {/,/^}/p' \
+  "$ROOT_DIR/www/cgi-bin/api.cgi" | sed 's|/tmp/d2k/live.json|"$TMP_TEST/live.json"|g' > "$TMP_TEST/d2k-site.sh"
+if (
+  . "$TMP_TEST/d2k-site.sh"
+  fsr_d2k_live() { [ -s "$TMP_TEST/live.json" ]; }
+  date() { if [ "$1" = -r ]; then echo "$modified"; else echo 1000; fi; }
+  jq() { "$TEST_JQ" $binary "$@"; }
+  binary=""
+  if "$TEST_JQ" -bn true >/dev/null 2>&1; then binary=-b; fi
+  modified=999
+  DOM=www.example.org
+  jq -n '{searches:([range(12) | {target:"other.example.org"}] +
+    [{target:"*.Example.ORG.", phase:"распознаём поток"},
+     {target:"WWW.example.org", phase:"Проверяем план"}]),
+    boxes:[{bindings:[{target:"www.example.org"}],signals:[{human:"tcp16"}]}]}' > "$TMP_TEST/live.json"
+  site_d2k_state
+  printf '%s\n' "$D2K_SEARCH" | jq -e '.step==5 and .phase=="Проверяем план"' >/dev/null || exit 1
+  [ "$D2K_ST:$D2K_CUT16" = warn:1 ] || exit 1
+  for data in '{"searches":[{"target":"Example.Org."}]}' \
+    '{"active_searches":[{"domain":"api.WWW.example.org","step":3}]}' \
+    '{"active_searches":["www.example.org"]}' '{"active_searches":{"example.org":{"step":2}}}'; do
+    printf '%s\n' "$data" > "$TMP_TEST/live.json"
+    site_d2k_state
+    [ "$D2K_SEARCH" != null ] || exit 1
+  done
+  modified=940
+  site_d2k_state
+  [ "$D2K_SEARCH" = null ] || exit 1
+  modified=999
+  for data in '{' '{}' '{"searches":["www.example.org"]} {}' \
+    '{"active_searches":["notwww.example.org","www.example.org.evil","other.example.org","org","/x.www.example.org"]}' \
+    '{"active_searches":[],"searches":[{"target":"www.example.org"}]}' \
+    '{"searches":[{"target":"www.example.org","active":false},{"target":"example.org","phase":"подтверждено"},{"target":"example.org","step":6},{"target":"example.org","phase":"В очереди"}]}'; do
+    printf '%s\n' "$data" > "$TMP_TEST/live.json"
+    site_d2k_state
+    [ "$D2K_SEARCH" = null ] || exit 1
+  done
+  rm -f "$TMP_TEST/live.json"
+  site_d2k_state
+  [ "$D2K_SEARCH:$D2K_ST" = null:skip ]
+); then ok "probe_site d2k_searching: active exact, parent and child only, fresh phases and box signals"; else fail "probe_site d2k_searching"; fi
+
 # Run the status block itself, including its defaults. No services or router files.
 sed -n '/^  D2K_DEFAULT=/,/^  \[ -n "\$D2K_JSON" \] || D2K_JSON=/p' \
   "$ROOT_DIR/www/cgi-bin/api.cgi" | sed 's|/tmp/d2k/live.json|"$TMP_TEST/live.json"|g' > "$TMP_TEST/d2k-status.sh"
 d2k_snapshot() (
+  . "$TMP_TEST/d2k-site.sh"
   jq() { "$TEST_JQ" "$@"; }
   cat > "$TMP_TEST/live.json" || exit 1
   fsr_d2k_live() { [ -s "$TMP_TEST/live.json" ]; }

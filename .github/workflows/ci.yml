@@ -2,7 +2,7 @@ name: FSR CI (POSIX, Security & Secret Checks)
 
 on:
   push:
-    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera, feat/v041-opera-transparent-tunnel, feat/v042-opera-diagnostics-ux, feat/v044-warp-sni-resilience, feat/v050-openwrt-d2k-redesign, feat/v060-warp-exit-country, feat/v061-live-waves-service-probe, feat/v062-foreign-exit-opera-over-warp, feat/v064-reliability-and-mobile, fix/v065-dns-probes-and-d2k, feat/v070-stack-and-awg, feat/v071-service-ram, fix/v072-luci-smartdns-snow ]
+    branches: [ main, feat/i18n, feat/v030-openwrt-opera, feat/unified-updater, feat/farsi-and-d2k-ui, fix/v032-updater-hardening, fix/v033-updater-polish, fix/v035-reliability-hardening, feat/v040-warp-resilience-opera, feat/v041-opera-transparent-tunnel, feat/v042-opera-diagnostics-ux, feat/v044-warp-sni-resilience, feat/v050-openwrt-d2k-redesign, feat/v060-warp-exit-country, feat/v061-live-waves-service-probe, feat/v062-foreign-exit-opera-over-warp, feat/v064-reliability-and-mobile, fix/v065-dns-probes-and-d2k, feat/v070-stack-and-awg, feat/v071-service-ram, fix/v072-luci-smartdns-snow, fix/v074-d2k-logs-router-charts ]
   pull_request:
     branches: [ main ]
 
@@ -65,3 +65,45 @@ jobs:
         timeout-minutes: 7
         run: |
           sudo unshare --net --pid --fork --mount-proc sh tests/linux-netns.sh "$(readlink /proc/self/ns/net)"
+
+  lan-dns:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: openwrt/libubox
+          ref: 49056d178f42da98048a5d4c23f83a6f6bc6dd80
+          path: .deps/libubox
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: openwrt/uci
+          ref: 16ff0badbde7e17ec3bd1f827ffe45922956cf86
+          path: .deps/uci
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: pymumu/smartdns
+          ref: b525170bfd627607ee5ac81f97ae0f1f4f087d6b
+          path: .deps/smartdns
+      - name: Build SmartDNS 46.1 and the OpenWrt 24.10 UCI CLI for the isolated fixture
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential cmake libjson-c-dev libssl-dev pkg-config dnsutils dnsmasq-base iproute2 nftables iptables busybox-static jq
+          prefix="$RUNNER_TEMP/lan-test"
+          cmake -S .deps/libubox -B "$RUNNER_TEMP/ubox" -DBUILD_LUA=OFF -DBUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build "$RUNNER_TEMP/ubox" -j2 --target install
+          cmake -S .deps/uci -B "$RUNNER_TEMP/uci" -DBUILD_LUA=OFF -DBUILD_STATIC=ON -DCMAKE_PREFIX_PATH="$prefix"
+          cmake --build "$RUNNER_TEMP/uci" -j2 --target cli
+          make -C .deps/smartdns/src -j2
+      - name: LAN and WAN packets, ownership, UCI restore and DNS fail-open
+        run: |
+          sudo unshare --net --pid --fork --mount-proc sh tests/lan-dns-integration.sh \
+            "$(readlink /proc/self/ns/net)" "$PWD/.deps/smartdns/src/smartdns" "$RUNNER_TEMP/uci/uci"

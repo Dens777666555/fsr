@@ -5,12 +5,27 @@ export PATH
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ "${1:-}" = loop ]; then
+  # No inherited update reservation. A slow WARP probe must not postpone
+  # removal of a broken DNS redirect (nor run a second WARP probe).
+  unset FSR_LOCK_RECEIPT FSR_SELF_UPDATE
+  run="${FSR_RUN:-/tmp/fsr-run}"
+  next=$(($(date +%s)+60))
   while :; do
-    sleep 60
-    "$SCRIPT_DIR/usque-watchdog.sh" || true
+    sleep 2
+    if [ -f "$run/dns.watch" ] || [ -f "$run/dns.rules" ]; then
+      "$SCRIPT_DIR/smartdns-sync.sh" watch || :
+    fi
+    now="$(date +%s)"
+    if [ "$now" -ge "$next" ] || [ "$now" -lt "$((next-60))" ]; then
+      next=$((now+60))
+      "$SCRIPT_DIR/usque-watchdog.sh" minute </dev/null >/dev/null 2>&1 &
+    fi
   done
 fi
 . "${FSR_LIB:-$SCRIPT_DIR/lib.sh}"
+if [ -z "${1:-}" ] && { [ -f "$FSR_RUN/dns.watch" ] || [ -f "$FSR_RUN/dns.rules" ]; }; then
+  "$SCRIPT_DIR/smartdns-sync.sh" watch || :
+fi
 fsr_begin_operation || exit 0
 fsr_load_conf
 

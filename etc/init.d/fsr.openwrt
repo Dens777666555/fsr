@@ -18,6 +18,11 @@ restart_tunnel() {
 
 start_service() {
   fsr_init_config || return 1
+  # A power loss can leave the persistent upstream but no live DNS owner.
+  # Return dnsmasq to its former configuration even if LAN is not up yet.
+  if [ -e "$FSR_ETC/dnsmasq.before-lan" ] && [ ! -f "$FSR_RUN/dns.active" ]; then
+    "$FSR_SCRIPTS/smartdns-sync.sh" stop || return 1
+  fi
   fsr_valid_ifname "$LAN_IFACE" || return 1
   _lan_ip="$(fsr_detect_lan_ip "$LAN_IFACE")"
   case "$FSR_PORT" in ''|*[!0-9]*) return 1 ;; esac
@@ -46,7 +51,7 @@ start_service() {
   elif fsr_warp_link_up "$USQUE_IFACE"; then
     "$FSR_SCRIPTS/routes-sync.sh" up || fsr_log "FSR: routes unavailable"
   fi
-  # Keep a single tick for WARP health and Opera geo DNS refresh.
+  # One supervisor for LAN DNS, WARP health and Opera geo refresh.
   procd_open_instance watchdog
   procd_set_param command "$FSR_SCRIPTS/usque-watchdog.sh" loop
   procd_set_param pidfile "$FSR_RUN/watchdog.pid"
@@ -58,8 +63,8 @@ start_service() {
 
 stop_service() {
   fsr_init_config || return 1
-  "$FSR_SCRIPTS/opera-proxy.sh" stop &&
-    "$FSR_SCRIPTS/smartdns-sync.sh" stop &&
+  "$FSR_SCRIPTS/smartdns-sync.sh" stop &&
+    "$FSR_SCRIPTS/opera-proxy.sh" stop &&
     "$FSR_SCRIPTS/routes-sync.sh" down
 }
 

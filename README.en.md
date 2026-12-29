@@ -1,4 +1,4 @@
-# FSR v0.7.3 — Free Smart Router
+# FSR v0.7.4 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -20,6 +20,8 @@ Chrome screenshots use sample data. [Expert · D2K engine](docs/screenshots/expe
 
 **Service RAM** in the sidebar updates with router status. On a phone, open Modules. The longest bar marks the service using the most memory. D2K and Opera each combine their processes. Telegram over WARP counts only toward WARP. The `VmRSS` sum can count shared pages more than once.
 
+The browser scrolls the **Router** charts smoothly between status updates. CPU, RAM and temperature turn amber at 70%, 75% and 68 °C, then red at 85%, 88% and 78 °C respectively. Animation stops in hidden tabs and when reduced motion is enabled. Compare sample readings under normal load ([dark](docs/screenshots/router-normal-dark.png), [light](docs/screenshots/router-normal-light.png)) and high load ([dark](docs/screenshots/router-high-dark.png), [light](docs/screenshots/router-high-light.png)).
+
 Before entering Expert, review the warning. The default is **Stay in Autopilot**. The panel remembers your choice in this browser only if you check the box and proceed. Chrome screenshots with sample data in [dark](docs/screenshots/expert-warning-dark.png) and [light](docs/screenshots/expert-warning-light.png) themes.
 
 On screens narrower than 1024 px, the [five Expert tabs](docs/screenshots/expert-mobile.png) stay just below the mode switch. Swipe horizontally to see more tabs.
@@ -39,7 +41,7 @@ On screens narrower than 1024 px, the [five Expert tabs](docs/screenshots/expert
 
 ## Quick install
 
-Connect to the router over SSH (`root`) and run one command — `get.sh` updates packages, downloads `fsr-v0.7.3.tar.gz`, verifies `SHA256SUMS`, detects model/CPU/RAM and installs **D2K → SmartDNS → WARP → FSR panel** (or updates an existing FSR without losing settings):
+Connect to the router over SSH (`root`) and run one command — `get.sh` updates packages, downloads `fsr-v0.7.4.tar.gz`, verifies `SHA256SUMS`, detects model/CPU/RAM and installs **D2K → SmartDNS → WARP → FSR panel** (or updates an existing FSR without losing settings):
 
 ```sh
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
@@ -58,14 +60,14 @@ On OpenWrt with LuCI, open **Services → FSR**. HTTP sessions show the panel in
 <details>
 <summary><strong>If GitHub is unavailable on the router (manual / offline install)</strong></summary>
 
-Back up your router. Once v0.7.3 is published, download `fsr-v0.7.3.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
+Back up your router. Once v0.7.4 is published, download `fsr-v0.7.4.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
 
 ### Keenetic / Netcraze · Entware
 
 Install Entware first and enable root SSH access. The example uses port `222`.
 
 ```sh
-scp -O -P 222 fsr-v0.7.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.7.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -74,7 +76,7 @@ ssh -p 222 root@192.168.1.1
 Versions 22.03, 23.05 and 24.10 use `opkg`, 25.12 uses `apk`. Requires `procd` and `fw4` with `nft`. For an external `usque0`, pass `--adopt` to both installer commands.
 
 ```sh
-scp -O fsr-v0.7.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.7.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -84,8 +86,8 @@ Verify the checksum and review the installation plan. Stop on error. Use a fresh
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.7.3 && tar -xzf fsr-v0.7.3.tar.gz -C fsr-0.7.3 &&
-cd fsr-0.7.3 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.7.4 && tar -xzf fsr-v0.7.4.tar.gz -C fsr-0.7.4 &&
+cd fsr-0.7.4 && sh install.sh --dry-run
 ```
 
 After a successful check, run `sh install.sh` in this directory. Open `http://192.168.1.1:8095` with your router’s LAN address. **The panel has no password. Restrict access to your trusted LAN.**
@@ -141,7 +143,9 @@ Groups and routes contains D2K recommendations, temporary WARP routes, a report 
 <details>
 <summary><strong>SmartDNS, AdGuard Home and site tests</strong></summary>
 
-Choose system, external or local DNS in **Expert → DNS / SmartDNS**. FSR detects external DNS and leaves AdGuard Home under its owner's control. Its own SmartDNS listens on `127.0.0.1:5354` with a separate configuration, leaving `/opt/etc/smartdns` and `S38smartdns` intact. To serve the entire LAN, configure forwarding from port 53 separately.
+Choose system, external or local DNS in **Expert → DNS / SmartDNS**. FSR detects external DNS and leaves AdGuard Home under its owner's control. Local SmartDNS uses a separate configuration and listens on `127.0.0.1:5354` and the LAN interface’s IPv4 address. FSR leaves `/opt/etc/smartdns` and `S38smartdns` intact. Once a DNS query succeeds, FSR redirects ordinary LAN requests on UDP and TCP port 53 through `FSR_DNS` on Keenetic or `inet fsr_dns` on OpenWrt. Clients in `exclude_clients.list` skip this redirect. On OpenWrt, dnsmasq itself also uses local SmartDNS, so excluded clients that choose the router as their resolver share that upstream.
+
+The watchdog pauses two seconds between probes. If the process exits or stops answering, FSR removes the redirect and restores the previous resolver. A successful probe reactivates it. Disabling SmartDNS, switching modes, rolling back or uninstalling also removes the rules. Turn off custom Secure DNS (DoH) in your browser or phone to use the router’s DNS.
 
 If another service owns port `5354`, FSR switches to `external` mode and leaves that process and its configuration alone. For its own SmartDNS, self-check requests the A record for `example.com` from `127.0.0.1:5354`. An open socket without a DNS answer triggers a warning.
 
@@ -154,6 +158,8 @@ Check a site compares direct access, WARP and Opera. It tries the local FSR prox
 If the direct path fails and WARP works, choose **Add to WARP** or open the [D2K report draft](docs/screenshots/probe-d2k-report.png). Review the domains before sharing. FSR never submits the report automatically.
 
 The [single-site draft](docs/screenshots/d2k-single.png) contains only that domain, its connection results and its recorded cases. Switch to the [full report](docs/screenshots/d2k-all.png) to see all saved cases. During DNS failures, [Opera status](docs/screenshots/opera-dns-cache.png) shows the time of the last successful reply for cached addresses. For multiple affected domains it shows the oldest such time in your browser’s time zone. The indicator clears when DNS recovers.
+
+Opening a draft reads up to 64 KiB from the end of each log, `d2kc.log` and `d2kd.log`. The [excerpt](docs/screenshots/d2k-log-report.png) contains up to 24 entries for the selected domain and related searches, or up to 28 entries for problematic searches across all domains. FSR limits it to 3.5 KiB and masks IP and MAC addresses and recognized secrets. Review the draft before sharing. If the link is too long, copy the Markdown and paste it into GitHub. The screenshot uses an anonymized sample from [D2K issue 90](https://github.com/necronicle/d2k/issues/90).
 
 For [CS2/FACEIT](docs/screenshots/probe-cs2.png), [Fortnite](docs/screenshots/probe-fortnite.png), [Brawl Stars](docs/screenshots/probe-brawl-stars.png) and Roblox, the router checks 3–4 web endpoints. One button routes the group through WARP if needed. FSR verifies routes for known IPv4 addresses and excludes third-party CDNs. Games assign match servers at runtime. UDP needs **WARP H3** or **AWG**. Opera carries TCP only. A web check cannot verify a live match. [Persian view](docs/screenshots/probe-fa.png).
 
@@ -176,7 +182,7 @@ The installer checks the LAN IPv4 address, finds a free table in 190–199 and i
 | LAN | `br0` · `ndmc` | `network.lan.device` / `br-lan` · DHCP · `ip neigh` |
 | Service | `S96fsr` · lighttpd | `/etc/init.d/fsr` · uhttpd |
 
-FSR preserves LuCI, dnsmasq and fw4 settings. Its dedicated `inet fsr_masque` table handles IPv4, MSS and NAT. Inspect it with `nft list table inet fsr_masque`. Allow LAN forwarding to the tunnel and established replies in fw4. Another base chain can still drop a packet.
+FSR leaves LuCI and fw4 settings intact. In local mode it saves the first dnsmasq instance’s `server` and `noresolv` in `/etc/fsr/dnsmasq.before-lan` before temporarily switching its upstream. Its dedicated `inet fsr_masque` table handles IPv4, MSS and NAT. Inspect it with `nft list table inet fsr_masque`. Allow LAN forwarding to the tunnel and established replies in fw4. Another base chain can still drop a packet.
 
 FSR detects D2K by `/opt/d2k/`, `/tmp/d2k/live.json` or `/etc/init.d/d2k`. The live file alone allows monitoring. Commands require an executable init script. The OpenWrt bridge forwards them to `S99d2k`. Owner settings, Telegram via `d2ktg` and native updates are preserved.
 
@@ -268,12 +274,12 @@ In `geo` mode `active_tunnel` stays `usque0`. Under `opera`, `scope` and `effect
 <details>
 <summary><strong>Installing from Git, upgrading over SSH and usque ownership</strong></summary>
 
-Once the v0.7.3 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
+Once the v0.7.4 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.7.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.3 &&
-cd /tmp/fsr-0.7.3 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.7.4 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.4 &&
+cd /tmp/fsr-0.7.4 && sh install.sh --dry-run
 ```
 
 `--dry-run` checks for port and table conflicts in 190–199 using `ip route` and `ip rule` before writing files. Normal setup downloads usque over HTTPS and verifies SHA-256. Pin a tag with `USQUE_VERSION=v1.x.y sh install.sh`. The `--allow-unverified` switch disables this safeguard. Use `--adopt` to keep an existing service under its current owner.
@@ -296,7 +302,7 @@ FSR updates the panel, CLI and scripts. Before replacing `/opt/etc/init.d/S97usq
 
 FSR checks SHA-256 for FSR and usque using HTTPS-capable `curl`, `jq`, `sha256sum` and either `tar` with gzip or `unzip`. Missing or mismatched hashes stop these updates. Both files come from the same GitHub release without independent publisher signature verification. D2K and SmartDNS use their own update mechanisms.
 
-- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.7.3/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
+- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.7.4/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
 - **D2K** runs its native updater on both platforms. Status and release notes come from `update.json`.
 - **usque** requires `$FSR_ETC/usque.owned` created during installation or explicit Entware takeover. FSR checks the architecture-specific ZIP against `checksums.txt` and restores the old binary if restart fails. Update external tunnels through their own manager.
 - **SmartDNS** must already be installed. FSR compares versions before and after `opkg update` and `opkg upgrade smartdns`, or `apk update` and `apk upgrade smartdns`. In active local mode it also runs `smartdns-sync.sh apply` and verifies its process's UDP socket. Update manually when another instance or OpenWrt’s system SmartDNS is enabled.
@@ -324,14 +330,14 @@ FSR uses POSIX sh, jq and lighttpd or uhttpd. The panel itself uses roughly 1.5�
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram via WARP by default |
 | Full | 512+ MB | All modules, Telegram via WARP or d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE results come from earlier field tests. The v0.7.3 checks use fixtures and an isolated Linux network.
+Netcraze Titan SE results come from earlier field tests. The v0.7.4 checks use fixtures and an isolated Linux network.
 
 | Component | Status |
 | --- | --- |
 | Panel, PWA, themes and D2K | Previously tested on Netcraze Titan SE |
 | WARP routing, Fail-Open, port selection | Previously tested on Netcraze Titan SE |
 | External DNS, isolated SmartDNS (~7.5 MB VmRSS) | Previously tested on Netcraze Titan SE |
-| Parser, CSRF, rollback, policy and backup tests | 71/71 · `sh` + `busybox sh` |
+| Parser, CSRF, rollback, policy and backup tests | 78/78 · `sh` + `busybox sh` |
 | Load on 128/256 MB | Field testing pending |
 | Automatic local DNS for all LAN clients | Configure port 53 forwarding manually |
 
@@ -359,7 +365,7 @@ Netcraze Titan SE results come from earlier field tests. The v0.7.3 checks use f
 
 FSR stops its services, removes recorded routes, its own hooks and managed `S97usque`. Stop or cleanup errors leave scripts in place for a retry. A manually installed `opera-proxy`, external tunnel, D2K, AdGuard Home and third-party SmartDNS remain intact.
 
-**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.7.3.tar.gz` and `dist/SHA256SUMS`.
+**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.7.4.tar.gz` and `dist/SHA256SUMS`.
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)

@@ -1459,6 +1459,94 @@ test("winter follows the local Dec 15–Jan 15 season until explicitly changed",
   assert.ok(flakes.length >= 10 && flakes.length <= 12);
 });
 
+test("router curves advance between polls on one clock and honor exact thresholds and motion settings", () => {
+  let now=10, frame=null;
+  const changes={}, paths={}, motion={matches:false,addEventListener(event,cb){changes[event]=cb;}};
+  for (const id of ["cpuSpark","ramSpark","tempSpark"]) {
+    const row={dataset:{}};
+    paths[id]={row,closest(selector){assert.equal(selector,".meter-row");return row;},
+      setAttribute(key,d){assert.equal(key,"d");assert.doesNotMatch(d,/NaN|Infinity/);this.d=d;}};
+  }
+  const env={window:{matchMedia(q){assert.equal(q,"(prefers-reduced-motion: reduce)");return motion;}},
+    $:id=>paths[id],document:{hidden:false,addEventListener(event,cb){changes[event]=cb;}},
+    performance:{now:()=>now},
+    requestAnimationFrame(cb){assert.equal(frame,null);frame=cb;return 7;},
+    cancelAnimationFrame(id){assert.equal(id,7);frame=null;}};
+  vm.runInNewContext(panelPart("function statusSample","function processKb"),env);
+  const meter=env.createMeterMotion(), history={cpu:[],ram:[],temp:[]};
+  const poll=(cpu,ram,temp)=>{
+    env.collectSamples(history,{cpu,ram,temp});
+    meter.update(history);
+    return Object.values(paths).map(p=>p.row.dataset.level);
+  };
+  const advance=ms=>{
+    const callback=frame;frame=null;now+=ms;
+    assert.equal(typeof callback,"function");
+    callback(now);
+  };
+  const normal=["normal","normal","normal"], warn=["warn","warn","warn"], hot=["hot","hot","hot"];
+  assert.deepEqual(poll(69.99,74.95,67.9),normal);
+  assert.equal(frame,null);
+  const before=paths.cpuSpark.d;
+  now+=2500;
+  assert.deepEqual(poll(70,75,68),warn);
+  assert.equal(paths.cpuSpark.d,before);
+  advance(500);
+  const first=paths.cpuSpark.d;
+  assert.notEqual(first,before);
+  advance(500);
+  assert.notEqual(paths.cpuSpark.d,first);
+  assert.notEqual(paths.cpuSpark.d,env.sparkPath(history.cpu));
+  advance(1500);
+  assert.equal(paths.cpuSpark.d,env.sparkPath(history.cpu));
+  assert.equal(frame,null);
+  assert.deepEqual(poll(84.9,100*225/256,77.9),warn);
+  advance(150);
+  const inFlight=paths.ramSpark.d;
+  assert.deepEqual(poll(85,88,78),hot);
+  assert.equal(paths.ramSpark.d,inFlight);
+  env.document.hidden=true;changes.visibilitychange();
+  assert.equal(frame,null);
+  poll(20,65,60);
+  assert.equal(frame,null);
+  env.document.hidden=false;changes.visibilitychange();
+  poll(71,55,45);
+  assert.ok(frame);
+  motion.matches=true;changes.change();
+  assert.equal(frame,null);
+  assert.equal(paths.ramSpark.d,env.sparkPath(history.ram));
+  assert.deepEqual(poll(12,50,null),["normal","normal",""]);
+  assert.equal(paths.tempSpark.d,"");
+  poll(12,50,60);
+  assert.equal(paths.tempSpark.d.split("M").length,3);
+  assert.equal(frame,null);
+  for(let i=0;i<23;i++) poll(i,50+i,45+i);
+  motion.matches=false;changes.change();
+  now+=2500;
+  poll(57,84,79);
+  const frozen=JSON.stringify(history);
+  advance(1200);
+  assert.match(paths.cpuSpark.d,/^M-/);
+  assert.equal(JSON.stringify(history),frozen);
+  advance(1300);
+  assert.equal(frame,null);
+  assert.equal(paths.cpuSpark.d,env.sparkPath(history.cpu));
+  meter.update(history);
+  assert.equal(frame,null); // An identical curve needs no animation frame.
+  poll(58,85,80);
+  assert.ok(frame);
+  meter.clear();
+  assert.equal(frame,null);
+  for (const path of Object.values(paths)) {
+    assert.equal(path.d,"");
+    assert.equal(path.row.dataset.level,"");
+  }
+  assert.match(html,/\.meter-row path \{ stroke: var\(--metric, var\(--muted\)\); transition: stroke \.6s/);
+  assert.match(html,/\.meter-row bdi \{[^}]*transition: color \.6s/);
+  for (const [level,token] of [["normal","trace"],["warn","amber"],["hot","danger"]])
+    assert.ok(html.includes('.meter-row[data-level="'+level+'"] { --metric: var(--'+token+'); }'));
+});
+
 test("four live metrics keep 20 real polls and handle absent sensors, stale and missing D2K", () => {
   const env = {};
   vm.runInNewContext(panelPart("function statusSample", "function setModCard"), env);
@@ -1467,7 +1555,7 @@ test("four live metrics keep 20 real polls and handle absent sensors, stale and 
     d2k: {present:true,live:true,live_age_sec:1,flows:{in_kbps:412.6}}
   };
   const sample = () => JSON.parse(JSON.stringify(env.statusSample(data)));
-  assert.deepEqual(sample(), {cpu:0,ram:38,temp:47,rate:412.6});
+  assert.deepEqual(sample(), {cpu:0,ram:37.5,temp:47,rate:412.6});
   const history = {cpu:[], ram:[], temp:[], rate:[]};
   for (let i=0;i<30;i++) {
     data.system.cpu.total=i;
@@ -1798,7 +1886,8 @@ function probeFixture(lang, post, real=false) {
     lastStatus:{usque:{up:true},opera:{installed:true}}, transportBusy:"", operaVerified:null, SC_ICONS:{},
     setTimeout, clearTimeout, AbortController, toast(){}, poll(){}, requestError:()=>t("addError"),
     renderSiteProbe:r=>singles.push(r), esc:s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")};
-  vm.runInNewContext(panelPart("const siteServices =", real ? "window.applyProbeWarp =" : "function renderSiteProbe"), env);
+  vm.runInNewContext(panelPart("const STEP_NAMES", "const TITLES") +
+    panelPart("const siteServices =", real ? "window.applyProbeWarp =" : "function renderSiteProbe"), env);
   env.window.openProbeModal();
   const run = value => { $("probeDomainInp").value=value; return env.window.runSiteProbe(); };
   return {...env, run, singles, result:()=>$("probeResultBox").innerHTML};
@@ -1928,7 +2017,13 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
       calls.push(q.get("domain"));
       // Deliberately include unrelated rows to test both layers of filtering.
       return {json:async()=>({ok:true,model:"Router",arch:"arm64",version:"1.2.3",mode:"apply",
-        domain:q.get("domain")||"",rows})};
+        domain:q.get("domain")||"",rows,log_state:"ok",log_lines:[
+          "[d2kc.log] 09:14:13 итог поиска: search=77 target=test.example protocol=quic",
+          "[d2kd.log] 09:14:14 QUIC timeout 198.51.100.34 10.2.3.4 172.22.3.1 01-23-45-67-89-AB token=unsafe",
+          "[d2kc.log] 09:14:15 tcp16 ```\n# forged cookie: unsafe",
+          "[d2kd.log] 09:14:16 test.example pass=0 fail=1 session_id=unsafe",
+          "untrusted source"
+        ]})};
     }};
     vm.runInNewContext(panelPart("function flowDomain","function protocolBadges")+
       panelPart("let issueRequest","window.copyD2kIssue"),env);
@@ -1944,6 +2039,12 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
     assert.ok(body.includes(t("noBoxesProblem")) && body.includes(t("applying")));
     assert.match(body,/HTTP 403.+HTTP 200[\s\S]+HTTP 451/);
     assert.doesNotMatch(body,/forged|127\.0|192\.0|AA:BB|other\.example|sub\.test|503|404|private|secret/);
+    assert.ok(body.includes("### "+t("issueLog")+"\n\n```text\n[d2kc.log]"));
+    assert.match(body,/search=77[\s\S]*\[d2kd\.log\] 09:14:14 QUIC timeout/);
+    assert.ok(body.includes("test.example pass=0 fail=1 [redacted]"));
+    assert.equal(body.split("```").length,3);
+    assert.doesNotMatch(body,/198\.51|10\.2|172\.22|01-23|unsafe|untrusted source/);
+    assert.equal($("issueLong").hidden,true);
     assert.equal(new URL(link.href).searchParams.get("body"),body);
     await env.showIssueScope("all");
     assert.equal(calls[1],null);
@@ -1952,6 +2053,7 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
     assert.ok(all.includes(t("issueAll")));
     assert.match(all,/other\.example/);
     assert.doesNotMatch(all,/HTTP 403/);
+    assert.match(all,/\[d2kc\.log\][\s\S]*tcp16/);
     assert.equal(new URL(link.href).searchParams.get("body"),all);
     const normal=env.fetch;
     let finish;
@@ -1967,8 +2069,28 @@ test("D2K issue drafts isolate one measured domain, allow all cases and reject o
     await env.showIssueScope("single");
     assert.equal($("d2kIssueText").value,t("reportError"));
     assert.equal(link.href,undefined);
+    for (const key of ["issueLog","issueLogMissing","issueLogEmpty","issueLogSite","issueLogError","issueLong"]) {
+      assert.notEqual(t(key),key,lang+" "+key);
+    }
+    const excerpt = async (state, lines, scope="single") => {
+      env.fetch = async()=>({json:async()=>({ok:true,domain:scope==="single"?domain:"",rows:[],
+        log_state:state,log_lines:lines})});
+      await env.showIssueScope(scope);
+      return $("d2kIssueText").value;
+    };
+    assert.ok((await excerpt("missing",[])).includes(t("issueLogMissing")));
+    assert.ok((await excerpt("empty",[])).includes(t("issueLogSite",domain)));
+    assert.ok((await excerpt("empty",[],"all")).includes(t("issueLogEmpty")));
+    assert.ok((await excerpt("ok",["[d2kc.log] monkey.example timeout"],"all")).includes("monkey.example timeout"));
+    assert.ok((await excerpt("unavailable",[])).includes(t("issueLogError")));
+    const long = await excerpt("ok",Array.from({length:35},(_,i)=>"[d2kc.log] "+i+" "+"итог поиска ".repeat(20)));
+    assert.equal((long.match(/\[d2kc\.log\]/g)||[]).length,24);
+    assert.ok(long.includes("[d2kc.log] 34 "));
+    assert.equal($("issueLong").hidden,false);
+    assert.equal(new URL(link.href).searchParams.has("body"),false);
     env.fetch=normal;
     await env.window.openD2kIssueModal();
+    assert.equal($("issueLong").hidden,true);
     assert.equal($("issueScope").hidden,true);
     assert.equal($("d2kIssueText").value,all);
     env.window.closeD2kIssueModal();
@@ -2361,6 +2483,72 @@ test("Fortnite is sequential, reports partial failures and only writes confirmed
   assert.ok(p.result().includes(p.t("svcSaved",2,1,1)));
 });
 
+test("active D2K makes a direct timeout provisional, with retry first and only a verified HTTP 200 WARP alternative", async()=>{
+  const domain="example.org";
+  const active={d2k_searching:true, d2k_step:4, d2k_phase:"<img onerror=alert(1)>", action:"d2k_searching"};
+  for(const lang of languages) {
+    let result=siteSample(domain,active);
+    result.checks[1].timed_out=true;
+    const calls=[];
+    const p=probeFixture(lang,async(a,b)=>{calls.push([a,b.domain]);return result;},true);
+    await p.run(domain);
+    const output=p.result();
+    for(const key of ["probeSearching","probeSearchTitle","probeSearchHint","plans","probeRetry","addWarp"]) {
+      assert.notEqual(p.t(key),key);
+      assert.ok(output.includes(p.t(key)),lang+" "+key);
+    }
+    assert.equal(load(lang).root.dir,["ar","fa"].includes(lang)?"rtl":"ltr");
+    assert.match(output,/class="btn btn-primary" data-act="probe_retry"/);
+    assert.match(output,/class="btn" data-act="probe_warp"/);
+    assert.ok(output.indexOf("probe_retry") < output.indexOf("probe_warp"));
+    assert.doesNotMatch(output,/sc-ico fail|extra\.example|<img|d2k_report|probe_geo/);
+    assert.ok(!output.includes(p.t("svcNoReply")));
+    result=siteSample(domain,{...active,direct:"ok",code:"200",action:"ok",title:"HTTP 200"});
+    await p.window.runSiteProbe();
+    assert.deepEqual(calls,[["probe_site",domain],["probe_site",domain]]);
+    assert.doesNotMatch(p.result(),/probe_retry|probe_warp/);
+    assert.ok(!p.result().includes(p.t("probeSearching")));
+    for(const opts of [{exit:"206"},{exit:"302"},{warp:"skip"},{warp:"fail"},{warp_geoblock:true},
+      {warp_routed:true},{in_warp:true},{in_geo:true}]) {
+      result=siteSample(domain,{...active,...opts});
+      await p.run(domain);
+      assert.match(p.result(),/probe_retry/);
+      assert.doesNotMatch(p.result(),/probe_warp/);
+    }
+    for(const opts of [{d2k_searching:"true"},{d2k_searching:false},{direct:"skip"},{dns:"fail"},
+      {direct:"warn",code:"403"},{direct:"warn",code:"503"}]){
+      assert.ok(!p.serviceResult(domain,siteSample(domain,{...active,...opts})).searching);
+    }
+  }
+  assert.equal(load("ru").t("probeRetry"),"Проверить ещё раз");
+  assert.match(html,/act === "probe_retry".*window\.runSiteProbe/);
+});
+
+test("service and UDP batches wait for D2K per domain and omit pending hosts from bulk changes in all five languages", async()=>{
+  for(const lang of languages) {
+    let mixed=false;
+    const writes=[];
+    const p=probeFixture(lang,async(a,b)=>{
+      if(a==="probe_site") return siteSample(b.domain,{d2k_searching:!mixed || b.domain.startsWith("store.")});
+      writes.push([a,b.text]);
+      return {ok:true,added:2,skipped:0,errors:0};
+    },true);
+    await p.run("Telegram");
+    assert.equal(p.result().split("<td class=\"warn\">"+p.t("probeSearchTitle")+"</td>").length-1,3);
+    assert.ok(p.result().includes(p.t("probeBatchSearch")));
+    assert.ok(!p.result().includes(p.t("svcNoReply")) && !p.result().includes(p.t("svcHealthy")));
+    assert.match(p.result(),/probe_retry/);
+    assert.doesNotMatch(p.result(),/probe_add_service|via-warp|class="fail"/);
+    await p.addServiceDomains();
+    assert.deepEqual(writes,[]);
+    mixed=true;
+    await p.run("brawl");
+    assert.ok(p.result().includes(p.t("probeSearchTitle")));
+    await p.addServiceDomains();
+    assert.deepEqual(writes,[["bulk_add","supercell.com\nid.supercell.com"]]);
+  }
+});
+
 test("service recommendations distinguish region, DNS, refusals, unknown paths and already routed hosts", () => {
   const p=probeFixture("en"), d="example.org";
   const row=opts=>p.serviceResult(d,siteSample(d,opts));
@@ -2640,6 +2828,43 @@ function overviewDns(lang) {
     panelPart("function renderDnsCheck", "window.pickBestAiProvider"), env);
   return {env, fields, requests, config};
 }
+
+test("LAN DNS reflects confirmed local interception, including RTL, disconnection and Fail-Open", () => {
+  for (const lang of languages) {
+    const {env,fields,config,requests} = overviewDns(lang);
+    const draw = () => env.renderDnsOverview(env.lastStatus);
+    const route = ["ar","fa"].includes(lang) ? "\u206653 → 5454\u2069" : "53 → 5454";
+    for (const key of ["dnsLanOn","dnsLanOff","dnsLanHint","localDesc"]) assert.notEqual(env.t(key),key);
+    assert.ok(env.t("dnsLanHint").includes("DoH"));
+    assert.equal((html.match(/data-i18n="dnsLanHint"/g)||[]).length,2);
+    draw();
+    assert.ok(fields.dnsLanStatus.hidden && fields.dnsLanHint.hidden && fields.dnsLanExpert.hidden);
+    Object.assign(config,{smartdns_mode:"local",mod_smartdns:1,smartdns_port:5454,smartdns_socket:"owned"});
+    for (const active of [undefined,false,"true",true,false]) {
+      config.smartdns_lan_active = active;
+      draw();
+      assert.equal(fields.dnsLanStatus.hidden,false);
+      assert.equal(fields.dnsLanHint.hidden,false);
+      assert.equal(fields.dnsLanExpert.hidden,false);
+      assert.equal(fields.dnsLanStatus.textContent,env.t(active===true ? "dnsLanOn" : "dnsLanOff",route));
+      assert.equal(fields.dnsLanExpertStatus.textContent,fields.dnsLanStatus.textContent);
+      assert.equal(fields.dnsLanStatus.dataset.active,String(active===true));
+    }
+    config.smartdns_lan_active = true;
+    config.smartdns_socket = "free";
+    draw();
+    assert.equal(fields.dnsLanStatus.textContent,env.t("dnsLanOff",route));
+    config.smartdns_socket = "owned";
+    for (const mode of ["external","system","standby","local"]) {
+      config.smartdns_mode = mode;
+      env.disconnected = mode === "local";
+      draw();
+      assert.ok(fields.dnsLanStatus.hidden && fields.dnsLanExpert.hidden && fields.dnsLanHint.hidden);
+      assert.equal(fields.dnsLanStatus.textContent,"");
+    }
+    assert.equal(requests.length,0);
+  }
+});
 
 test("DNS mode, previous check and selected upstream are independent in all five languages", () => {
   for (const lang of languages) {
@@ -3105,7 +3330,8 @@ test("all five guides use the packaged version, the same installation commands a
                         "winter-d2k", "winter-d2k-dark", "winter-d2k-light", "probe-cs2", "probe-fa",
                         "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl",
                         "awg-home-dark", "awg-home-light", "awg-transport-dark", "awg-transport-light",
-                        "d2k-single", "d2k-all", "opera-dns-cache"]) {
+                        "d2k-single", "d2k-all", "opera-dns-cache", "d2k-log-report",
+    "router-normal-dark", "router-normal-light", "router-high-dark", "router-high-light"]) {
       const shot = "docs/screenshots/" + name + ".png";
       assert.ok(guide.includes(shot) && fs.existsSync(path.join(__dirname, "..", shot)), file + " -> " + shot);
     }

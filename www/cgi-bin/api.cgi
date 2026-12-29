@@ -473,6 +473,29 @@ route_summary() {
     }'
 }
 
+# The dashboard and site probe use the same D2K phase numbers and freshness clock.
+D2K_PHASE_JQ='
+  def phase_step($p):
+    # ascii_downcase does not fold the first letter of Russian phase labels.
+    def has_word($a; $b): contains($a) or contains($b);
+    ($p // "") |
+    if has_word("подтвержден"; "Подтвержден") or has_word("подтверждён"; "Подтверждён") then 6
+    elif has_word("проверяем"; "Проверяем") then 5
+    elif has_word("выводим план"; "Выводим план") then 4
+    elif has_word("свойств"; "Свойств") then 3
+    elif has_word("распозна"; "Распозна") or has_word("продолжение потока"; "Продолжение потока") then 2
+    elif has_word("форм"; "Форм") or has_word("приветств"; "Приветств") then 1
+    else 0 end;'
+
+d2k_live_age() {
+  D2K_LIVE_AGE=-1
+  fsr_d2k_live || return 0
+  _mt="$(date -r /tmp/d2k/live.json +%s 2>/dev/null || stat -c %Y /tmp/d2k/live.json 2>/dev/null || echo 0)"
+  case "$_mt" in ''|*[!0-9]*) return 0 ;; esac
+  D2K_LIVE_AGE="$(( $1 - _mt ))"
+  if [ "$D2K_LIVE_AGE" -lt 0 ]; then D2K_LIVE_AGE=0; fi
+}
+
 emit_status() {
   fsr_dns_effective
   IFACE="${USQUE_IFACE:-usque0}"
@@ -577,12 +600,7 @@ EOF
   [ -n "$D2K_MODE" ] || D2K_MODE=off
   case "$D2K_QUEUE" in ''|*[!0-9]*|0?*|??????*) D2K_QUEUE=2000 ;; esac
 
-  D2K_LIVE_AGE=-1
-  if fsr_d2k_live; then
-    _mt="$(date -r /tmp/d2k/live.json +%s 2>/dev/null || stat -c %Y /tmp/d2k/live.json 2>/dev/null || echo 0)"
-    D2K_LIVE_AGE="$(( NOW_TS - _mt ))"
-    [ "$D2K_LIVE_AGE" -lt 0 ] 2>/dev/null && D2K_LIVE_AGE=0
-  fi
+  d2k_live_age "$NOW_TS"
 
   D2K_DEFAULT='{"present":false,"live":false,"controllable":false,"confirms_count":0,"probes_used":0,"linked":false,"flows":{"total":0,"moving":0,"receiving":0,"stalled":0,"idle":0,"no_data":0,"passive":0,"in_kbps":0,"top":[]},"version":"","mode":"off","queue":2000,"live_age_sec":-1,"families_count":0,"boxes_count":0,"targets_count":0,"searches":[],"families":[],"boxes":[],"measurements":{"active":0,"limit":0,"queued":0,"free_pct":0},"update":null}'
   WARP_RECS='[]'
@@ -594,17 +612,7 @@ EOF
     if [ -f "$FSR_ETC/ignored_recs.list" ] && [ -r "$FSR_ETC/ignored_recs.list" ]; then IGN_FILE="$FSR_ETC/ignored_recs.list"; fi
     if [ -f "$FSR_PRESETS/custom.list" ] && [ -r "$FSR_PRESETS/custom.list" ]; then CUSTOM_FILE="$FSR_PRESETS/custom.list"; fi
     D2K_JSON="$(jq -cse --rawfile ignored "$IGN_FILE" --rawfile custom "$CUSTOM_FILE" --argjson ctrl "$D2K_CONTROL" --arg ver "$D2K_VER" --arg mode "$D2K_MODE" \
-      --argjson qnum "$D2K_QUEUE" --argjson age "$D2K_LIVE_AGE" --argjson upd "$D2K_UPDATE" '
-      def phase_step($p):
-        (($p // "") | ascii_downcase) as $s |
-        if ($s | contains("подтвержден")) then 6
-        elif ($s | contains("проверяем")) then 5
-        elif ($s | contains("выводим план")) then 4
-        elif ($s | contains("свойств")) then 3
-        elif ($s | contains("распозна")) or ($s | contains("продолжение потока")) then 2
-        elif ($s | contains("форм")) or ($s | contains("приветств")) then 1
-        else 0 end;
-
+      --argjson qnum "$D2K_QUEUE" --argjson age "$D2K_LIVE_AGE" --argjson upd "$D2K_UPDATE" "$D2K_PHASE_JQ"'
       def proto_label($shape; $tr):
         if $shape == 6 then "TLS 1.3 + ECH"
         elif $shape == 3 then "QUIC"
@@ -905,6 +913,7 @@ EOF
     "smartdns_gaming_enabled": ${SMARTDNS_GAMING_ENABLED:-0},
     "smartdns_port": $(fsr_smartdns_port),
     "smartdns_socket": "$FSR_DNS_STATE",
+    "smartdns_lan_active": ${FSR_DNS_LAN:-false},
     "log_verbose": ${FSR_LOG_VERBOSE:-0},
     "warp_auto_failover": ${WARP_AUTO_FAILOVER:-0},
     "usque_transport": "$USQUE_TRANSPORT",
@@ -1021,6 +1030,58 @@ site_dns_ipv4() (
   ' | sort -u | head -n "$3"
 )
 
+# Read the active search and existing box signals in one local snapshot.
+# A direct request can start a search, so read *after* curl, before other paths.
+site_d2k_state() {
+  D2K_ST=skip D2K_DET="Нет данных D2K" D2K_CUT16=0 D2K_SEARCH=null
+  d2k_live_age "$(date +%s 2>/dev/null || echo 0)"
+  [ "$D2K_LIVE_AGE" -ge 0 ] || return 0
+  _state="$(jq -rse --arg d "$DOM" --argjson age "$D2K_LIVE_AGE" "$D2K_PHASE_JQ"'
+    def related:
+      strings | ascii_downcase | ltrimstr("*.") | rtrimstr(".") | . as $h |
+      select(contains(".") and length <= 253 and
+        (. == $d or endswith("." + $d) or ($d | endswith("." + $h)))) |
+      select(all(split(".")[]; length > 0 and length <= 63 and
+        (startswith("-") or endswith("-") | not) and
+        all(explode[]; . == 45 or (. >= 48 and . <= 57) or (. >= 97 and . <= 122))));
+    def searches:
+      if (.active_searches | type) == "array" then .active_searches[]
+      elif (.active_searches | type) == "object" then
+        .active_searches | to_entries[] | select(.value != false and .value != null) |
+        .key as $key | ((.value | objects) // {}) | .target = (.target // .domain // .host // $key)
+      else .searches[]? end;
+    def ongoing:
+      if type == "string" then {target:.} else objects end |
+      select(.active != false and .done != true and .completed != true) |
+      ((.target // .domain // .host) | related) as $host |
+      ((.phase | strings | .[:96]) // "") as $phase |
+      (phase_step($phase)) as $mapped |
+      ((.step | tonumber?) // null) as $step |
+      select($mapped != 6 and ($step == null or ($step > 0 and $step < 6 and $step == ($step | floor)))) |
+      select((["done","completed","confirmed","failed","cancelled","queued","в очереди","В очереди"] |
+        index($phase | ascii_downcase)) == null) |
+      {exact:($host == $d), phase:$phase, step:($step // (if $mapped > 0 then $mapped else null end))};
+    select(length == 1) | .[0] | objects |
+    (if $age < 60 then
+       reduce (searches | ongoing) as $s (null; if . == null or $s.exact then $s else . end)
+     else null end | tojson),
+    ([.boxes[]? | objects | select(any(.bindings[]?; objects | .target | related)) |
+      (.signals[0].human // .id)] | unique | join("; "))
+  ' /tmp/d2k/live.json 2>/dev/null)" || return 0
+  {
+    IFS= read -r D2K_SEARCH
+    IFS= read -r D2K_BOXES || D2K_BOXES=""
+  } <<EOF
+$_state
+EOF
+  if [ -n "$D2K_BOXES" ]; then
+    D2K_ST=warn D2K_DET="ТСПУ замечен: $D2K_BOXES"
+    case "$D2K_BOXES" in *16*) D2K_CUT16=1 ;; esac
+  else
+    D2K_ST=ok D2K_DET="нет проблем в коробках D2K"
+  fi
+}
+
 site_reachable() {
   case "$1:$2" in ok:200|ok:206|ok:301|ok:302) return 0 ;; *) return 1 ;; esac
 }
@@ -1067,6 +1128,7 @@ $(printf '%s\n' "$_site_out" | awk '{
   printf "%s %d %d\n", ($1 ~ /^[1-5][0-9][0-9]$/ ? $1 : "000"), $2*1000, $3/1024; exit
 }')
 EOF
+  SITE_CODE=${SITE_CODE:-000}
   SITE_GEO=0
   if [ "$SITE_CODE" = 451 ] || site_has_region_warning "$_html_tmp"; then SITE_GEO=1; fi
   case "$SITE_CODE:$SITE_RC" in
@@ -1496,11 +1558,9 @@ EOF
         require_checkpoint_and_arm "Перед переключением локального SmartDNS"
         fsr_set_conf MOD_SMARTDNS "$EN" || config_error
         fsr_load_conf
-        if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
-          if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
-            printf '{"ok":false,"error":"Не удалось применить состояние локального SmartDNS"}\n'
-            exit 0
-          fi
+        if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
+          printf '{"ok":false,"error":"Не удалось применить состояние локального SmartDNS"}\n'
+          exit 0
         fi
         fsr_log "toggle smartdns -> $EN (mode=$SMARTDNS_MODE)"
         printf '{"ok":true,"module":"%s","enable":%s,"armed":true,"arm_token":"%s"}\n' "$MOD" "$EN" "$_atok"
@@ -1881,6 +1941,8 @@ EOF
       DIR_ST=$SITE_ST; DIR_DET=$SITE_DET
     fi
 
+    site_d2k_state
+
     # 3. WARP (usque0) check + auto-discover linked CDN domains (CSS/JS/images)
     WARP_ST="skip"
     WARP_DET="туннель $IFACE не поднят"
@@ -1949,22 +2011,6 @@ EOF
     CDN_DOMS="$(printf '%s' "$CDN_DOMS" | awk '{for(i=1;i<=NF;i++) if(!seen[$i]++){out=out (out?" ":"") $i}} END{print out}')"
     CDN_JSON="$(if [ -n "$CDN_DOMS" ]; then printf '%s\n' $CDN_DOMS | jq -R . | jq -cs .; else echo '[]'; fi)"
 
-    # 4. D2K live.json status for domain
-    D2K_ST="ok"
-    D2K_DET="нет проблем в коробках D2K"
-    D2K_CUT16=0
-    if fsr_d2k_live; then
-      D2K_BOXES="$(jq -r --arg d "$DOM" '[.boxes[]? | select([.bindings[]? | select((.target // "") | ascii_downcase | contains($d))] | length > 0) | (.signals[0].human // .id)] | unique | join("; ")' /tmp/d2k/live.json 2>/dev/null || echo '')"
-      if [ -n "$D2K_BOXES" ]; then
-        D2K_ST="warn"
-        D2K_DET="ТСПУ замечен: $D2K_BOXES"
-        printf '%s' "$D2K_BOXES" | grep -q "16" && D2K_CUT16=1
-      fi
-    else
-      D2K_ST="skip"
-      D2K_DET="Нет данных D2K"
-    fi
-
     # Smart recommendation engine
     REC_ACTION="ok"
     REC_TITLE="Сайт доступен напрямую"
@@ -1979,6 +2025,11 @@ EOF
       REC_ACTION="dns"
       REC_TITLE="Проблема на уровне DNS"
       REC_TEXT="Домен не разрешается или отдаётся заглушка. Проверьте настройки внешнего DNS / SmartDNS или смените DoH-провайдера."
+    elif [ "$DIR_ST:$DIR_CODE" = fail:000 ] && [ "$D2K_SEARCH" != null ]; then
+      POSSIBLE_GEO=0
+      REC_ACTION="d2k_searching"
+      REC_TITLE="Идёт подбор D2K"
+      REC_TEXT="D2K сейчас подбирает стратегию для этого сайта. Подождите 1–2 минуты и нажмите «Проверить» ещё раз — часто после подбора сайт начинает работать напрямую без WARP."
     elif [ -n "$COMMON" ]; then
       REC_ACTION="$COMMON"
       DIR_ST=ok; WARP_ST=ok; OP_ST=ok
@@ -2052,7 +2103,7 @@ EOF
       --arg dns_st "$DNS_ST" --arg dns_det "$DNS_DET" \
       --arg dir_st "$DIR_ST" --arg dir_det "$DIR_DET" \
       --arg warp_st "$WARP_ST" --arg warp_det "$WARP_DET" \
-      --arg d2k_st "$D2K_ST" --arg d2k_det "$D2K_DET" \
+      --arg d2k_st "$D2K_ST" --arg d2k_det "$D2K_DET" --argjson search "$D2K_SEARCH" \
       --arg rec_act "$REC_ACTION" --arg rec_title "$REC_TITLE" --arg rec_text "$REC_TEXT" \
       '{
         ok: true,
@@ -2064,6 +2115,9 @@ EOF
         possible_geoblock: ($possible == 1),
         in_geo: ($in_geo == 1),
         opera_geoblock: ($op_geo == 1),
+        d2k_searching: ($search != null),
+        d2k_phase: $search.phase,
+        d2k_step: $search.step,
         cdn_domains: $cdn,
         action: $rec_act,
         title: $rec_title,
@@ -2129,21 +2183,35 @@ EOF
           api_error "400 Bad Request" bad_domain "Invalid report domain" ;;
     esac
     response_headers
-    MODEL="$(fsr_detect_model)"
-    ARCH="$(fsr_detect_arch)"
-    D2K_VER="$(cat /opt/d2k/release-id 2>/dev/null | tr -d '\r\n' || echo 'n/a')"
-    D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | tr -d '\r\n' || echo 'apply')"
+    . "$FSR_SCRIPTS/d2k-report.sh"
+    # Fixed locations only. The standard OpenWrt bridge also uses /opt/d2k.
+    set -- /opt/d2k/log
+    if [ "$FSR_PLATFORM" = openwrt ]; then
+      set -- "$@" /tmp/d2k/log /tmp/d2k /var/log/d2k /var/log
+    fi
+    if REPORT_LOG="$(fsr_d2k_excerpt "$REPORT_HOST" "$@")"; then
+      if [ -n "$REPORT_LOG" ]; then LOG_STATE=ok; else LOG_STATE=empty; fi
+    else
+      case "$?" in 2) LOG_STATE=missing ;; *) LOG_STATE=unavailable ;; esac
+      REPORT_LOG=""
+    fi
+    MODEL="$(fsr_detect_model | fsr_d2k_filter fields | head -n 1)"
+    ARCH="$(fsr_detect_arch | fsr_d2k_filter fields | head -n 1)"
+    D2K_VER="$(head -n 1 /opt/d2k/release-id 2>/dev/null | fsr_d2k_filter fields)"
+    D2K_MODE="$(awk -F= '/^MODE=/ {print $2; exit}' /opt/d2k/config 2>/dev/null | fsr_d2k_filter fields)"
     FB_FILE="$FSR_ETC/d2k_fallback.tsv"
     if [ ! -f "$FB_FILE" ] || [ -L "$FB_FILE" ]; then FB_FILE=/dev/null; fi
     report_rows() {
-      awk -F'\t' -v host="$REPORT_HOST" 'NF>=2 && (host=="" || tolower($2)==host)' "$FB_FILE"
+      fsr_d2k_filter rows "$REPORT_HOST" < "$FB_FILE"
     }
     # The offline panel localizes headings itself. Keep the original Markdown
     # contract for existing clients, with the exact same scope.
     if [ "$(query_param format)" = rows ]; then
       report_rows | jq -Rsc --arg domain "$REPORT_HOST" --arg model "$MODEL" --arg arch "$ARCH" \
+        --arg log_state "$LOG_STATE" --arg log "$REPORT_LOG" \
         --arg version "$D2K_VER" --arg mode "$D2K_MODE" --arg at "$(date '+%Y-%m-%d %H:%M')" '
           {ok:true,domain:$domain,model:$model,arch:$arch,version:$version,mode:$mode,at:$at,
+           log_state:$log_state,log_lines:($log | split("\n") | map(select(length>0))),
            rows:(split("\n") | map(select(length>0) | split("\t") |
              {domain:.[1],version:.[2],reason:.[3],boxes:.[4]}))}'
       exit 0
@@ -2155,6 +2223,16 @@ EOF
       echo "- **Роутер:** $MODEL ($ARCH)"
       echo "- **Версия D2K:** \`$D2K_VER\` (режим \`$D2K_MODE\`)"
       echo "- **Дата отчёта:** $(date '+%Y-%m-%d %H:%M' 2>/dev/null)"
+      echo ""
+      echo '### Журнал D2K'
+      echo '```text'
+      case "$LOG_STATE" in
+        ok) printf '%s\n' "$REPORT_LOG" ;;
+        missing) echo "Файлы d2kc.log и d2kd.log не найдены или недоступны." ;;
+        empty) echo "В конце журналов нет подходящих записей." ;;
+        *) echo "Не удалось прочитать журнал D2K." ;;
+      esac
+      echo '```'
       echo ""
       echo "| Домен | Версия D2K | Симптом напрямую | Сигналы коробок ТСПУ |"
       echo "| --- | --- | --- | --- |"
@@ -2344,6 +2422,10 @@ EOF
     DOH_EN="$(printf '%s' "$BODY" | jq -r '.doh_enabled // ""' 2>/dev/null)"
     GAM_EN="$(printf '%s' "$BODY" | jq -r '.gaming_enabled // ""' 2>/dev/null)"
 
+    if [ -n "$EXTIP" ] && ! fsr_valid_ipv4_or_cidr "$EXTIP"; then
+      printf '{"ok":false,"error":"Некорректный IP внешнего DNS"}\n'
+      exit 0
+    fi
     require_checkpoint_and_arm "Перед изменением настроек DNS"
     if [ -n "$SMODE" ]; then
       case "$SMODE" in
@@ -2358,14 +2440,7 @@ EOF
         *) printf '{"ok":false,"error":"Неверный режим DNS"}\n'; exit 0 ;;
       esac
     fi
-    if [ -n "$EXTIP" ]; then
-      if fsr_valid_ipv4_or_cidr "$EXTIP"; then
-        fsr_set_conf EXTERNAL_DNS_IP "$EXTIP" || config_error
-      else
-        printf '{"ok":false,"error":"Некорректный IP внешнего DNS"}\n'
-        exit 0
-      fi
-    fi
+    if [ -n "$EXTIP" ]; then fsr_set_conf EXTERNAL_DNS_IP "$EXTIP" || config_error; fi
     case "$AI_EN" in 1|true) fsr_set_conf SMARTDNS_AI_ENABLED "1" || config_error ;; 0|false) fsr_set_conf SMARTDNS_AI_ENABLED "0" || config_error ;; esac
     case "$DOH_EN" in 1|true) fsr_set_conf SMARTDNS_DOH_ENABLED "1" || config_error ;; 0|false) fsr_set_conf SMARTDNS_DOH_ENABLED "0" || config_error ;; esac
     case "$GAM_EN" in 1|true) fsr_set_conf SMARTDNS_GAMING_ENABLED "1" || config_error ;; 0|false) fsr_set_conf SMARTDNS_GAMING_ENABLED "0" || config_error ;; esac
@@ -2373,11 +2448,9 @@ EOF
       comss|dns-ai|geohide-eu|astracat|magicdns|dagami) fsr_set_conf SMARTDNS_AI_PROVIDER "$AI_PROV" || config_error ;;
     esac
     fsr_load_conf
-    if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
-      if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
-        printf '{"ok":false,"error":"Не удалось запустить локальный SmartDNS (проверьте наличие пакета smartdns и порт %s)"}\n' "${SMARTDNS_PORT:-5354}"
-        exit 0
-      fi
+    if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
+      printf '{"ok":false,"error":"Не удалось запустить локальный SmartDNS (проверьте наличие пакета smartdns и порт %s)"}\n' "${SMARTDNS_PORT:-5354}"
+      exit 0
     fi
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
     printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
@@ -2641,11 +2714,9 @@ EOF
         require_checkpoint_and_arm "Перед сменой порта SmartDNS ($NP)"
         fsr_set_conf SMARTDNS_PORT "$NP" || config_error
         fsr_load_conf
-        if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
-          if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
-            printf '{"ok":false,"error":"Не удалось перезапустить SmartDNS на порту %s"}\n' "$NP"
-            exit 0
-          fi
+        if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
+          printf '{"ok":false,"error":"Не удалось перезапустить SmartDNS на порту %s"}\n' "$NP"
+          exit 0
         fi
         fsr_log "SMARTDNS_PORT changed -> $NP"
         printf '{"ok":true,"service":"smartdns","port":%s,"armed":true,"arm_token":"%s"}\n' "$NP" "$_atok"

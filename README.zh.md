@@ -1,4 +1,4 @@
-# FSR v0.7.3 — Free Smart Router
+# FSR v0.7.4 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -20,6 +20,8 @@ Chrome 截图使用测试数据。 [专家模式 · D2K 引擎](docs/screenshots
 
 侧栏的**服务内存**随路由器状态一起刷新。手机上请打开“模块”。各条形的长度以占用内存最多的服务为基准。D2K 和 Opera 分别合计各自进程的内存。Telegram 通过 WARP 连接时，内存只计入 WARP。`VmRSS` 总和可能重复计算共享内存页。
 
+浏览器会在两次状态更新之间平滑滚动**路由器**图表。CPU、内存和温度分别达到 70%、75% 和 68 °C 时变为琥珀色，达到 85%、88% 和 78 °C 时变为红色。标签页隐藏或系统启用“减少动态效果”时，动画停止。测试数据展示了正常负载（[深色](docs/screenshots/router-normal-dark.png)、[浅色](docs/screenshots/router-normal-light.png)）和高负载（[深色](docs/screenshots/router-high-dark.png)、[浅色](docs/screenshots/router-high-light.png)）下的图表。
+
 进入专家模式前请阅读提示。默认选中“留在自动模式”。只有勾选复选框并确认进入，浏览器才会记住选择。查看使用测试数据的 Chrome 截图（[深色](docs/screenshots/expert-warning-dark.png)和[浅色](docs/screenshots/expert-warning-light.png)）。
 
 屏幕宽度小于 1024 像素时，[专家模式的五个标签页](docs/screenshots/expert-mobile.png)固定在模式切换器下方，可水平滑动。
@@ -39,7 +41,7 @@ Chrome 截图使用测试数据。 [专家模式 · D2K 引擎](docs/screenshots
 
 ## 快速安装
 
-通过 SSH（`root`）连接路由器并执行一条命令 —— `get.sh` 会自动更新软件包、下载 `fsr-v0.7.3.tar.gz`、校验 `SHA256SUMS`、检测型号/CPU/内存并依次安装 **D2K → SmartDNS → WARP → FSR 面板**（若已安装则原地无损更新）：
+通过 SSH（`root`）连接路由器并执行一条命令 —— `get.sh` 会自动更新软件包、下载 `fsr-v0.7.4.tar.gz`、校验 `SHA256SUMS`、检测型号/CPU/内存并依次安装 **D2K → SmartDNS → WARP → FSR 面板**（若已安装则原地无损更新）：
 
 ```sh
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
@@ -58,14 +60,14 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.
 <details>
 <summary><strong>如果路由器无法直连 GitHub（手动 / 离线安装）</strong></summary>
 
-先备份路由器配置。v0.7.3 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.7.3.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
+先备份路由器配置。v0.7.4 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.7.4.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
 
 ### Keenetic / Netcraze · Entware
 
 需要安装 Entware 并允许 root 通过 SSH 登录。示例端口为 `222`。
 
 ```sh
-scp -O -P 222 fsr-v0.7.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.7.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -74,7 +76,7 @@ ssh -p 222 root@192.168.1.1
 22.03、23.05、24.10 使用 `opkg`，25.12 使用 `apk`。需要 `procd`、`fw4` 和 `nft`。若已由外部服务管理 `usque0`，请在两次运行安装脚本时都加上 `--adopt`。
 
 ```sh
-scp -O fsr-v0.7.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.7.4.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -84,8 +86,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.7.3 && tar -xzf fsr-v0.7.3.tar.gz -C fsr-0.7.3 &&
-cd fsr-0.7.3 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.7.4 && tar -xzf fsr-v0.7.4.tar.gz -C fsr-0.7.4 &&
+cd fsr-0.7.4 && sh install.sh --dry-run
 ```
 
 检查通过后，在当前目录执行 `sh install.sh`。将 `http://192.168.1.1:8095` 的地址换成路由器 LAN 地址后访问。**面板没有密码，仅限可信局域网访问。**
@@ -141,7 +143,9 @@ D2K 为常用网站寻找直连方案。当前探测显示阶段、时间、尝�
 <details>
 <summary><strong>SmartDNS、AdGuard Home 与网站检测</strong></summary>
 
-在**专家 → DNS / SmartDNS** 中选择系统、外部或本地 DNS。FSR 自动检测外部 DNS，AdGuard Home 仍由原用户管理。本地 SmartDNS 使用独立配置并监听 `127.0.0.1:5354`，保留 `/opt/etc/smartdns` 和 `S38smartdns`。要服务整个局域网，请单独配置从 53 端口转发查询。
+在**专家 → DNS / SmartDNS** 中选择系统、外部或本地 DNS。FSR 自动检测外部 DNS，AdGuard Home 仍由原用户管理。本地 SmartDNS 使用独立配置，监听 `127.0.0.1:5354` 和 LAN 接口的 IPv4 地址，保留 `/opt/etc/smartdns` 和 `S38smartdns`。DNS 查询成功后，FSR 会自动重定向局域网内发往 UDP 和 TCP 端口 53 的普通 DNS 请求。Keenetic 使用 `FSR_DNS`，OpenWrt 使用 `inet fsr_dns`。列入 `exclude_clients.list` 的客户端跳过重定向。OpenWrt 的 dnsmasq 也会使用本地 SmartDNS，因此选择路由器作为 DNS 的例外设备仍会使用该上游。
+
+看门狗每次检查后等待 2 秒。进程退出或不再应答时，FSR 会撤销重定向并恢复原来的 DNS。检查再次成功后会恢复重定向。关闭服务、切换模式、回滚或卸载也会清除规则。若要使用路由器的 DNS，请关闭浏览器或手机中自定义的安全 DNS（DoH）。
 
 若端口 `5354` 已由其他服务占用，FSR 会切换至 `external` 模式，保留对方的进程和配置。对于自己管理的 SmartDNS，FSR 自检会向 `127.0.0.1:5354` 查询 `example.com` 的 A 记录。端口已打开却无 DNS 应答时，面板会发出警告。
 
@@ -154,6 +158,8 @@ SmartDNS 只向选定的 DoH 服务商发送 AI 查询，且不按延迟选择 I
 直连失败而 WARP 可用时，可选择**添加到 WARP**或打开 [D2K 报告草稿](docs/screenshots/probe-d2k-report.png)。提交前请核对域名。FSR 不会自动发布报告。
 
 [单站点报告](docs/screenshots/d2k-single.png) 只显示该域名、各路径的检测结果及该域名的历史记录。切换至[汇总报告](docs/screenshots/d2k-all.png) 即可查看所有记录。DNS 暂时故障时，[Opera 状态](docs/screenshots/opera-dns-cache.png) 会显示缓存地址上次解析成功的时间。若多个域名受影响，显示其中最早的时间，采用浏览器时区。解析恢复后，提示自动消失。
+
+打开草稿时，FSR 从 `d2kc.log` 和 `d2kd.log` 的末尾各读取最多 64 KiB。[日志摘录](docs/screenshots/d2k-log-report.png)最多保留所选域名及相关搜索的 24 条记录，汇总报告最多保留 28 条异常搜索记录。摘录上限为 3.5 KiB，IP 地址、MAC 地址和识别出的密钥等敏感信息会被遮蔽。发送前请检查草稿。若链接过长，请复制 Markdown 并粘贴到 GitHub。截图使用了 [D2K 第 90 号问题](https://github.com/necronicle/d2k/issues/90)中的匿名化日志片段。
 
 对于 [CS2/FACEIT](docs/screenshots/probe-cs2.png)、[Fortnite](docs/screenshots/probe-fortnite.png)、[Brawl Stars](docs/screenshots/probe-brawl-stars.png) 和 Roblox，路由器会检测 3–4 个 Web 节点。如果分组尚未走 WARP，可以一键添加。FSR 验证已知 IPv4 的路由，排除第三方 CDN。对局服务器由游戏实时分配。UDP 需要 **WARP H3** 或 **AWG**，Opera 仅支持 TCP。网页检测无法确认对局是否可用。[波斯语界面](docs/screenshots/probe-fa.png)。
 
@@ -176,7 +182,7 @@ Brawl Stars 还会检测 `https://store.supercell.com/brawlstars`。只有直连
 | LAN | `br0` · `ndmc` | `network.lan.device` / `br-lan` · DHCP · `ip neigh` |
 | 服务 | `S96fsr` · lighttpd | `/etc/init.d/fsr` · uhttpd |
 
-FSR 保留 LuCI、dnsmasq 和 fw4 配置。专用表 `inet fsr_masque` 处理 IPv4、MSS 和 NAT，可用 `nft list table inet fsr_masque` 检查。fw4 应允许 LAN 转发至隧道及已建立连接的回程流量。其他基础链仍可能丢弃数据包。
+FSR 保留 LuCI 和 fw4 的设置。本地模式下，FSR 会先将首个 dnsmasq 实例的 `server` 和 `noresolv` 保存到 `/etc/fsr/dnsmasq.before-lan`，然后临时切换上游。专用表 `inet fsr_masque` 处理 IPv4、MSS 和 NAT，可用 `nft list table inet fsr_masque` 检查。fw4 应允许 LAN 转发至隧道及已建立连接的回程流量。其他基础链仍可能丢弃数据包。
 
 FSR 根据 `/opt/d2k/`、`/tmp/d2k/live.json` 或 `/etc/init.d/d2k` 识别 D2K。只有实时文件时可监控。管理命令需要可执行的 init 脚本。OpenWrt 桥接脚本将命令转给 `S99d2k`。保留原配置、`d2ktg` 的 Telegram 支持和原生更新。
 
@@ -268,12 +274,12 @@ WARP 或 YouTube 失败或规则数为零时，自检会建议安装或启用备
 <details>
 <summary><strong>从 Git 安装、通过 SSH 升级与 usque 管理权</strong></summary>
 
-v0.7.3 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
+v0.7.4 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.7.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.3 &&
-cd /tmp/fsr-0.7.3 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.7.4 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.4 &&
+cd /tmp/fsr-0.7.4 && sh install.sh --dry-run
 ```
 
 `--dry-run` 在写文件前使用 `ip route` 和 `ip rule` 检查端口以及 190–199 路由表冲突。默认通过 HTTPS 下载 usque 并校验 SHA-256。用 `USQUE_VERSION=v1.x.y sh install.sh` 指定标签。`--allow-unverified` 会关闭此保护。使用 `--adopt` 保留外部服务的原有管理权。
@@ -296,7 +302,7 @@ FSR 更新面板、CLI 和脚本。替换 `/opt/etc/init.d/S97usque` 前会检�
 
 FSR 为自身和 usque 校验 SHA-256，需要支持 HTTPS 的 `curl`、`jq`、`sha256sum` 和支持 gzip 的 `tar` 或 `unzip`。缺少或不匹配的校验和会中止更新。文件和校验和来自同一 GitHub 发行版，未另行验证发布者签名。D2K 与 SmartDNS 使用各自的更新机制。
 
-- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.7.3/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
+- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.7.4/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
 - **D2K** 在两个平台上都使用自己的更新脚本。状态和发行说明来自 `update.json`。
 - **usque** 需要安装或在 Entware 手动接管时生成的 `$FSR_ETC/usque.owned`。FSR 根据 `checksums.txt` 校验对应架构的 ZIP，重启失败时恢复原程序。外部隧道由原管理者更新。
 - **SmartDNS** 必须已安装。FSR 比较执行 `opkg update` 和 `opkg upgrade smartdns` 或 `apk update` 和 `apk upgrade smartdns` 前后的版本。在本地模式还会执行 `smartdns-sync.sh apply` 并验证自身进程的 UDP 套接字。若存在其他实例或 OpenWrt 启用了系统 SmartDNS，请手动更新。
@@ -324,14 +330,14 @@ FSR 使用 POSIX sh、jq 和 lighttpd 或 uhttpd。面板自身约占 1.5–2 MB
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram 默认使用 WARP |
 | Full | 512+ MB | 全部模块，Telegram 可走 WARP 或 d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE 的结果来自此前实机测试。v0.7.3 使用测试数据和隔离的 Linux 网络进行验证。
+Netcraze Titan SE 的结果来自此前实机测试。v0.7.4 使用测试数据和隔离的 Linux 网络进行验证。
 
 | 组件 | 状态 |
 | --- | --- |
 | 面板、PWA、主题和 D2K | 此前已在 Netcraze Titan SE 实机测试 |
 | WARP 路由、Fail-Open、端口选择 | 此前已在 Netcraze Titan SE 实机测试 |
 | 外部 DNS、独立 SmartDNS（约 7.5 MB VmRSS） | 此前已在 Netcraze Titan SE 实机测试 |
-| 解析器、CSRF、回滚、规则和备份自动测试 | 71/71 · `sh` + `busybox sh` |
+| 解析器、CSRF、回滚、规则和备份自动测试 | 78/78 · `sh` + `busybox sh` |
 | 128/256 MB 负载 | 待实机验证 |
 | 局域网自动使用本地 DNS | 需手动设置 53 端口转发 |
 
@@ -359,7 +365,7 @@ Netcraze Titan SE 的结果来自此前实机测试。v0.7.3 使用测试数据�
 
 FSR 停止自己的服务并清理记录的路由、钩子和受管的 `S97usque`。停止或清理失败时会保留脚本以便重试。手动安装的 `opera-proxy`、外部隧道、D2K、AdGuard Home 和第三方 SmartDNS 会保留。
 
-**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.7.3.tar.gz` 和 `dist/SHA256SUMS`。
+**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.7.4.tar.gz` 和 `dist/SHA256SUMS`。
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)

@@ -72,7 +72,7 @@ procd_close_instance() { :; }
 procd_set_param() {
   echo "$*" >> /tmp/params
   if [ "$1" = pidfile ]; then
-    fsr_stop_pid "$2" panel || exit 1
+    fsr_stop_pid "$2" panel || { echo "procd fixture: previous panel did not stop" >&2; exit 1; }
     fake-panel "$2" /usr/sbin/uhttpd -h /usr/share/fsr/www </dev/null >/dev/null 2>&1 &
   fi
 }
@@ -164,18 +164,26 @@ esac
 MANAGER
   chmod 755 "$image/usr/bin/$pkg"
   # An isolated, short-lived process with the exact private command line
-  # and a matching loopback socket inode in the fixture's synthetic procfs.
+  # and matching socket inodes. There is no answering DNS server in this
+  # namespace. The installed daemon path with a successful A reply is run
+  # separately under BusyBox ash in lan-dns-integration.sh.
   cat > "$image/tmp/smartdns-fixture" <<'SMARTDNS'
 #!/bin/sh
 set -eu
 [ "$*" = "-c /etc/fsr/smartdns.conf -p /tmp/fsr-run/smartdns.pid" ]
-grep -qx 'bind 127.0.0.1:5354' "$2"
+for proto in bind bind-tcp; do
+  grep -Fxq "$proto 127.0.0.1:5354" "$2"
+  grep -Fxq "$proto 192.0.2.1:5354@br-lan" "$2"
+done
 sleep 30 </dev/null >/dev/null 2>&1 &
 pid=$!
 mkdir -p "/proc/$pid/fd"
 printf '%s\0' "$0" "$@" > "/proc/$pid/cmdline"
-ln -s 'socket:[53540]' "/proc/$pid/fd/4"
+for n in 0 1 2 3; do ln -s "socket:[5354$n]" "/proc/$pid/fd/$((4+n))"; done
 echo '0: 0100007F:14EA 00000000:0000 07 0:0 0:0 0 0 0 53540' > /proc/net/udp
+echo '1: 010200C0:14EA 00000000:0000 07 0:0 0:0 0 0 0 53541' >> /proc/net/udp
+echo '0: 0100007F:14EA 00000000:0000 0A 0:0 0:0 0 0 0 53542' > /proc/net/tcp
+echo '1: 010200C0:14EA 00000000:0000 0A 0:0 0:0 0 0 0 53543' >> /proc/net/tcp
 echo "$pid" > "$4"
 SMARTDNS
   (
@@ -239,8 +247,15 @@ DOWNLOAD
     }
   grep -qx 'MOD_SMARTDNS="1"' "$image/etc/fsr/fsr.conf" &&
     grep -qx 'SMARTDNS_MODE="local"' "$image/etc/fsr/fsr.conf" &&
-    grep -Fq 'SmartDNS запущен на 127.0.0.1:5354' "$image/tmp/result" ||
-    { cat "$image/tmp/result"; exit 1; }
+    grep -Fq 'SmartDNS запущен, перехват DNS не подтверждён' "$image/tmp/result" &&
+    grep -Fq 'SmartDNS: LAN DNS bypassed' "$image/tmp/fsr.log" &&
+    [ -s "$image/tmp/fsr-run/dns.watch" ] && [ ! -e "$image/tmp/fsr-run/dns.active" ] &&
+    [ ! -e "$image/tmp/fsr-run/dns.rules" ] && [ ! -e "$image/etc/fsr/dnsmasq.before-lan" ] || {
+      cat "$image/tmp/result"
+      grep 'SmartDNS\|smartdns-sync' "$image/tmp/fsr.log" || :
+      ls -1 "$image/tmp/fsr-run" | grep '^dns\.' || :
+      exit 1
+    }
   if [ "$#" = 0 ]; then
     [ "$(cat "$image/tmp/steps")" = "$(printf 'd2k\n%s:smartdns\nwarp' "$pkg")" ] ||
       { cat "$image/tmp/result"; cat "$image/tmp/steps"; exit 1; }
@@ -333,6 +348,11 @@ echo 'Checking optional binaries, CGI permissions and static assets'
 [ ! -e "$root/usr/bin/opera-proxy" ] && [ ! -e "$root/usr/share/fsr/bin/usque" ] || exit 1
 [ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
 [ -x "$root/usr/share/fsr/scripts/updater.sh" ]
+for helper in dns-lan.sh dnsmasq.sh smartdns-sync.sh; do
+  [ -x "$root/usr/share/fsr/scripts/$helper" ]
+  cmp "scripts/$helper" "$root/usr/share/fsr/scripts/$helper"
+done
+cmp scripts/d2k-report.sh "$root/usr/share/fsr/scripts/d2k-report.sh"
 [ -x "$root/usr/share/fsr/scripts/warp-probe.sh" ]
 [ -x "$root/usr/share/fsr/scripts/warp-country.sh" ]
 cmp www/i18n.js "$root/usr/share/fsr/www/i18n.js"
@@ -355,6 +375,53 @@ run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
 cmp "$root/tmp/before" "$root/etc/fsr/fsr.conf"
 [ ! -e "$root/etc/fsr/adopt" ]
 rmdir "$root/tmp/fsr-run/update.lock"
+# An upgrade from a panel with no LuCI helper creates two external files.
+# Force its recovery branch. Never source the failed tree while cleaning it.
+run_image /bin/sh -ec '
+  FSR_LIB=/usr/share/fsr/scripts/lib.sh
+  . "$FSR_LIB"
+  fsr_load_conf
+  . "$FSR_SCRIPTS/updater.sh"
+  . "$FSR_SCRIPTS/luci.sh"
+  fsr_luci_remove
+  rm "$FSR_SHARE/luci.sha256" "$FSR_SCRIPTS/luci.sh"
+  UPD_PREV="$FSR_RUN/prev-fsr"
+  fsr_update_lock
+  fsr_update_save_panel
+  FSR_SELF_UPDATE=1 sh /src/install.sh --adopt
+  fsr_luci_owned "$FSR_LUCI_MENU"
+  fsr_luci_owned "$FSR_LUCI_VIEW"
+  echo "touch /tmp/unexpected" > "$FSR_SCRIPTS/luci.sh"
+  touch /tmp/luci-indexcache.failed
+  fsr_update_panel_status() { echo "$1" > /tmp/recovery; }
+  fsr_update_panel_ready() { sleep 1; fsr_pid_running "$FSR_PID" panel; }
+  UPD_TAG=v9.0.0
+  if (fsr_update_recover_panel http_failed); then exit 1; fi
+  grep -qx rolled_back /tmp/recovery
+  test ! -e "$FSR_SCRIPTS/luci.sh"
+  test ! -e "$FSR_LUCI_MENU"
+  test ! -e "$FSR_LUCI_VIEW"
+  test ! -e /tmp/luci-indexcache.failed
+  test ! -e /tmp/unexpected
+  UPD_WORK="" UPD_SWAP="" UPD_DISCARD_PREV=1
+  fsr_update_cleanup
+  test ! -e "$UPD_PREV"
+  test ! -e "$FSR_RUN/update.lock"
+  # Retry through the same managed install path. The recovered service must
+  # accept TERM and its replacement must have a fresh, verified PID.
+  previous="$(cat "$FSR_PID")"
+  fsr_update_lock
+  FSR_SELF_UPDATE=1 sh /src/install.sh --adopt
+  fsr_update_unlock
+  fsr_pid_running "$FSR_PID" panel
+  test "$(cat "$FSR_PID")" != "$previous"
+  test ! -e "$FSR_RUN/update.lock"
+'
+cmp "$root/tmp/before" "$root/etc/fsr/fsr.conf"
+[ ! -e "$root/etc/fsr/adopt" ]
+cmp etc/luci/luci-app-fsr.json "$menu"
+sed 's/__FSR_PORT__/9087/g' etc/luci/fsr.js | cmp - "$view"
+echo 'PASS: emergency rollback to a pre-LuCI snapshot removes both assets and allows a clean retry'
 # A port-only refresh and a failed application upgrade must leave the
 # last good LuCI target in place, including the ownership receipt.
 run_image /bin/sh -ec '
@@ -377,7 +444,27 @@ mv "$root/usr/share/fsr/.installed" "$root/tmp/installed"
 printf 'unknown\n' > "$root/usr/share/fsr/.installed"
 if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
 mv "$root/tmp/installed" "$root/usr/share/fsr/.installed"
+# A failed DNS cleanup must preserve all recovery data for another attempt.
+mkdir -p "$root/tmp/fsr-run"
+printf 'openwrt br-lan 192.0.2.1 5354 fsr-dns-123456\n' > "$root/tmp/fsr-run/dns.rules"
+echo 'comment "fsr-dns-123456"' > "$root/tmp/lan-dns"
+cp "$root/usr/sbin/nft" "$root/tmp/nft-default"
+cat > "$root/usr/sbin/nft" <<'NFT'
+#!/bin/sh
+case "$*" in
+  'list tables') if [ -e /tmp/lan-dns ]; then echo 'table inet fsr_dns'; fi ;;
+  '-n list table inet fsr_dns') cat /tmp/lan-dns ;;
+  'delete table inet fsr_dns') [ -f /tmp/ok-dns ] && rm /tmp/lan-dns ;;
+  *) exit 1 ;;
+esac
+NFT
+if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
+[ -s "$root/tmp/fsr-run/dns.rules" ] && [ -x "$root/usr/share/fsr/scripts/smartdns-sync.sh" ] || exit 1
+touch "$root/tmp/ok-dns"
 run_image /bin/sh /usr/share/fsr/uninstall.sh
+[ ! -e "$root/tmp/lan-dns" ] && [ ! -e "$root/tmp/fsr-run/dns.rules" ] || exit 1
+mv "$root/tmp/nft-default" "$root/usr/sbin/nft"
+echo 'PASS: OpenWrt uninstall retains the DNS manager on failure and removes its own table on retry'
 [ ! -e "$menu" ] && [ ! -e "$view" ] && [ ! -e "$root/tmp/luci-indexcache.remove" ] || exit 1
 [ -f "$root/tmp/luci-other" ] || exit 1
 rmdir "${menu%/*}" "${view%/*}"
@@ -573,6 +660,7 @@ failed_removal() {
   done
   mv "$root/tmp/control" "$control"
 }
+failed_removal opt/share/fsr/scripts/smartdns-sync.sh
 failed_removal opt/etc/init.d/S96fsr
 failed_removal opt/share/fsr/scripts/routes-sync.sh
 run_image /bin/sh /opt/share/fsr/uninstall.sh --with-usque
