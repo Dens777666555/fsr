@@ -1886,7 +1886,8 @@ function probeFixture(lang, post, real=false) {
     lastStatus:{usque:{up:true},opera:{installed:true}}, transportBusy:"", operaVerified:null, SC_ICONS:{},
     setTimeout, clearTimeout, AbortController, toast(){}, poll(){}, requestError:()=>t("addError"),
     renderSiteProbe:r=>singles.push(r), esc:s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")};
-  vm.runInNewContext(panelPart("const siteServices =", real ? "window.applyProbeWarp =" : "function renderSiteProbe"), env);
+  vm.runInNewContext(panelPart("const STEP_NAMES", "const TITLES") +
+    panelPart("const siteServices =", real ? "window.applyProbeWarp =" : "function renderSiteProbe"), env);
   env.window.openProbeModal();
   const run = value => { $("probeDomainInp").value=value; return env.window.runSiteProbe(); };
   return {...env, run, singles, result:()=>$("probeResultBox").innerHTML};
@@ -2480,6 +2481,72 @@ test("Fortnite is sequential, reports partial failures and only writes confirmed
   await p.addServiceDomains();
   assert.deepEqual(writes,[{list:"custom",group:"Fortnite",verify_warp:true,text:[domains[0],domains[2]].join("\n")}]);
   assert.ok(p.result().includes(p.t("svcSaved",2,1,1)));
+});
+
+test("active D2K makes a direct timeout provisional, with retry first and only a verified HTTP 200 WARP alternative", async()=>{
+  const domain="example.org";
+  const active={d2k_searching:true, d2k_step:4, d2k_phase:"<img onerror=alert(1)>", action:"d2k_searching"};
+  for(const lang of languages) {
+    let result=siteSample(domain,active);
+    result.checks[1].timed_out=true;
+    const calls=[];
+    const p=probeFixture(lang,async(a,b)=>{calls.push([a,b.domain]);return result;},true);
+    await p.run(domain);
+    const output=p.result();
+    for(const key of ["probeSearching","probeSearchTitle","probeSearchHint","plans","probeRetry","addWarp"]) {
+      assert.notEqual(p.t(key),key);
+      assert.ok(output.includes(p.t(key)),lang+" "+key);
+    }
+    assert.equal(load(lang).root.dir,["ar","fa"].includes(lang)?"rtl":"ltr");
+    assert.match(output,/class="btn btn-primary" data-act="probe_retry"/);
+    assert.match(output,/class="btn" data-act="probe_warp"/);
+    assert.ok(output.indexOf("probe_retry") < output.indexOf("probe_warp"));
+    assert.doesNotMatch(output,/sc-ico fail|extra\.example|<img|d2k_report|probe_geo/);
+    assert.ok(!output.includes(p.t("svcNoReply")));
+    result=siteSample(domain,{...active,direct:"ok",code:"200",action:"ok",title:"HTTP 200"});
+    await p.window.runSiteProbe();
+    assert.deepEqual(calls,[["probe_site",domain],["probe_site",domain]]);
+    assert.doesNotMatch(p.result(),/probe_retry|probe_warp/);
+    assert.ok(!p.result().includes(p.t("probeSearching")));
+    for(const opts of [{exit:"206"},{exit:"302"},{warp:"skip"},{warp:"fail"},{warp_geoblock:true},
+      {warp_routed:true},{in_warp:true},{in_geo:true}]) {
+      result=siteSample(domain,{...active,...opts});
+      await p.run(domain);
+      assert.match(p.result(),/probe_retry/);
+      assert.doesNotMatch(p.result(),/probe_warp/);
+    }
+    for(const opts of [{d2k_searching:"true"},{d2k_searching:false},{direct:"skip"},{dns:"fail"},
+      {direct:"warn",code:"403"},{direct:"warn",code:"503"}]){
+      assert.ok(!p.serviceResult(domain,siteSample(domain,{...active,...opts})).searching);
+    }
+  }
+  assert.equal(load("ru").t("probeRetry"),"Проверить ещё раз");
+  assert.match(html,/act === "probe_retry".*window\.runSiteProbe/);
+});
+
+test("service and UDP batches wait for D2K per domain and omit pending hosts from bulk changes in all five languages", async()=>{
+  for(const lang of languages) {
+    let mixed=false;
+    const writes=[];
+    const p=probeFixture(lang,async(a,b)=>{
+      if(a==="probe_site") return siteSample(b.domain,{d2k_searching:!mixed || b.domain.startsWith("store.")});
+      writes.push([a,b.text]);
+      return {ok:true,added:2,skipped:0,errors:0};
+    },true);
+    await p.run("Telegram");
+    assert.equal(p.result().split("<td class=\"warn\">"+p.t("probeSearchTitle")+"</td>").length-1,3);
+    assert.ok(p.result().includes(p.t("probeBatchSearch")));
+    assert.ok(!p.result().includes(p.t("svcNoReply")) && !p.result().includes(p.t("svcHealthy")));
+    assert.match(p.result(),/probe_retry/);
+    assert.doesNotMatch(p.result(),/probe_add_service|via-warp|class="fail"/);
+    await p.addServiceDomains();
+    assert.deepEqual(writes,[]);
+    mixed=true;
+    await p.run("brawl");
+    assert.ok(p.result().includes(p.t("probeSearchTitle")));
+    await p.addServiceDomains();
+    assert.deepEqual(writes,[["bulk_add","supercell.com\nid.supercell.com"]]);
+  }
 });
 
 test("service recommendations distinguish region, DNS, refusals, unknown paths and already routed hosts", () => {

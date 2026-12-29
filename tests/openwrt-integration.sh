@@ -89,12 +89,16 @@ curl() (
     esac
     shift
   done
+  if [ "$direct" = direct ] && [ -f "$FSR_RUN/search-start" ]; then
+    cp "$FSR_RUN/search-start" "$FSR_RUN/../traffic/live.json"
+  fi
   if [ "$direct" = opera ]; then touch "$FSR_RUN/used-opera"; fi
   case "$file" in
     "$FSR_RUN"/probe.*) cat "$FSR_RUN/$direct.body" > "$file" ;;
     /dev/null) ;;
     *) exit 1 ;;
   esac
+  if [ "$direct" = direct ] && [ -f "$FSR_RUN/direct.silent" ]; then exit 28; fi
   printf '%s 0.02 2500' "$(cat "$FSR_RUN/$direct")"
   if [ -f "$FSR_RUN/$direct.rc" ]; then exit "$(cat "$FSR_RUN/$direct.rc")"; fi
 )
@@ -115,6 +119,28 @@ for code in 500 502 503 504 599; do
     .checks[1].status=="warn" and .checks[2].status=="skip" and (.possible_geoblock|not)' "$box/json" >/dev/null
 done
 [ "$(wc -l < "$FSR_RUN/bounded-dns")" -eq 5 ]
+# Only the direct request creates the first live search. The response must
+# contain measurements, but cannot present a transient timeout as a verdict.
+printf '%s\n' '{"searches":[{"target":"CDN.Example.org","phase":"выводим план"}]}' > "$FSR_RUN/search-start"
+echo 28 > "$FSR_RUN/direct.rc"
+probe 000 '' 200
+jq -e '.d2k_searching == true and .d2k_phase=="выводим план" and .d2k_step==4 and
+  .action=="d2k_searching" and .checks[1].http_code=="000" and .checks[1].timed_out and
+  .checks[2].http_code=="200" and (.possible_geoblock|not)' "$box/json" >/dev/null
+rm "$FSR_RUN/search-start" "$FSR_RUN/direct.rc"
+probe 200 'direct' 200
+jq -e '.d2k_searching and .action=="ok" and .checks[1].status=="ok"' "$box/json" >/dev/null
+printf '%s\n' '{"active_searches":[{"domain":"example.org","step":3}]}' > "$box/traffic/live.json"
+touch "$FSR_RUN/direct.silent"
+probe 000 ''
+jq -e '.d2k_searching and .d2k_step==3 and .action=="d2k_searching" and
+  .checks[1].http_code=="000" and .checks[1].timed_out and .checks[2].status=="skip"' "$box/json" >/dev/null
+rm "$FSR_RUN/direct.silent"
+printf '%s\n' '{"searches":[{"target":"example.org","phase":"Подтверждено"},{"target":"notexample.org"}]}' > "$box/traffic/live.json"
+probe 000 '' 200
+jq -e '.d2k_searching == false and .d2k_step==null and .d2k_phase==null and .action=="warp"' "$box/json" >/dev/null
+rm "$box/traffic/live.json"
+echo 'PASS: probe_site detects D2K triggered by direct curl and preserves real replies and completed verdicts'
 touch "$FSR_RUN/partial-dns"
 probe 200 'partial'
 jq -e '.action=="dns" and .checks[0].status=="fail"' "$box/json" >/dev/null

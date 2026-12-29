@@ -337,7 +337,7 @@ Netcraze Titan SE results come from earlier field tests. The v0.7.4 checks use f
 | Panel, PWA, themes and D2K | Previously tested on Netcraze Titan SE |
 | WARP routing, Fail-Open, port selection | Previously tested on Netcraze Titan SE |
 | External DNS, isolated SmartDNS (~7.5 MB VmRSS) | Previously tested on Netcraze Titan SE |
-| Parser, CSRF, rollback, policy and backup tests | 77/77 · `sh` + `busybox sh` |
+| Parser, CSRF, rollback, policy and backup tests | 78/78 · `sh` + `busybox sh` |
 | Load on 128/256 MB | Field testing pending |
 | Automatic local DNS for all LAN clients | Configure port 53 forwarding manually |
 

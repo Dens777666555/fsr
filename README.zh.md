@@ -337,7 +337,7 @@ Netcraze Titan SE 的结果来自此前实机测试。v0.7.4 使用测试数据�
 | 面板、PWA、主题和 D2K | 此前已在 Netcraze Titan SE 实机测试 |
 | WARP 路由、Fail-Open、端口选择 | 此前已在 Netcraze Titan SE 实机测试 |
 | 外部 DNS、独立 SmartDNS（约 7.5 MB VmRSS） | 此前已在 Netcraze Titan SE 实机测试 |
-| 解析器、CSRF、回滚、规则和备份自动测试 | 77/77 · `sh` + `busybox sh` |
+| 解析器、CSRF、回滚、规则和备份自动测试 | 78/78 · `sh` + `busybox sh` |
 | 128/256 MB 负载 | 待实机验证 |
 | 局域网自动使用本地 DNS | 需手动设置 53 端口转发 |
 

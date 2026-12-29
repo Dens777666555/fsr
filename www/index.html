@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · WARP</title>
-  <script src="/i18n.js?v=18"></script>
+  <script src="/i18n.js?v=19"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -1187,6 +1187,8 @@
     .geo-action > div { flex:1 1 280px; min-width:0; }
     .geo-action p { margin:4px 0 0; }
     .geo-action .btn { white-space:normal; overflow-wrap:anywhere; max-width:100%; justify-content:center; }
+    .probe-search > div { flex-basis:100%; }
+    .probe-search strong { color:var(--warn); }
     .geo-action.ok { color:var(--ok); }
     .geo-action .fail { color:var(--danger); }
     .geo-action .btn:disabled { opacity:.65; }
@@ -6943,6 +6945,15 @@
           domain.split(".").every(part=>part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"));
         const listed = r.in_warp === true, inGeo = r.in_geo === true;
         const routed = r.warp_routed === true || (r.warp_routed == null && listed);
+        // A direct timeout is provisional while D2K is working on this host.
+        // Keep it out of every automatic suggestion, including UDP game groups.
+        if (r.d2k_searching === true && dns.status === "ok" && direct.status === "fail" &&
+            (direct.http_code === "000" || (!direct.http_code && direct.timed_out === true))) {
+          const optionalWarp = safe && !inGeo && !routed && r.in_warp === false &&
+            warp.status === "ok" && warp.http_code === "200" && !warp.timed_out && !r.warp_geoblock;
+          return {domain, dns, direct, warp, d2k, opera, inGeo, listed, routed, optionalWarp,
+            verdict:"probeSearchTitle", searching:true, eligible:false, geo:false, gameTarget:false};
+        }
         const geo = safe && !inGeo && blocked(direct) && blocked(warp) && success(opera) && !r.opera_geoblock;
         const eligible = safe && !inGeo && !routed && r.in_warp === false && r.action === "warp" &&
           success(warp) && !r.warp_geoblock && (blocked(direct) ||
@@ -6967,7 +6978,8 @@
         return {domain, dns, direct, warp, d2k, opera, verdict, eligible, geo, operaDenied, inGeo, listed, routed,
           neutral, gameTarget:safe && !geo && !inGeo && !routed};
       }
-      function serviceCell(label, check, d2k, neutral) {
+      function serviceCell(label, check, d2k, neutral, searching) {
+        if (searching) return `<td data-col="${esc(label)}" class="warn" title="${esc(t("probeSearching"))}">… D2K</td>`;
         if (!check) return `<td data-col="${esc(label)}">—</td>`;
         const code = /^[1-5]\d\d$/.test(check.http_code) ? "HTTP " + check.http_code : "";
         const state = neutral ? "neutral" : check.status === "ok" && /^HTTP [45]/.test(code) ? "warn" : check.status;
@@ -6997,6 +7009,17 @@
         return "";
       }
 
+      function searchAdvice(row) {
+        // Offer only this host, never unverified CDN suggestions from the response.
+        const warp = row?.optionalWarp ? `<button type="button" class="btn" data-act="probe_warp"
+          data-v1="${esc(row.domain)}" data-v2="${esc(t("probeSearching"))}"${siteSaving || lastStatus?.rollback_armed ? " disabled" : ""}>${esc(t("addWarp"))}</button>` : "";
+        return `<div class="geo-action probe-search" role="status">
+          <div><strong>${esc(t("probeSearchTitle"))}</strong>
+            <p class="probe-note">${esc(t(row ? "probeSearchHint" : "probeBatchSearch"))}</p></div>
+          <button type="button" class="btn btn-primary" data-act="probe_retry">${esc(t("probeRetry"))}</button>${warp}
+        </div>`;
+      }
+
       function serviceAdvice(run) {
         const {rows, saved, service} = run;
         const udp = service.udp ? `<p class="probe-note">${esc(t("svcUdp"))}</p>` : "";
@@ -7005,6 +7028,8 @@
         if (geo && !run.geo?.saved) return geo + udp;
         const count = serviceTargets(run).length;
         const has = key => rows.some(r => r.verdict === key);
+        const searching = rows.some(row => row.searching);
+        if (searching && !count && !saved) return geo + searchAdvice() + udp;
         let note, tone = "", button = "";
         if (saved) {
           ({text:note, tone} = serviceSaveMessage(saved));
@@ -7015,6 +7040,7 @@
         } else if (count) {
           const block = warpGroupBlock(service.udp);
           note = block || (service.udp ? t("gameGroup",service.name,count) : t("svcBetter",count,rows.length));
+          if (searching) note += " " + t("probeBatchSearch");
           if (has("checkError") || has("dnsProblem")) note += " " + t(has("checkError") ? "svcRetry" : "svcDnsHint");
           const label = run.saving ? t("adding") : service.udp ? t("gameEnable",service.name) : t("addWarp");
           button = `<button type="button" class="btn btn-primary" data-act="probe_add_service"${siteSaving || run.saving || block || lastStatus?.rollback_armed ? " disabled" : ""}>${esc(label)}</button>`;
@@ -7048,7 +7074,7 @@
             row?.listed && row.verdict !== "inWarp" ? ` · ${esc(t("svcListed"))}` : "";
           return `<tr class="${kind}">
             <th scope="row"><bdi dir="ltr">${esc(domain)}</bdi></th>
-            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k,row?.neutral)}${serviceCell(cols[3],row?.warp,null,row?.neutral)}
+            ${serviceCell(cols[1],row?.dns)}${serviceCell(cols[2],row?.direct,row?.d2k,row?.neutral,row?.searching)}${serviceCell(cols[3],row?.warp,null,row?.neutral)}
             ${withOpera ? serviceCell("Opera",row?.opera,null,row?.neutral) : ""}
             <td class="${tone}">${esc(label)}${route}</td></tr>`;
         }).join("");
@@ -7203,7 +7229,7 @@
         if (matches.length > 1) { toast(t("svcChoose")); input.focus(); return; }
         const service = matches[0];
         if (service) input.value = service.name;
-        const run = siteRun = {value, service, rows:[], pending:true};
+        const run = siteRun = {value, service, batch, rows:[], pending:true};
         showSiteProbe();
         if (service) $("probeProgress").focus({preventScroll:true});
         else input.focus();
@@ -7264,19 +7290,27 @@
         };
         const measured = serviceResult(r.domain,r);
         const rows = (r.checks || []).map((c) => {
-          const state = measured.neutral && ["direct","warp","opera"].includes(c.id) ? "neutral" : c.status;
+          const waiting = measured.searching && (c.id === "direct" || c.id === "d2k");
+          const state = waiting ? "warn" : measured.neutral && ["direct","warp","opera"].includes(c.id) ? "neutral" : c.status;
+          const step = r.d2k_step;
+          if (waiting && c.id === "d2k" && !(Number.isInteger(step) && step > 0 && step < 6)) return "";
+          const detail = waiting ? t(c.id === "direct" ? "probeSearching" : STEP_NAMES[step]) : message(c.detail);
           return `
           <div class="sc-row ${esc(state)}">
-            <span class="sc-ico ${esc(state)}">${state === "neutral" ? "·" : SC_ICONS[state] || "–"}</span>
+            <span class="sc-ico ${esc(state)}">${waiting ? "…" : state === "neutral" ? "·" : SC_ICONS[state] || "–"}</span>
             <div class="sc-body">
               <div class="sc-line1">
                 <span class="sc-name" style="font-size:13.5px;">${esc(c.id === "opera" ? t("geoOperaCheck") : message(c.title))}</span>
-                <span class="sc-detail" style="font-size:12.5px;font-weight:600;color:inherit;">${esc(message(c.detail))}</span>
+                <span class="sc-detail" style="font-size:12.5px;font-weight:600;color:${waiting ? "var(--warn)" : "inherit"};">${esc(detail)}</span>
               </div>
-              ${PROBE_EXPLAIN[c.id] ? `<div class="sc-what" style="font-size:12px;opacity:0.95;margin-top:3px;">${PROBE_EXPLAIN[c.id]}</div>` : ''}
+              ${!waiting && PROBE_EXPLAIN[c.id] ? `<div class="sc-what" style="font-size:12px;opacity:0.95;margin-top:3px;">${PROBE_EXPLAIN[c.id]}</div>` : ''}
             </div>
           </div>`;
         }).join("");
+        if (measured.searching) {
+          box.innerHTML = rows + searchAdvice(measured);
+          return;
+        }
         if (measured.neutral) {
           box.innerHTML = rows + `<div class="geo-action" role="status"><div><strong>${esc(t(measured.verdict))}</strong>
             <p class="probe-note">${esc(t(measured.verdict+"Hint"))}</p></div></div>`;
@@ -7656,6 +7690,7 @@
         else if (act === "probe_site") window.openProbeModal();
         else if (act === "probe_close") window.closeProbeModal();
         else if (act === "probe_reset") resetSiteProbe();
+        else if (act === "probe_retry" && siteRun && !btn.disabled) window.runSiteProbe(siteRun.batch);
         else if (act === "probe_add_service") addServiceDomains();
         else if (act === "save_geo" && !btn.disabled) window.savePreset("geo_exit");
         else if (act === "probe_geo" && !btn.disabled) applyGeoExit();

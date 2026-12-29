@@ -1641,10 +1641,55 @@ if (
   fsr_d2k_present && [ "$(fsr_d2k_controller)" = "$root/etc/init.d/d2k" ]
 ); then ok "OpenWrt D2K discovery via service, live data or installation"; else fail "OpenWrt D2K discovery"; fi
 
+# Execute the real probe's live-data reader with a fixed clock, including
+# searches outside the dashboard's ten visible rows.
+sed -n '/^D2K_PHASE_JQ=/,/^}/p; /^site_d2k_state() {/,/^}/p' \
+  "$ROOT_DIR/www/cgi-bin/api.cgi" | sed 's|/tmp/d2k/live.json|"$TMP_TEST/live.json"|g' > "$TMP_TEST/d2k-site.sh"
+if (
+  . "$TMP_TEST/d2k-site.sh"
+  fsr_d2k_live() { [ -s "$TMP_TEST/live.json" ]; }
+  date() { if [ "$1" = -r ]; then echo "$modified"; else echo 1000; fi; }
+  jq() { "$TEST_JQ" $binary "$@"; }
+  binary=""
+  if "$TEST_JQ" -bn true >/dev/null 2>&1; then binary=-b; fi
+  modified=999
+  DOM=www.example.org
+  jq -n '{searches:([range(12) | {target:"other.example.org"}] +
+    [{target:"*.Example.ORG.", phase:"распознаём поток"},
+     {target:"WWW.example.org", phase:"Проверяем план"}]),
+    boxes:[{bindings:[{target:"www.example.org"}],signals:[{human:"tcp16"}]}]}' > "$TMP_TEST/live.json"
+  site_d2k_state
+  printf '%s\n' "$D2K_SEARCH" | jq -e '.step==5 and .phase=="Проверяем план"' >/dev/null || exit 1
+  [ "$D2K_ST:$D2K_CUT16" = warn:1 ] || exit 1
+  for data in '{"searches":[{"target":"Example.Org."}]}' \
+    '{"active_searches":[{"domain":"api.WWW.example.org","step":3}]}' \
+    '{"active_searches":["www.example.org"]}' '{"active_searches":{"example.org":{"step":2}}}'; do
+    printf '%s\n' "$data" > "$TMP_TEST/live.json"
+    site_d2k_state
+    [ "$D2K_SEARCH" != null ] || exit 1
+  done
+  modified=940
+  site_d2k_state
+  [ "$D2K_SEARCH" = null ] || exit 1
+  modified=999
+  for data in '{' '{}' '{"searches":["www.example.org"]} {}' \
+    '{"active_searches":["notwww.example.org","www.example.org.evil","other.example.org","org","/x.www.example.org"]}' \
+    '{"active_searches":[],"searches":[{"target":"www.example.org"}]}' \
+    '{"searches":[{"target":"www.example.org","active":false},{"target":"example.org","phase":"подтверждено"},{"target":"example.org","step":6},{"target":"example.org","phase":"В очереди"}]}'; do
+    printf '%s\n' "$data" > "$TMP_TEST/live.json"
+    site_d2k_state
+    [ "$D2K_SEARCH" = null ] || exit 1
+  done
+  rm -f "$TMP_TEST/live.json"
+  site_d2k_state
+  [ "$D2K_SEARCH:$D2K_ST" = null:skip ]
+); then ok "probe_site d2k_searching: active exact, parent and child only, fresh phases and box signals"; else fail "probe_site d2k_searching"; fi
+
 # Run the status block itself, including its defaults. No services or router files.
 sed -n '/^  D2K_DEFAULT=/,/^  \[ -n "\$D2K_JSON" \] || D2K_JSON=/p' \
   "$ROOT_DIR/www/cgi-bin/api.cgi" | sed 's|/tmp/d2k/live.json|"$TMP_TEST/live.json"|g' > "$TMP_TEST/d2k-status.sh"
 d2k_snapshot() (
+  . "$TMP_TEST/d2k-site.sh"
   jq() { "$TEST_JQ" "$@"; }
   cat > "$TMP_TEST/live.json" || exit 1
   fsr_d2k_live() { [ -s "$TMP_TEST/live.json" ]; }
