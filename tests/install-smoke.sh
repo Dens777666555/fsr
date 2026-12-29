@@ -133,6 +133,14 @@ clean_stack() (
   printf '%s\n' "$1" > "$image/etc/openwrt_release"
   pkg="$2"
   shift 2
+  if [ "$pkg" = apk ]; then
+    mkdir -p "$image/usr/share/luci/menu.d" "$image/www/luci-static/resources/view"
+    if [ "$#" != 0 ]; then
+      echo foreign > "$image/tmp/foreign"
+      ln -s /tmp/foreign "$image/www/luci-static/resources/view/fsr.js"
+      echo foreign > "$image/usr/share/luci/menu.d/luci-app-fsr.json"
+    fi
+  fi
   cp -L "$(command -v jq)" "$image/usr/sbin/jq"
   ldd "$(command -v jq)" | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' |
     while IFS= read -r dep; do
@@ -242,6 +250,16 @@ DOWNLOAD
     grep -qx 'MOD_D2K="0"' "$image/etc/fsr/fsr.conf"
     [ "$(cat "$image/tmp/steps")" = "$(printf '%s:smartdns\nwarp' "$pkg")" ] || exit 1
   fi
+  if [ "$pkg" = opkg ]; then
+    [ ! -e "$image/usr/share/luci" ] && [ ! -e "$image/www" ] && [ ! -e "$image/usr/share/fsr/luci" ] || exit 1
+  elif [ "$#" = 0 ]; then
+    grep -Fq ':8095' "$image/www/luci-static/resources/view/fsr.js"
+    cmp etc/luci/luci-app-fsr.json "$image/usr/share/luci/menu.d/luci-app-fsr.json"
+  else
+    grep -qx foreign "$image/tmp/foreign"
+    grep -qx foreign "$image/usr/share/luci/menu.d/luci-app-fsr.json"
+    [ -L "$image/www/luci-static/resources/view/fsr.js" ] && [ ! -e "$image/usr/share/fsr/luci.sha256" ] || exit 1
+  fi
   echo "PASS: OpenWrt $pkg clean installation $*"
 )
 clean_stack 23.05 opkg
@@ -287,8 +305,18 @@ run_image /bin/sh /src/install.sh --adopt --dry-run | grep -Fq '5354 занят'
 # A non-FSR listener, even on a wildcard bind, makes this an external setup.
 printf '0: 00000000:14EA 00000000:0000 07 0:0 0:0 0 0 0 9731\n' > "$root/proc/net/udp"
 run_image /bin/sh /src/install.sh --adopt --dry-run | grep -Fq '5354 занят'
+# Only a complete LuCI installation gets a menu. Inventory must be read-only.
+menu="$root/usr/share/luci/menu.d/luci-app-fsr.json"
+view="$root/www/luci-static/resources/view/fsr.js"
+mkdir -p "${menu%/*}" "${view%/*}"
+touch "$root/tmp/luci-indexcache" "$root/tmp/luci-indexcache.1" "$root/tmp/luci-other"
+run_image /bin/sh /src/install.sh --adopt --dry-run >/dev/null
+[ ! -e "$menu" ] && [ ! -e "$view" ] && [ -f "$root/tmp/luci-indexcache" ] || exit 1
 [ ! -e "$root/etc/fsr/backup" ] || exit 1
 run_image /bin/sh /src/install.sh --adopt
+jq -e '.["admin/services/fsr"] | .title=="FSR" and .action=={"type":"view","path":"fsr"}' "$menu" >/dev/null
+sed 's/__FSR_PORT__/8095/g' etc/luci/fsr.js | cmp - "$view"
+[ ! -e "$root/tmp/luci-indexcache" ] && [ ! -e "$root/tmp/luci-indexcache.1" ] && [ -f "$root/tmp/luci-other" ] || exit 1
 grep -qx 'SMARTDNS_MODE="external"' "$root/etc/fsr/fsr.conf"
 grep -qx 'MOD_SMARTDNS="0"' "$root/etc/fsr/fsr.conf"
 grep -q '9731' "$root/proc/net/udp"
@@ -312,7 +340,11 @@ printf 'owner\n' > "$root/usr/bin/opera-proxy"
 [ -f "$root/etc/fsr/presets/geo_exit.list" ]
 echo store.supercell.com > "$root/etc/fsr/presets/geo_exit.list"
 printf '192.0.2.78\n' > "$root/etc/fsr/presets/custom.list"
+run_image /bin/sh -ec 'FSR_LIB=/usr/share/fsr/scripts/lib.sh; . "$FSR_LIB"; fsr_set_conf FSR_PORT 9087'
+touch "$root/tmp/luci-indexcache.port"
 run_image /bin/sh /src/install.sh
+sed 's/__FSR_PORT__/9087/g' etc/luci/fsr.js | cmp - "$view"
+[ ! -e "$root/tmp/luci-indexcache.port" ] || exit 1
 grep -q '192.0.2.78' "$root/etc/fsr/presets/custom.list"
 grep -qx store.supercell.com "$root/etc/fsr/presets/geo_exit.list"
 # A panel update passes --adopt even on a managed installation. Do not change ownership.
@@ -323,11 +355,33 @@ run_image /bin/sh -c 'FSR_SELF_UPDATE=1 sh /src/install.sh --adopt'
 cmp "$root/tmp/before" "$root/etc/fsr/fsr.conf"
 [ ! -e "$root/etc/fsr/adopt" ]
 rmdir "$root/tmp/fsr-run/update.lock"
+# A port-only refresh and a failed application upgrade must leave the
+# last good LuCI target in place, including the ownership receipt.
+run_image /bin/sh -ec '
+  FSR_LIB=/usr/share/fsr/scripts/lib.sh
+  . "$FSR_LIB"
+  fsr_load_conf
+  . "$FSR_SCRIPTS/luci.sh"
+  . "$FSR_SCRIPTS/updater.sh"
+  UPD_PREV="$FSR_RUN/prev-fsr"
+  fsr_update_save_panel
+  fsr_luci_sync 9567
+  grep -Fq ":9567" "$FSR_LUCI_VIEW"
+  fsr_update_restore_panel
+  fsr_luci_owned "$FSR_LUCI_VIEW"
+  fsr_luci_owned "$FSR_LUCI_MENU"
+'
+grep -Fq ':9087' "$view"
+touch "$root/tmp/luci-indexcache.remove"
 mv "$root/usr/share/fsr/.installed" "$root/tmp/installed"
 printf 'unknown\n' > "$root/usr/share/fsr/.installed"
 if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
 mv "$root/tmp/installed" "$root/usr/share/fsr/.installed"
 run_image /bin/sh /usr/share/fsr/uninstall.sh
+[ ! -e "$menu" ] && [ ! -e "$view" ] && [ ! -e "$root/tmp/luci-indexcache.remove" ] || exit 1
+[ -f "$root/tmp/luci-other" ] || exit 1
+rmdir "${menu%/*}" "${view%/*}"
+echo 'PASS: LuCI menu, configured port, cache invalidation, program rollback and uninstall'
 [ ! -e "$root/etc/fsr" ] && [ ! -e "$root/usr/share/fsr" ] && [ ! -e "$root/etc/init.d/fsr" ] || exit 1
 grep -q '^disable' "$root/tmp/params"
 for foreign in etc/config/uhttpd etc/config/firewall usr/bin/opera-proxy; do
@@ -408,6 +462,7 @@ mv "$root/etc/fsr/backup/initial/fsr.conf" "$root/tmp/initial.orig"
 if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
 mv "$root/tmp/initial.orig" "$root/etc/fsr/backup/initial/fsr.conf"
 # Intact initial snapshot allows clean resumption and stays untouched.
+touch "$root/tmp/luci-indexcache.untouched"
 run_image /bin/sh /src/install.sh --adopt
 cmp "$root/tmp/initial.saved" "$root/etc/fsr/backup/initial/fsr.conf"
 grep -qx 'MOD_D2K="1"' "$root/etc/fsr/fsr.conf"
@@ -415,6 +470,8 @@ run_image /bin/sh /src/install.sh --adopt
 [ "$(cat "$root/tmp/apk.calls")" = "$(printf 'update\nadd ca-bundle\nupdate\nadd ca-bundle')" ]
 run_image /bin/sh /usr/share/fsr/uninstall.sh
 [ ! -e "$root/tmp/unexpected" ] && [ -x "$root/etc/init.d/d2k" ] || exit 1
+[ ! -e "${menu%/*}" ] && [ ! -e "${view%/*}" ] && [ -f "$root/tmp/luci-indexcache.untouched" ] || exit 1
+echo 'PASS: OpenWrt apk without LuCI leaves both directories and cache untouched'
 grep -qx 'MODE=apply' "$root/opt/d2k/config"
 rm "$root/etc/init.d/d2k" "$root/opt/d2k/config" "$root/usr/bin/apk"
 rmdir "$root/opt/d2k"
@@ -422,6 +479,7 @@ echo 'PASS: OpenWrt apk respects inventory, dry run, backup and existing D2K'
 
 # Reuse the same BusyBox image with Entware instead. No network or real daemons.
 rm -f "$root/usr/sbin/iptables" "$root/etc/openwrt_release" "$root/usr/sbin/curl" "$root/usr/sbin/jq"
+mkdir -p "${menu%/*}" "${view%/*}"
 printf '#!/bin/sh\necho "$*" >> /tmp/iptables-calls\nexit 1\n' > "$root/usr/sbin/iptables"
 chmod 755 "$root/usr/sbin/iptables"
 mkdir -p "$root/opt/etc/init.d" "$root/opt/sbin" "$root/opt/bin" "$root/opt/etc/ndm/netfilter.d"
@@ -518,6 +576,8 @@ failed_removal() {
 failed_removal opt/etc/init.d/S96fsr
 failed_removal opt/share/fsr/scripts/routes-sync.sh
 run_image /bin/sh /opt/share/fsr/uninstall.sh --with-usque
+[ ! -e "$menu" ] && [ ! -e "$view" ] && [ -f "$root/tmp/luci-indexcache.untouched" ] || exit 1
+echo 'PASS: Entware ignores LuCI paths'
 cmp "$root/tmp/foreign" "$root/opt/etc/init.d/S97usque"
 cmp "$root/tmp/foreign" "$root/opt/sbin/usque"
 grep -qx '{"owner":"external"}' "$root/opt/etc/usque/config.json"

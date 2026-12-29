@@ -78,6 +78,10 @@ for _pass in 1 2 3 4; do
 done
 
 if [ "$FSR_PLATFORM" = openwrt ]; then
+  if [ -f "$FSR_SHARE/luci.sha256" ]; then
+    . "$FSR_SCRIPTS/luci.sh"
+    fsr_luci_remove || die "Не удалось удалить пункт FSR из LuCI."
+  fi
   "$FSR_INIT" disable || die "Не удалось отключить автозапуск FSR."
   rm -f /etc/init.d/fsr /usr/bin/fsr
   if [ "$owned" = 0 ] && { [ -e /usr/share/fsr/bin/usque ] || [ -e /etc/fsr/usque ]; }; then

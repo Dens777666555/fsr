@@ -773,6 +773,49 @@ test("A private WireGuard file stays local until POST, with no late reads after 
   }
 });
 
+test("LuCI embeds HTTP only and opens the configured panel safely in all five languages", () => {
+  const menu = JSON.parse(read("etc/luci/luci-app-fsr.json"));
+  assert.deepEqual(menu["admin/services/fsr"], { title: "FSR", action: { type: "view", path: "fsr" } });
+  const js = read("etc/luci/fsr.js").replace("__FSR_PORT__", "9087");
+  const labels = new Set();
+  for (const lang of languages) {
+    const url = "http://[fd00::1]:9087";
+    function render(protocol) {
+      const page = vm.runInNewContext("(function(){\n" + js + "\n})()", {
+        view: { extend: value => value },
+        E: (tag, attrs, children) => ({ tag, attrs, children }),
+        window: { location: { hostname: "[fd00::1]", protocol } },
+        document: { documentElement: { lang: lang === "fa" ? "" : lang + "-test" } },
+        navigator: { language: "fa-IR" }
+      });
+      for (const key of ["handleSave", "handleSaveApply", "handleReset"]) assert.equal(page[key], null);
+      const root = page.render();
+      assert.equal(root.attrs.lang, lang);
+      assert.equal(root.attrs.dir, ["ar", "fa"].includes(lang) ? "rtl" : "ltr");
+      return root.children;
+    }
+    const [bar, frame] = render("http:");
+    assert.equal(frame.tag, "iframe");
+    assert.equal(frame.attrs.src, url + "/");
+    assert.equal(frame.attrs.referrerpolicy, "no-referrer");
+    assert.match(frame.attrs.style, /width: 100%; height: calc\(100vh - 110px\); min-height: 650px; border: none/);
+    const secure = render("https:");
+    assert.doesNotMatch(JSON.stringify(secure), /"iframe"/);
+    const [, hint, button] = secure;
+    assert.match(hint.children, /HTTPS/);
+    assert.equal(button.children[1].children, url);
+    assert.equal(button.children[1].attrs.dir, "ltr");
+    for (const link of [bar.children[0], button]) {
+      assert.equal(link.tag, "a");
+      assert.equal(link.attrs.href, url + "/");
+      assert.equal(link.attrs.target, "_blank");
+      assert.equal(link.attrs.rel, "noopener noreferrer");
+    }
+    labels.add(bar.children[0].children);
+  }
+  assert.equal(labels.size, languages.length);
+});
+
 test("A foreign DNS socket is labelled external and disables local actions until it is free", () => {
   for (const lang of languages) {
     const {env,fields,config} = overviewDns(lang);
@@ -1681,21 +1724,47 @@ test("winter throws from the mitten to each active cell, with a mirrored arc and
   assert.match(css,/@keyframes snow-arc[^@]*translate\(var\(--flight\),0\)/);
   assert.match(css,/i\.current \{ animation: snow-hit [^;]+infinite/);
   for(let step=1;step<=5;step++) assert.ok(html.includes("--target: "+step+".5;"));
-  const bars = Array.from({length:7}, () => ({}));
+  assert.match(css,/prefers-reduced-motion: no-preference[\s\S]*animation: snow-split 1\.8s/);
+  assert.equal((css.match(/b:nth-child\([1-5]\)/g) || []).length,5);
+  assert.match(css,/@keyframes snow-split[^@]+76%[^@]+translate\(var\(--dx\),var\(--dy\)\)/);
+  const bars = Array.from({length:7}, () => ({
+    get firstChild(){return !!this.innerHTML;}, set textContent(v){this.innerHTML=v;}
+  }));
   const track = {dataset:{set step(n){this.value=String(n);},get step(){return this.value;}},children:bars,setAttribute(k,v){this[k]=v;}};
+  const animations = ["wind-up","snow-arc","snow-hit","snow-split","other"].map(animationName=>({animationName}));
+  let delay, restarts = 0;
+  track.parentElement = {
+    style:{setProperty(key,v){ assert.equal(key,"--toss-delay");delay=v; }},
+    getAnimations(options) {
+      assert.equal(options.subtree,true);
+      assert.equal(bars[Number(track.dataset.step)].className,"current");
+      restarts++;
+      return animations;
+    }
+  };
   const row = {querySelector:s=>s === ".step-track" ? track : {}};
   const box = {children:[row]};
   const count = {classList:{toggle(name,on){count.active=on;}}};
   const env = {
-    document:{documentElement:{lang:"ru"}}, $:id=>id==="d2kSearchesBox"?box:count,
+    document:{documentElement:{lang:"ru"},body:{classList:{contains:k=>k==="winter"}}}, $:id=>id==="d2kSearchesBox"?box:count,
     unavailableReason:()=>"", renderEngine(){}, syncSearchTimer(){}, t:(k,n)=>k==="activeSearches"?n:k, esc:String,
     protocolBadges:()=>"", STEP_NAMES:bars.map((_,i)=>"step"+i), searchSignature:""
   };
   vm.runInNewContext(panelPart("function renderSearches","function showDisconnected"),env);
   for(let step=0;step<7;step++){
+    for(const a of animations) a.currentTime=1270;
     env.renderSearches({searches:[{target:"test",step}]});
     assert.match(box.innerHTML,/href="#thrower".*href="#throw-mitten"/);
     assert.equal(track["aria-valuenow"],String(step+1));
+    const throwing=step>0 && step<6;
+    assert.equal(restarts,Math.min(step,5));
+    assert.equal(bars.filter(b=>b.firstChild).length,throwing?1:0);
+    if (throwing) {
+      assert.equal(delay,"0s");
+      assert.equal(bars[step].innerHTML,"<b></b>".repeat(5));
+      assert.deepEqual(animations.map(a=>a.currentTime),[0,0,0,0,1270]);
+    }
+    for(const a of animations) a.currentTime=740;
     assert.equal(count.textContent, step>0 && step<6 ? 1 : 0);
     assert.equal(count.active, step>0 && step<6);
     assert.deepEqual(bars.map(b=>b.className), bars.map((_,i)=>i<step?"complete":i===step?"current":""));
@@ -1704,6 +1773,8 @@ test("winter throws from the mitten to each active cell, with a mirrored arc and
     bars[step]={set className(v){writes++;}};
     env.renderSearches({searches:[{target:"test",step,attempts:5}]});
     assert.equal(writes,0);
+    assert.equal(animations[1].currentTime,740);
+    assert.equal(restarts,Math.min(step,5));
     bars[step]=current;
   }
   box.children=[row,row,row,row];
@@ -2576,7 +2647,7 @@ test("DNS mode, previous check and selected upstream are independent in all five
     const draw = () => env.renderDnsOverview(env.lastStatus);
     const t = env.t;
     for (const key of ["smartDnsAi","catalogTitle","openInExpert","testProviders","dnsTestHint","defaultAiRoute",
-      "savedDoh","dnsWarning","dnsFailed","dnsPassed","selectedAi","fastestAi","localDnsOff","dnsUnchecked"]) {
+      "savedDoh","dnsWarning","dnsFailed","dnsPassed","selectedAi","fastestAi","dnsAiSelected","localDnsOff","dnsUnchecked"]) {
       assert.notEqual(t(key), key, lang + " " + key);
     }
     draw();
@@ -3022,7 +3093,7 @@ test("all five guides use the packaged version, the same installation commands a
       if (link !== file) assert.ok(intro.includes('href="' + link + '"'), file + " -> " + link);
     }
     assert.deepEqual(commands(guide), reference, file);
-    for (const key of ["--skip-d2k","latest.json","-awg","awg.json","0600","OPERA_SCOPE=geo","OPERA_SCOPE=all","OPERA_VIA_WARP=1","geo_exit.list","-server-selection first"]) {
+    for (const key of ["--skip-d2k","latest.json","-awg","awg.json","0600","OPERA_SCOPE=geo","OPERA_SCOPE=all","OPERA_VIA_WARP=1","geo_exit.list","-server-selection first","LuCI","claude.com","antigravity.google","cloudcode-pa.googleapis.com","daily-cloudcode-pa.googleapis.com"]) {
       assert.ok(guide.includes(key),file+" -> "+key);
     }
     assert.doesNotMatch(intro, /--takeover-usque|opera-last\.log|GOMEMLIMIT|scripts\/build-release\.sh/);
@@ -3031,7 +3102,7 @@ test("all five guides use the packaged version, the same installation commands a
     for (const name of ["autopilot-dark", "autopilot-light", "expert-d2k", "health-issues",
                         "country-dark", "country-light", "country-mobile", "country-rtl",
                         "expert-mobile", "desktop-ar", "desktop-fa", "mobile-fa", "snow-globe-dark", "snow-globe-light", "snow-globe-shake",
-                        "winter-d2k", "probe-cs2", "probe-fa",
+                        "winter-d2k", "winter-d2k-dark", "winter-d2k-light", "probe-cs2", "probe-fa",
                         "foreign-overview", "foreign-exit", "geo-service", "geo-single", "foreign-rtl",
                         "awg-home-dark", "awg-home-light", "awg-transport-dark", "awg-transport-light",
                         "d2k-single", "d2k-all", "opera-dns-cache"]) {

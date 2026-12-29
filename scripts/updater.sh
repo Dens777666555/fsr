@@ -362,6 +362,16 @@ fsr_update_restore_panel() (
   fsr_restore_file "$UPD_PREV/fsr" "$FSR_BIN/fsr" &&
     fsr_restore_file "$UPD_PREV/init" "$FSR_INIT" &&
     fsr_update_extra_files restore || exit 1
+  # LuCI assets live outside the panel tree. Use the restored helper and
+  # only remove assets still matching the failed version's receipt.
+  if [ "$FSR_PLATFORM" = openwrt ] && [ -f "$FSR_SCRIPTS/luci.sh" ] &&
+     [ -f "$_dir/failed/luci.sha256" ]; then
+    . "$FSR_SCRIPTS/luci.sh"
+    (FSR_SHARE="$_dir/failed"; fsr_luci_remove) || fsr_log "LuCI: failed to remove the updated view"
+    if [ -f "$FSR_SHARE/luci.sha256" ]; then
+      fsr_luci_sync "$FSR_PORT" || fsr_log "LuCI: failed to restore the previous view"
+    fi
+  fi
   umask 022
   "$FSR_INIT" restart
 )

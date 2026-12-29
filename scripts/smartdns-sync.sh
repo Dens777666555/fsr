@@ -70,17 +70,16 @@ generate_conf() {
     fi
     echo ""
     if [ "${SMARTDNS_AI_ENABLED:-1}" = "1" ]; then
-      echo "# AI Services DoH provider (${SMARTDNS_AI_PROVIDER:-comss}) + built-in SmartDNS failover"
+      # SmartDNS 46.1 queries peers in parallel. Only the selected DoH may
+      # answer for AI domains, even if another resolver would reply first.
       echo "server-https ${AI_URL} -group ai -exclude-default-group"
-      for _fb_p in comss magicdns dagami; do
-        [ "$_fb_p" = "${SMARTDNS_AI_PROVIDER:-comss}" ] && continue
-        echo "server-https $(provider_doh_url "$_fb_p") -group ai -exclude-default-group"
-      done
       for dom in openai.com chatgpt.com oaistatic.com oaiusercontent.com auth0.openai.com \
-                 claude.ai anthropic.com gemini.google.com aistudio.google.com \
+                 claude.ai claude.com anthropic.com gemini.google.com aistudio.google.com \
+                 antigravity.google cloudcode-pa.googleapis.com daily-cloudcode-pa.googleapis.com \
                  generativelanguage.googleapis.com notebooklm.google.com \
                  copilot.microsoft.com perplexity.ai grok.com x.ai cursor.sh; do
         echo "nameserver /${dom}/ai"
+        echo "domain-rules /${dom}/ -speed-check-mode none"
       done
       echo ""
     fi

@@ -2612,6 +2612,10 @@ EOF
         fi
         require_checkpoint_and_arm "Перед сменой порта FSR ($NP)"
         fsr_set_conf FSR_PORT "$NP" || config_error
+        if [ "$FSR_PLATFORM" = openwrt ] && [ -f "$FSR_SHARE/luci.sha256" ]; then
+          . "$FSR_SCRIPTS/luci.sh"
+          fsr_luci_sync "$NP" || config_error
+        fi
         LAN_IP="$(fsr_detect_lan_ip)"
         if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$FSR_ETC/lighttpd.conf.template" ]; then
           _ltmp="$FSR_RUN/lighttpd.conf.tmp.$$"

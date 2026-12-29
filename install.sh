@@ -692,6 +692,7 @@ fi
 
 echo "[5/5] Устанавливаю панель FSR..."
 for script in "$SRC_DIR/scripts/"*.sh; do
+  if [ "$FSR_PLATFORM" != openwrt ] && [ "${script##*/}" = luci.sh ]; then continue; fi
   [ "${script##*/}" = build-release.sh ] || cp -f "$script" "$FSR_SCRIPTS/"
 done
 chmod 755 "$FSR_SCRIPTS/"*.sh
@@ -825,6 +826,11 @@ if [ "$SMART_LOCAL" = 1 ]; then
     fi
     echo "[FSR] Внимание: SmartDNS установлен, но запуск не подтверждён. Сохраняю текущий DNS." >&2
   fi
+fi
+
+if [ "$FSR_PLATFORM" = openwrt ]; then
+  . "$FSR_SCRIPTS/luci.sh"
+  fsr_luci_sync "$FSR_PORT" "$SRC_DIR/etc/luci" || die "Не удалось установить пункт FSR в LuCI."
 fi
 
 echo ""

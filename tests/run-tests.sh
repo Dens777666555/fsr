@@ -259,6 +259,36 @@ else
   fail "S96fsr missing smartdns-sync.sh lifecycle hooks"
 fi
 
+# Test the shipped generator without starting a daemon or inspecting host sockets.
+if (
+  FSR_ETC="$TMP_TEST/ai"; FSR_CONF="$FSR_ETC/fsr.conf"; FSR_RUN="$FSR_ETC/run"
+  SD_CONF="$FSR_ETC/smartdns.conf"; SD_PORT=5354
+  mkdir -p "$FSR_RUN"
+  sed -n '/^provider_doh_url() {/,/^start_fsr_smartdns() {/p' "$ROOT_DIR/scripts/smartdns-sync.sh" |
+    sed '$d' > "$FSR_ETC/generator.sh"
+  . "$FSR_ETC/generator.sh"
+  for pair in comss:dns.comss.one dns-ai:dns.dns-ai.ru geohide-eu:eu.geohide.ru \
+              astracat:dns.astracat.ru magicdns:dns.magicdns.ru dagami:dns.dagami.ru; do
+    printf 'SMARTDNS_AI_ENABLED=1\nSMARTDNS_AI_PROVIDER=%s\nSMARTDNS_DOH_ENABLED=1\nSMARTDNS_GAMING_ENABLED=1\n' "${pair%%:*}" > "$FSR_CONF"
+    fsr_load_conf
+    generate_conf || exit 1
+    url="https://${pair#*:}/dns-query"
+    [ "$(grep -F ' -group ai ' "$SD_CONF")" = "server-https $url -group ai -exclude-default-group" ] || exit 1
+    grep -Fxq "server-https $url -group gaming -exclude-default-group" "$SD_CONF" || exit 1
+    grep -Fxq 'nameserver /cloudflare-dns.com/bootstrap' "$SD_CONF" || exit 1
+    for dom in claude.ai claude.com anthropic.com antigravity.google cloudcode-pa.googleapis.com \
+               daily-cloudcode-pa.googleapis.com chatgpt.com gemini.google.com; do
+      grep -Fxq "nameserver /$dom/ai" "$SD_CONF" &&
+        grep -Fxq "domain-rules /$dom/ -speed-check-mode none" "$SD_CONF" || exit 1
+    done
+  done
+  printf 'SMARTDNS_AI_ENABLED=0\nSMARTDNS_DOH_ENABLED=0\nSMARTDNS_GAMING_ENABLED=1\n' > "$FSR_CONF"
+  fsr_load_conf
+  generate_conf && grep -Fxq 'nameserver /spotify.com/gaming' "$SD_CONF" &&
+    grep -Fxq 'server 1.1.1.1 -group default' "$SD_CONF" || exit 1
+  ! grep -E ' -group ai |/ai$|^domain-rules ' "$SD_CONF"
+); then ok "SmartDNS AI uses one selected provider, no speed tests, isolated gaming and bootstrap"; else fail "SmartDNS AI provider isolation"; fi
+
 # 15. Selection must skip both occupied tables and dangling rules.
 if (
   ip() {

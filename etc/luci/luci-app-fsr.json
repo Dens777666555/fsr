@@ -1,0 +1,6 @@
+{
+  "admin/services/fsr": {
+    "title": "FSR",
+    "action": { "type": "view", "path": "fsr" }
+  }
+}
