@@ -1,5 +1,14 @@
 # История изменений (Changelog)
 
+## [0.7.3] - 2026-12-29
+
+### Fixed
+- Fixed winter D2K snowball throw overshooting on steps 4–6 (replaced outer-container `100cqi` with exact `inset-inline-start` percentage inside `.step-track`).
+
+### Improved
+- Added smooth width transitions and cohesive per-service colors in the sidebar **Service RAM** widget.
+- Calmed and smoothed the sidebar **Router** sparklines (`span >= 16`, smooth SVG path transition).
+
 ## [0.7.2] — 2026-12-29
 
 - На OpenWrt с LuCI появился пункт «Службы → FSR». По HTTP панель открывается внутри LuCI, по HTTPS доступна ссылка в отдельную вкладку. Ссылка учитывает смену порта и откат. Удаление сохраняет сторонние файлы.
