@@ -347,7 +347,8 @@ if (
   fsr_load_conf
   generate_conf && grep -Fxq 'nameserver /spotify.com/gaming' "$SD_CONF" &&
     grep -Fxq 'server 1.1.1.1 -group default' "$SD_CONF" || exit 1
-  ! grep -E ' -group ai |/ai$|^domain-rules ' "$SD_CONF"
+  grep -Fxq 'domain-rules /example.com/ -no-cache -no-serve-expired' "$SD_CONF" &&
+    ! grep -E ' -group ai |/ai$|-speed-check-mode ' "$SD_CONF"
 ); then ok "SmartDNS AI uses one selected provider, no speed tests, isolated gaming and bootstrap"; else fail "SmartDNS AI provider isolation"; fi
 
 # A loopback-only or wildcard listener must never arm LAN capture. Check
