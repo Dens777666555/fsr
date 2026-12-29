@@ -164,14 +164,9 @@ esac
 MANAGER
   chmod 755 "$image/usr/bin/$pkg"
   # An isolated, short-lived process with the exact private command line
-  # and matching socket inodes. The synthetic DNS server never answers.
-  # Healthy LAN traffic is tested with the real daemon in lan-dns-integration.
-  cat > "$image/usr/bin/dig" <<'DIG'
-#!/bin/sh
-echo "$*" > /tmp/dns-query
-exit 0
-DIG
-  chmod 755 "$image/usr/bin/dig"
+  # and matching socket inodes. There is no answering DNS server in this
+  # namespace. The installed daemon path with a successful A reply is run
+  # separately under BusyBox ash in lan-dns-integration.sh.
   cat > "$image/tmp/smartdns-fixture" <<'SMARTDNS'
 #!/bin/sh
 set -eu
@@ -253,10 +248,14 @@ DOWNLOAD
   grep -qx 'MOD_SMARTDNS="1"' "$image/etc/fsr/fsr.conf" &&
     grep -qx 'SMARTDNS_MODE="local"' "$image/etc/fsr/fsr.conf" &&
     grep -Fq 'SmartDNS запущен, перехват DNS не подтверждён' "$image/tmp/result" &&
-    grep -Fq -- '@127.0.0.1 -p 5354' "$image/tmp/dns-query" &&
+    grep -Fq 'SmartDNS: LAN DNS bypassed' "$image/tmp/fsr.log" &&
     [ -s "$image/tmp/fsr-run/dns.watch" ] && [ ! -e "$image/tmp/fsr-run/dns.active" ] &&
-    [ ! -e "$image/tmp/fsr-run/dns.rules" ] && [ ! -e "$image/etc/fsr/dnsmasq.before-lan" ] ||
-    { cat "$image/tmp/result"; exit 1; }
+    [ ! -e "$image/tmp/fsr-run/dns.rules" ] && [ ! -e "$image/etc/fsr/dnsmasq.before-lan" ] || {
+      cat "$image/tmp/result"
+      grep 'SmartDNS\|smartdns-sync' "$image/tmp/fsr.log" || :
+      ls -1 "$image/tmp/fsr-run" | grep '^dns\.' || :
+      exit 1
+    }
   if [ "$#" = 0 ]; then
     [ "$(cat "$image/tmp/steps")" = "$(printf 'd2k\n%s:smartdns\nwarp' "$pkg")" ] ||
       { cat "$image/tmp/result"; cat "$image/tmp/steps"; exit 1; }

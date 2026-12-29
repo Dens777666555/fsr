@@ -179,10 +179,25 @@ for TEST_PLATFORM in keenetic_entware openwrt; do
     iptables -t nat -X FSR_DNS
   fi
   clear_dns
-  step="$TEST_PLATFORM activation, real UDP and TCP"
+  step="$TEST_PLATFORM installer handoff, real UDP and TCP"
   echo "Checking $step"
-  "$sd" apply
+  # The installer tests ownership before persisting local mode. Hand over
+  # the same PID to the watchdog without a restart under its existing lock.
+  fsr_update_lock
+  fsr_set_conf SMARTDNS_MODE standby
+  fsr_set_conf MOD_SMARTDNS 0
+  busybox sh "$sd" test-start
+  fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns
+  starter=$_fsr_pid
+  [ ! -e "$FSR_RUN/dns.watch" ] && [ ! -e "$FSR_RUN/dns.rules" ] || exit 1
+  fsr_set_conf SMARTDNS_MODE local
+  fsr_set_conf MOD_SMARTDNS 1
+  busybox sh "$sd" reconcile
+  [ "$(cat "$FSR_RUN/smartdns.pid")" = "$starter" ]
+  [ -s "$FSR_RUN/dns.watch" ]
+  fsr_update_unlock
   active
+  echo "PASS: $TEST_PLATFORM BusyBox installer handoff, ownership and A reply"
   for proto in +notcp +tcp; do
     [ "$(ask "$wan" 198.18.5.2 203.0.113.53 53 "$proto")" = 93.184.216.20 ]
     for host in 198.18.5.1 198.18.4.1; do
