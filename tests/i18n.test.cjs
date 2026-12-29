@@ -1717,7 +1717,7 @@ test("winter throws from the mitten to each active cell, with a mirrored arc and
   const css = html.slice(html.indexOf(".snowman {"),html.indexOf(".phase-name {"));
   assert.match(css,/\.snowman \{ display: none/);
   assert.match(css,/\[dir="rtl"\] \.winter \.snowman \{ transform: scaleX\(-1\)/);
-  assert.match(css,/\[dir="rtl"\] [^}]*::after \{ --sign: -1/);
+  assert.match(css,/inset-inline-start: -12px;/);
   assert.match(css,/\.winter \.step-track i\.complete \{ background: var\(--trace\)/);
   assert.match(css,/prefers-reduced-motion: no-preference[\s\S]*animation: wind-up [^;]+infinite/);
   assert.match(css,/\.step-track:not\(\[data-step="0"\],\[data-step="6"\]\)::after\s*\{[^}]*--end:[^}]*animation: snow-arc [^;]+infinite/);
