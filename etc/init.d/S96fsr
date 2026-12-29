@@ -26,7 +26,7 @@ render_conf() {
 }
 
 start_watchdog() {
-  # Shared minute tick also refreshes Opera geo routes independently of WARP.
+  # Check LAN DNS independently of the minute WARP/Opera tick.
   fsr_pid_running "$WD_PID" watchdog && return 0
   [ ! -L "$WD_PID" ] && [ ! -d "$WD_PID" ] || return 1
   "$FSR_SCRIPTS/usque-watchdog.sh" loop </dev/null >/dev/null 2>&1 &
@@ -64,9 +64,9 @@ start() {
 }
 
 stop() {
+  /opt/share/fsr/scripts/smartdns-sync.sh stop || return 1
   fsr_stop_pid "$WD_PID" watchdog || return 1
   "$FSR_SCRIPTS/opera-proxy.sh" stop || return 1
-  /opt/share/fsr/scripts/smartdns-sync.sh stop || return 1
   fsr_stop_pid "$FSR_PID" panel || return 1
   fsr_log "web panel stopped"
   echo "fsr web stopped"

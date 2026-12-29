@@ -31,6 +31,15 @@ case "$EVENT" in
 esac
 fsr_load_conf
 
+# The NDM hook can fire before WARP starts, or during WARP Fail-Open.
+# A WARP disconnect does not disable an independent, healthy DNS service.
+case "$EVENT" in
+  fw|up|sync|reconcile)
+    if [ -f "$FSR_RUN/dns.watch" ] || [ -f "$FSR_RUN/dns.rules" ]; then
+      "$SCRIPT_DIR/smartdns-sync.sh" watch || fsr_log "routes-sync: LAN DNS not ready"
+    fi ;;
+esac
+
 TABLE="${ROUTE_TABLE:-199}"
 WARP="${USQUE_IFACE:-usque0}"
 CURRENT="$(fsr_route_iface)"
@@ -393,7 +402,7 @@ case "${1:-up}" in
     fsr_log "routes-sync: removed FSR routes via $IFACE from table $TABLE"
     ;;
   fw)
-    [ "$IFACE" = "$CURRENT" ] && iface_is_up && fw_up
+    if [ "$IFACE" = "$CURRENT" ] && iface_is_up; then fw_up; fi
     ;;
   *)
     echo "Usage: $0 {up|sync|down|fw} [$WARP|opera0]"

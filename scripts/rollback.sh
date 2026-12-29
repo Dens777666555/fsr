@@ -28,6 +28,11 @@ ERR=0
 OLD_PORT="${FSR_PORT:-8095}"
 [ -r "$FSR_CONF" ] && { fsr_load_conf; OLD_PORT="${FSR_PORT:-8095}"; }
 
+# Detach using the old port, interface and receipt before replacing them.
+# The final apply may reattach only if the restored mode is healthy and local.
+if [ -e "$FSR_RUN/dns.watch" ] || [ -e "$FSR_RUN/dns.rules" ] || [ -e "$FSR_ETC/dnsmasq.before-lan" ]; then
+  "$FSR_SCRIPTS/smartdns-sync.sh" stop || exit 1
+fi
 fsr_restore_file "$src/fsr.conf" "$FSR_CONF" 600 || exit 1
 if [ -d "$src/presets" ]; then
   mkdir -p "$FSR_PRESETS" || exit 1

@@ -326,7 +326,13 @@ if (
               astracat:dns.astracat.ru magicdns:dns.magicdns.ru dagami:dns.dagami.ru; do
     printf 'SMARTDNS_AI_ENABLED=1\nSMARTDNS_AI_PROVIDER=%s\nSMARTDNS_DOH_ENABLED=1\nSMARTDNS_GAMING_ENABLED=1\n' "${pair%%:*}" > "$FSR_CONF"
     fsr_load_conf
+    SD_ADDR=192.168.4.1
     generate_conf || exit 1
+    [ "$(grep -c '^bind' "$SD_CONF")" = 4 ] || exit 1
+    for directive in bind bind-tcp; do
+      grep -Fxq "$directive 127.0.0.1:5354" "$SD_CONF" &&
+        grep -Fxq "$directive 192.168.4.1:5354@$LAN_IFACE" "$SD_CONF" || exit 1
+    done
     url="https://${pair#*:}/dns-query"
     [ "$(grep -F ' -group ai ' "$SD_CONF")" = "server-https $url -group ai -exclude-default-group" ] || exit 1
     grep -Fxq "server-https $url -group gaming -exclude-default-group" "$SD_CONF" || exit 1
@@ -343,6 +349,77 @@ if (
     grep -Fxq 'server 1.1.1.1 -group default' "$SD_CONF" || exit 1
   ! grep -E ' -group ai |/ai$|^domain-rules ' "$SD_CONF"
 ); then ok "SmartDNS AI uses one selected provider, no speed tests, isolated gaming and bootstrap"; else fail "SmartDNS AI provider isolation"; fi
+
+# A loopback-only or wildcard listener must never arm LAN capture. Check
+# the words from /proc/net on both little- and big-endian routers.
+if (
+  sim="$TMP_TEST/lan-proc"
+  mkdir -p "$sim/net" || exit 1
+  sed -n '/^fsr_smartdns_state() (/,/^)/p' "$ROOT_DIR/scripts/lib.sh" |
+    sed 's|/proc/|$sim/|g' > "$sim/state"
+  . "$sim/state"
+  fsr_pid_running() { _fsr_pid=232; }
+  ls() { printf 'socket:[%s]\n' 101 102 103 104 105; }
+  SMARTDNS_PORT=5354
+  for words in 0100007F:0104A8C0 7F000001:C0A80401; do
+    lo="${words%:*}"; lan="${words#*:}"
+    printf '0: %s:14EA - 07 - - - - - 101\n1: %s:14EA - 07 - - - - - 102\n' "$lo" "$lan" > "$sim/net/udp"
+    printf '0: %s:14EA - 0A - - - - - 103\n' "$lo" > "$sim/net/tcp"
+    [ "$(fsr_smartdns_state 192.168.4.1)" = partial ] || exit 1
+    printf '1: %s:14EA - 0A - - - - - 104\n' "$lan" >> "$sim/net/tcp"
+    [ "$(fsr_smartdns_state 192.168.4.1)" = owned ] || exit 1
+    [ "$(fsr_smartdns_state 192.168.4.2)" = partial ] || exit 1
+    printf '2: 00000000:14EA - 07 - - - - - 105\n' >> "$sim/net/udp"
+    [ "$(fsr_smartdns_state 192.168.4.1)" = partial ] || exit 1
+    printf '3: 00000000:14EA - 07 - - - - - 999\n' >> "$sim/net/udp"
+    [ "$(fsr_smartdns_state 192.168.4.1)" = foreign ] || exit 1
+  done
+  [ "$(SMARTDNS_PORT=53 fsr_smartdns_port)" = 5354 ]
+); then ok "LAN DNS requires owned IPv4 UDP/TCP pairs on loopback and LAN (both byte orders)"; else fail "LAN DNS socket ownership"; fi
+
+if (
+  FSR_PRESETS="$TMP_TEST/lan-lists"
+  mkdir "$FSR_PRESETS" || exit 1
+  . "$ROOT_DIR/scripts/dns-lan.sh"
+  MOD_SMARTDNS=1
+  for SMARTDNS_MODE in external standby system; do if dns_local_enabled; then exit 1; fi; done
+  SMARTDNS_MODE=local
+  dns_local_enabled || exit 1
+  MOD_SMARTDNS=0
+  if dns_local_enabled; then exit 1; fi
+  fsr_detect_lan_ip() { echo 192.168.4.1; }
+  USQUE_IFACE=usque0
+  for LAN_IFACE in wan pppoe-wan lo usque0 opera0 'br0;'; do
+    if dns_lan_address >/dev/null; then exit 1; fi
+  done
+  LAN_IFACE=br0
+  [ "$(dns_lan_address)" = 192.168.4.1 ] || exit 1
+  list="$FSR_PRESETS/exclude_clients.list"
+  printf '192.168.4.3 # client\n192.168.4.3\n192.168.5.0/24\n' > "$list"
+  [ "$(dns_exclusions)" = "$(printf '192.168.4.3\n192.168.5.0/24')" ] || exit 1
+  for bad in '0.0.0.0/0' '001.2.3.4' '192.168.0.1;flush' 'lan' '1.2.3.256' '1.2.3.4/33'; do
+    echo "$bad" > "$list"
+    if dns_exclusions >/dev/null; then exit 1; fi
+  done
+  :
+); then ok "LAN DNS ignores external/system modes and rejects unsafe interfaces and exclusions"; else fail "LAN DNS gate"; fi
+
+if (
+  . "$ROOT_DIR/scripts/dnsmasq.sh"
+  uci() {
+    [ "$*" = '-q -N export dhcp' ] || return 1
+    printf '%s\n' "config dnsmasq 'first'" " option noresolv '0'" " list server '8.8.8.8#53'" \
+      " list server '/zone/2001:db8::2'" "$extra" "config dnsmasq" " list server 'other'"
+    return "$result"
+  }
+  extra=""; result=0
+  [ "$(dnsmasq_read)" = "$(printf '%s\n' "dnsmasq 'first'" 'option noresolv 0' 'list server 8.8.8.8#53' 'list server /zone/2001:db8::2')" ] || exit 1
+  extra=" list server 'two words'"
+  if dnsmasq_read >/dev/null; then exit 1; fi
+  extra=""; result=1
+  if dnsmasq_read >/dev/null; then exit 1; fi
+  :
+); then ok "dnsmasq snapshot keeps ordered lists, ignores other instances and refuses a truncated export"; else fail "dnsmasq snapshot"; fi
 
 # 15. Selection must skip both occupied tables and dangling rules.
 if (

@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FSR" />
   <title>FSR — DPI · DNS · WARP</title>
-  <script src="/i18n.js?v=17"></script>
+  <script src="/i18n.js?v=18"></script>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -795,6 +795,10 @@
       color: var(--text); background: var(--sub-bg); overflow-wrap: anywhere;
     }
     #dnsReserve, #dnsCheck { color: var(--signal, var(--muted)); }
+    .dns-lan { line-height: 1.4; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+    .dns-lan[data-active="true"] { color: var(--trace); }
+    #dnsLanHint { flex-basis: 100%; }
+    #dnsLanExpert { margin-block-start: 7px; }
     .dns-body {
       display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
       gap: clamp(14px, 3.5cqi, 28px); flex: 1; font-size: 13px;
@@ -2177,6 +2181,7 @@
             </header>
             <div class="dns-status">
               <span id="dnsActiveMode">—</span>
+              <span id="dnsLanStatus" class="dns-lan" hidden></span>
               <button class="dns-opera-link" type="button" data-act="opera_settings" aria-controls="operaCard">Opera · <bdi id="dnsReserve">—</bdi> <span aria-hidden="true">↗</span></button>
             </div>
             <div class="warn-txt" id="dnsCacheStatus" hidden></div>
@@ -2210,6 +2215,7 @@
             <footer class="dns-foot">
               <span id="dnsCheck">—</span>
               <span data-i18n="defaultAiRoute">ИИ по умолчанию идёт мимо WARP</span>
+              <span id="dnsLanHint" data-i18n="dnsLanHint" hidden>Чтобы использовать DNS роутера, отключите свой «Безопасный DNS» (DoH) в браузере или на телефоне.</span>
             </footer>
           </section>
           <section class="surface catalog-preview" id="catalogPreview" aria-labelledby="catalogTitle">
@@ -2441,7 +2447,11 @@
             </button>
             <button type="button" id="sdMode-local" class="prof-card" onclick="selectSdnsMode('local')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="localSmartDns">Локальный SmartDNS</strong><span id="sdLocalBadge" class="pill-mini muted" style="background:var(--sub-bg);">Entware</span></div>
-              <div class="muted" style="margin-top:5px;" data-i18n="localDesc">Изолированный резолвер FSR на 127.0.0.1:5354 (~7.5 МБ RAM, DoH для ИИ и игр). Для перевода всей сети настройте перенаправление DNS-запросов с порта 53.</div>
+              <div class="muted" style="margin-top:5px;" data-i18n="localDesc">SmartDNS для локальной сети. При сбое запросы снова идут через прежний DNS.</div>
+              <div id="dnsLanExpert" class="dns-lan" hidden>
+                <strong id="dnsLanExpertStatus"></strong>
+                <div class="muted" data-i18n="dnsLanHint">Чтобы использовать DNS роутера, отключите свой «Безопасный DNS» (DoH) в браузере или на телефоне.</div>
+              </div>
             </button>
             <button type="button" id="sdMode-system" class="prof-card" onclick="selectSdnsMode('system')">
               <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="systemNdm">Системный (NDM)</strong><span class="pill-mini muted" style="background:var(--sub-bg);" data-i18n="basic">Базовый</span></div>
@@ -5816,6 +5826,19 @@
         const mode = cfg.smartdns_mode;
         const local = mode === "local" && !!cfg.mod_smartdns;
         const foreign = cfg.smartdns_socket === "foreign";
+        const showLan = local && !foreign && !disconnected;
+        const active = showLan && cfg.smartdns_socket === "owned" && cfg.smartdns_lan_active === true;
+        const route = dnsNumber("53 → " + (cfg.smartdns_port || 5354));
+        const text = showLan ? t(active ? "dnsLanOn" : "dnsLanOff", route) : "";
+        for (const id of ["dnsLanStatus","dnsLanExpertStatus"]) {
+          const el = $(id);
+          if (el.textContent !== text) el.textContent = text;
+        }
+        for (const id of ["dnsLanStatus","dnsLanExpert"]) {
+          $(id).hidden = !showLan;
+          $(id).dataset.active = String(active);
+        }
+        $("dnsLanHint").hidden = !showLan;
         const note = foreign ? t("dnsOther", cfg.smartdns_port) : "";
         $("dnsForeign").hidden = !foreign;
         $("dnsForeign").textContent = note;

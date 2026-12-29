@@ -905,6 +905,7 @@ EOF
     "smartdns_gaming_enabled": ${SMARTDNS_GAMING_ENABLED:-0},
     "smartdns_port": $(fsr_smartdns_port),
     "smartdns_socket": "$FSR_DNS_STATE",
+    "smartdns_lan_active": ${FSR_DNS_LAN:-false},
     "log_verbose": ${FSR_LOG_VERBOSE:-0},
     "warp_auto_failover": ${WARP_AUTO_FAILOVER:-0},
     "usque_transport": "$USQUE_TRANSPORT",
@@ -1496,11 +1497,9 @@ EOF
         require_checkpoint_and_arm "Перед переключением локального SmartDNS"
         fsr_set_conf MOD_SMARTDNS "$EN" || config_error
         fsr_load_conf
-        if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
-          if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
-            printf '{"ok":false,"error":"Не удалось применить состояние локального SmartDNS"}\n'
-            exit 0
-          fi
+        if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
+          printf '{"ok":false,"error":"Не удалось применить состояние локального SmartDNS"}\n'
+          exit 0
         fi
         fsr_log "toggle smartdns -> $EN (mode=$SMARTDNS_MODE)"
         printf '{"ok":true,"module":"%s","enable":%s,"armed":true,"arm_token":"%s"}\n' "$MOD" "$EN" "$_atok"
@@ -2368,6 +2367,10 @@ EOF
     DOH_EN="$(printf '%s' "$BODY" | jq -r '.doh_enabled // ""' 2>/dev/null)"
     GAM_EN="$(printf '%s' "$BODY" | jq -r '.gaming_enabled // ""' 2>/dev/null)"
 
+    if [ -n "$EXTIP" ] && ! fsr_valid_ipv4_or_cidr "$EXTIP"; then
+      printf '{"ok":false,"error":"Некорректный IP внешнего DNS"}\n'
+      exit 0
+    fi
     require_checkpoint_and_arm "Перед изменением настроек DNS"
     if [ -n "$SMODE" ]; then
       case "$SMODE" in
@@ -2382,14 +2385,7 @@ EOF
         *) printf '{"ok":false,"error":"Неверный режим DNS"}\n'; exit 0 ;;
       esac
     fi
-    if [ -n "$EXTIP" ]; then
-      if fsr_valid_ipv4_or_cidr "$EXTIP"; then
-        fsr_set_conf EXTERNAL_DNS_IP "$EXTIP" || config_error
-      else
-        printf '{"ok":false,"error":"Некорректный IP внешнего DNS"}\n'
-        exit 0
-      fi
-    fi
+    if [ -n "$EXTIP" ]; then fsr_set_conf EXTERNAL_DNS_IP "$EXTIP" || config_error; fi
     case "$AI_EN" in 1|true) fsr_set_conf SMARTDNS_AI_ENABLED "1" || config_error ;; 0|false) fsr_set_conf SMARTDNS_AI_ENABLED "0" || config_error ;; esac
     case "$DOH_EN" in 1|true) fsr_set_conf SMARTDNS_DOH_ENABLED "1" || config_error ;; 0|false) fsr_set_conf SMARTDNS_DOH_ENABLED "0" || config_error ;; esac
     case "$GAM_EN" in 1|true) fsr_set_conf SMARTDNS_GAMING_ENABLED "1" || config_error ;; 0|false) fsr_set_conf SMARTDNS_GAMING_ENABLED "0" || config_error ;; esac
@@ -2397,11 +2393,9 @@ EOF
       comss|dns-ai|geohide-eu|astracat|magicdns|dagami) fsr_set_conf SMARTDNS_AI_PROVIDER "$AI_PROV" || config_error ;;
     esac
     fsr_load_conf
-    if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
-      if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
-        printf '{"ok":false,"error":"Не удалось запустить локальный SmartDNS (проверьте наличие пакета smartdns и порт %s)"}\n' "${SMARTDNS_PORT:-5354}"
-        exit 0
-      fi
+    if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
+      printf '{"ok":false,"error":"Не удалось запустить локальный SmartDNS (проверьте наличие пакета smartdns и порт %s)"}\n' "${SMARTDNS_PORT:-5354}"
+      exit 0
     fi
     fsr_log "smartdns settings updated (mode=${SMODE:-keep}, provider=${AI_PROV:-keep})"
     printf '{"ok":true,"armed":true,"arm_token":"%s"}\n' "$_atok"
@@ -2665,11 +2659,9 @@ EOF
         require_checkpoint_and_arm "Перед сменой порта SmartDNS ($NP)"
         fsr_set_conf SMARTDNS_PORT "$NP" || config_error
         fsr_load_conf
-        if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
-          if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
-            printf '{"ok":false,"error":"Не удалось перезапустить SmartDNS на порту %s"}\n' "$NP"
-            exit 0
-          fi
+        if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
+          printf '{"ok":false,"error":"Не удалось перезапустить SmartDNS на порту %s"}\n' "$NP"
+          exit 0
         fi
         fsr_log "SMARTDNS_PORT changed -> $NP"
         printf '{"ok":true,"service":"smartdns","port":%s,"armed":true,"arm_token":"%s"}\n' "$NP" "$_atok"

@@ -143,7 +143,9 @@ Groups and routes contains D2K recommendations, temporary WARP routes, a report 
 <details>
 <summary><strong>SmartDNS, AdGuard Home and site tests</strong></summary>
 
-Choose system, external or local DNS in **Expert → DNS / SmartDNS**. FSR detects external DNS and leaves AdGuard Home under its owner's control. Its own SmartDNS listens on `127.0.0.1:5354` with a separate configuration, leaving `/opt/etc/smartdns` and `S38smartdns` intact. To serve the entire LAN, configure forwarding from port 53 separately.
+Choose system, external or local DNS in **Expert → DNS / SmartDNS**. FSR detects external DNS and leaves AdGuard Home under its owner's control. Local SmartDNS uses a separate configuration and listens on `127.0.0.1:5354` and the LAN interface’s IPv4 address. FSR leaves `/opt/etc/smartdns` and `S38smartdns` intact. Once a DNS query succeeds, FSR redirects ordinary LAN requests on UDP and TCP port 53 through `FSR_DNS` on Keenetic or `inet fsr_dns` on OpenWrt. Clients in `exclude_clients.list` skip this redirect. On OpenWrt, dnsmasq itself also uses local SmartDNS, so excluded clients that choose the router as their resolver share that upstream.
+
+The watchdog pauses two seconds between probes. If the process exits or stops answering, FSR removes the redirect and restores the previous resolver. A successful probe reactivates it. Disabling SmartDNS, switching modes, rolling back or uninstalling also removes the rules. Turn off custom Secure DNS (DoH) in your browser or phone to use the router’s DNS.
 
 If another service owns port `5354`, FSR switches to `external` mode and leaves that process and its configuration alone. For its own SmartDNS, self-check requests the A record for `example.com` from `127.0.0.1:5354`. An open socket without a DNS answer triggers a warning.
 
@@ -180,7 +182,7 @@ The installer checks the LAN IPv4 address, finds a free table in 190–199 and i
 | LAN | `br0` · `ndmc` | `network.lan.device` / `br-lan` · DHCP · `ip neigh` |
 | Service | `S96fsr` · lighttpd | `/etc/init.d/fsr` · uhttpd |
 
-FSR preserves LuCI, dnsmasq and fw4 settings. Its dedicated `inet fsr_masque` table handles IPv4, MSS and NAT. Inspect it with `nft list table inet fsr_masque`. Allow LAN forwarding to the tunnel and established replies in fw4. Another base chain can still drop a packet.
+FSR leaves LuCI and fw4 settings intact. In local mode it saves the first dnsmasq instance’s `server` and `noresolv` in `/etc/fsr/dnsmasq.before-lan` before temporarily switching its upstream. Its dedicated `inet fsr_masque` table handles IPv4, MSS and NAT. Inspect it with `nft list table inet fsr_masque`. Allow LAN forwarding to the tunnel and established replies in fw4. Another base chain can still drop a packet.
 
 FSR detects D2K by `/opt/d2k/`, `/tmp/d2k/live.json` or `/etc/init.d/d2k`. The live file alone allows monitoring. Commands require an executable init script. The OpenWrt bridge forwards them to `S99d2k`. Owner settings, Telegram via `d2ktg` and native updates are preserved.
 
@@ -335,7 +337,7 @@ Netcraze Titan SE results come from earlier field tests. The v0.7.4 checks use f
 | Panel, PWA, themes and D2K | Previously tested on Netcraze Titan SE |
 | WARP routing, Fail-Open, port selection | Previously tested on Netcraze Titan SE |
 | External DNS, isolated SmartDNS (~7.5 MB VmRSS) | Previously tested on Netcraze Titan SE |
-| Parser, CSRF, rollback, policy and backup tests | 74/74 · `sh` + `busybox sh` |
+| Parser, CSRF, rollback, policy and backup tests | 77/77 · `sh` + `busybox sh` |
 | Load on 128/256 MB | Field testing pending |
 | Automatic local DNS for all LAN clients | Configure port 53 forwarding manually |
 

@@ -697,6 +697,9 @@ for script in "$SRC_DIR/scripts/"*.sh; do
 done
 chmod 755 "$FSR_SCRIPTS/"*.sh
 [ -x "$FSR_SCRIPTS/updater.sh" ] || die "Скрипт updater.sh не установлен."
+for _dns_script in smartdns-sync.sh dns-lan.sh dnsmasq.sh; do
+  [ -x "$FSR_SCRIPTS/$_dns_script" ] || die "Скрипт $_dns_script не установлен."
+done
 [ -x "$FSR_SCRIPTS/warp-country.sh" ] || die "Скрипт warp-country.sh не установлен."
 [ -x "$FSR_SCRIPTS/warp-probe.sh" ] || die "Скрипт warp-probe.sh не установлен."
 cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/i18n.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" "$FSR_WWW/"
@@ -819,7 +822,11 @@ if [ "$SMART_LOCAL" = 1 ]; then
       "$_sd" stop || die "Не удалось остановить локальный SmartDNS."
       die "Не удалось настроить SmartDNS."
     fi
-    echo "      SmartDNS запущен на 127.0.0.1:$(fsr_smartdns_port)."
+    if "$_sd" reconcile; then
+      echo "      SmartDNS запущен, DNS локальной сети направлен на порт $(fsr_smartdns_port)."
+    else
+      echo "[FSR] SmartDNS запущен, перехват DNS не подтверждён. Повторная проверка пройдёт автоматически." >&2
+    fi
   else
     if fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns; then
       "$_sd" stop || die "Не удалось остановить локальный SmartDNS."

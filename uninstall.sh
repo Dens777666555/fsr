@@ -38,6 +38,8 @@ fsr_load_conf
 
 # Do not remove any control files until all required stops and route cleanup
 # have succeeded. Keep even the init script on failure so removal can be retried.
+# Restore DNS before stopping the supervisor or removing any recovery data.
+"$FSR_SCRIPTS/smartdns-sync.sh" stop || die "Не удалось восстановить DNS локальной сети."
 owned=0
 if fsr_usque_owned; then owned=1; fi
 if [ "$FSR_PLATFORM" = keenetic_entware ] && [ "$owned" = 1 ]; then
@@ -50,7 +52,8 @@ if [ "$FSR_PLATFORM" = keenetic_entware ] && [ "$owned" = 1 ]; then
 fi
 [ -x "$FSR_INIT" ] && "$FSR_INIT" stop || die "Не удалось остановить службу FSR."
 "$FSR_SCRIPTS/opera-proxy.sh" stop || die "Не удалось остановить Opera Proxy."
-"$FSR_SCRIPTS/smartdns-sync.sh" stop || die "Не удалось остановить SmartDNS FSR."
+[ ! -e "$FSR_RUN/dns.rules" ] && [ ! -e "$FSR_ETC/dnsmasq.before-lan" ] ||
+  die "Остались настройки DNS FSR. Сохраняю файлы для восстановления."
 "$FSR_SCRIPTS/routes-sync.sh" down || die "Не удалось очистить маршруты FSR."
 # A lost or reused PID file cannot prove that usque stopped. Keep the
 # management files if the original tunnel is still using our callbacks.

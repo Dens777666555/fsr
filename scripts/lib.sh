@@ -207,6 +207,14 @@ fsr_load_conf() {
   # Safe line-by-line parser with strict allowlist (NEVER dot-source untrusted conf!)
   [ -r "$FSR_CONF" ] || return 0
   while IFS= read -r _line || [ -n "$_line" ]; do
+    # The two-second DNS check needs only the mode, socket and interfaces.
+    # Skip unrelated settings before running any external parser.
+    if [ "${1:-}" = dns-watch ]; then
+      case "$_line" in
+        *LAN_IFACE*|*USQUE_IFACE*|*MOD_SMARTDNS*|*SMARTDNS_MODE*|*SMARTDNS_PORT*) ;;
+        *) continue ;;
+      esac
+    fi
     _line="$(printf '%s' "$_line" | tr -d '\r')"
     case "$_line" in
       ''|'#'*|*'='*) ;;
@@ -648,7 +656,7 @@ fsr_auto_checkpoint() {
 }
 
 fsr_smartdns_port() {
-  if fsr_valid_port "${SMARTDNS_PORT:-}" && [ "$SMARTDNS_PORT" != 5353 ]; then
+  if fsr_valid_port "${SMARTDNS_PORT:-}" && [ "$SMARTDNS_PORT" != 53 ] && [ "$SMARTDNS_PORT" != 5353 ]; then
     printf '%s\n' "$SMARTDNS_PORT"
   else echo 5354; fi
 }
@@ -707,6 +715,9 @@ fsr_smartdns_answer() (
 # Reserve the DNS port for one owner, including LAN-only and IPv6 binds.
 # Check socket inodes because several processes can share a name or a port.
 fsr_smartdns_state() (
+  # A redirect needs both protocols on the actual LAN address and loopback.
+  # The ordinary inventory also supports old loopback-only installations.
+  lan="${1:-}"
   port="$(printf '%04X' "$(fsr_smartdns_port)")" || { echo unknown; exit; }
   set -- /proc/net/udp /proc/net/tcp
   for file in /proc/net/udp6 /proc/net/tcp6; do
@@ -719,22 +730,43 @@ fsr_smartdns_state() (
     }' "$@" 2>/dev/null)" || { echo unknown; exit; }
   if [ -z "$sockets" ]; then echo free; exit; fi
   fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns || { echo foreign; exit; }
-  ls -l "/proc/$_fsr_pid/fd" 2>/dev/null | awk -v listeners="$sockets" '
+  ls -l "/proc/$_fsr_pid/fd" 2>/dev/null | awk -v listeners="$sockets" -v lan="$lan" '
     {fd[$NF]=1}
     END {
       n=split(listeners, rows, "\n")
       for (i=1;i<=n;i++) {
         split(rows[i], s, " ")
         if (!(("socket:[" s[1] "]") in fd)) {print "foreign"; exit}
-        if (s[2]=="07" && s[3]~/^(0100007F|7F000001)$/) udp=1
+        if (s[2]=="07" && s[3]~/^(0100007F|7F000001)$/) loop=s[3]
+        sock[s[3],s[2]]=1
       }
-      print udp ? "owned" : "unknown"
+      if (lan!="") {
+        split(lan,o,".")
+        # /proc/net encodes IPv4 words in native byte order (including MIPS).
+        ip=loop=="0100007F" ? sprintf("%02X%02X%02X%02X",o[4],o[3],o[2],o[1]) : sprintf("%02X%02X%02X%02X",o[1],o[2],o[3],o[4])
+        if (loop=="" || !sock[loop,"0A"] || !sock[ip,"07"] || !sock[ip,"0A"]) {
+          print "partial"; exit
+        }
+        for (i=1;i<=n;i++) {
+          split(rows[i], s, " ")
+          if (s[3]!=loop && s[3]!=ip) {print "partial"; exit}
+        }
+      }
+      print loop!="" ? "owned" : "unknown"
     }'
 )
 
 # Read-only projection for status and diagnostics. Never write during a poll.
 fsr_dns_effective() {
   FSR_DNS_STATE="$(fsr_smartdns_state)"
+  FSR_DNS_LAN=false
+  if [ "$FSR_DNS_STATE" = owned ] && [ "$SMARTDNS_MODE" = local ] && [ "$MOD_SMARTDNS" = 1 ] &&
+     [ -f "$FSR_RUN/dns.active" ] && [ ! -L "$FSR_RUN/dns.active" ] &&
+     read -r _sd_owner _sd_port _sd_dev _sd_addr < "$FSR_RUN/dns.active" &&
+     [ "$_sd_dev" = "$LAN_IFACE" ] && [ "$_sd_port" = "$(fsr_smartdns_port)" ] &&
+     [ "$_sd_owner" = "$(cat "$FSR_RUN/smartdns.pid" 2>/dev/null)" ]; then
+    FSR_DNS_LAN=true
+  fi
   if [ "$FSR_DNS_STATE" = foreign ]; then
     SMARTDNS_MODE=external
     MOD_SMARTDNS=0

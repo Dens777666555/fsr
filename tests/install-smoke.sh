@@ -333,6 +333,10 @@ echo 'Checking optional binaries, CGI permissions and static assets'
 [ ! -e "$root/usr/bin/opera-proxy" ] && [ ! -e "$root/usr/share/fsr/bin/usque" ] || exit 1
 [ -x "$root/usr/share/fsr/www/cgi-bin/api.cgi" ]
 [ -x "$root/usr/share/fsr/scripts/updater.sh" ]
+for helper in dns-lan.sh dnsmasq.sh smartdns-sync.sh; do
+  [ -x "$root/usr/share/fsr/scripts/$helper" ]
+  cmp "scripts/$helper" "$root/usr/share/fsr/scripts/$helper"
+done
 cmp scripts/d2k-report.sh "$root/usr/share/fsr/scripts/d2k-report.sh"
 [ -x "$root/usr/share/fsr/scripts/warp-probe.sh" ]
 [ -x "$root/usr/share/fsr/scripts/warp-country.sh" ]
@@ -425,7 +429,27 @@ mv "$root/usr/share/fsr/.installed" "$root/tmp/installed"
 printf 'unknown\n' > "$root/usr/share/fsr/.installed"
 if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
 mv "$root/tmp/installed" "$root/usr/share/fsr/.installed"
+# A failed DNS cleanup must preserve all recovery data for another attempt.
+mkdir -p "$root/tmp/fsr-run"
+printf 'openwrt br-lan 192.0.2.1 5354 fsr-dns-123456\n' > "$root/tmp/fsr-run/dns.rules"
+echo 'comment "fsr-dns-123456"' > "$root/tmp/lan-dns"
+cp "$root/usr/sbin/nft" "$root/tmp/nft-default"
+cat > "$root/usr/sbin/nft" <<'NFT'
+#!/bin/sh
+case "$*" in
+  'list tables') if [ -e /tmp/lan-dns ]; then echo 'table inet fsr_dns'; fi ;;
+  '-n list table inet fsr_dns') cat /tmp/lan-dns ;;
+  'delete table inet fsr_dns') [ -f /tmp/ok-dns ] && rm /tmp/lan-dns ;;
+  *) exit 1 ;;
+esac
+NFT
+if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
+[ -s "$root/tmp/fsr-run/dns.rules" ] && [ -x "$root/usr/share/fsr/scripts/smartdns-sync.sh" ] || exit 1
+touch "$root/tmp/ok-dns"
 run_image /bin/sh /usr/share/fsr/uninstall.sh
+[ ! -e "$root/tmp/lan-dns" ] && [ ! -e "$root/tmp/fsr-run/dns.rules" ] || exit 1
+mv "$root/tmp/nft-default" "$root/usr/sbin/nft"
+echo 'PASS: OpenWrt uninstall retains the DNS manager on failure and removes its own table on retry'
 [ ! -e "$menu" ] && [ ! -e "$view" ] && [ ! -e "$root/tmp/luci-indexcache.remove" ] || exit 1
 [ -f "$root/tmp/luci-other" ] || exit 1
 rmdir "${menu%/*}" "${view%/*}"
@@ -621,6 +645,7 @@ failed_removal() {
   done
   mv "$root/tmp/control" "$control"
 }
+failed_removal opt/share/fsr/scripts/smartdns-sync.sh
 failed_removal opt/etc/init.d/S96fsr
 failed_removal opt/share/fsr/scripts/routes-sync.sh
 run_image /bin/sh /opt/share/fsr/uninstall.sh --with-usque

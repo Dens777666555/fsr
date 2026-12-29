@@ -143,7 +143,9 @@ D2K 为常用网站寻找直连方案。当前探测显示阶段、时间、尝�
 <details>
 <summary><strong>SmartDNS、AdGuard Home 与网站检测</strong></summary>
 
-在**专家 → DNS / SmartDNS** 中选择系统、外部或本地 DNS。FSR 自动检测外部 DNS，AdGuard Home 仍由原用户管理。本地 SmartDNS 使用独立配置并监听 `127.0.0.1:5354`，保留 `/opt/etc/smartdns` 和 `S38smartdns`。要服务整个局域网，请单独配置从 53 端口转发查询。
+在**专家 → DNS / SmartDNS** 中选择系统、外部或本地 DNS。FSR 自动检测外部 DNS，AdGuard Home 仍由原用户管理。本地 SmartDNS 使用独立配置，监听 `127.0.0.1:5354` 和 LAN 接口的 IPv4 地址，保留 `/opt/etc/smartdns` 和 `S38smartdns`。DNS 查询成功后，FSR 会自动重定向局域网内发往 UDP 和 TCP 端口 53 的普通 DNS 请求。Keenetic 使用 `FSR_DNS`，OpenWrt 使用 `inet fsr_dns`。列入 `exclude_clients.list` 的客户端跳过重定向。OpenWrt 的 dnsmasq 也会使用本地 SmartDNS，因此选择路由器作为 DNS 的例外设备仍会使用该上游。
+
+看门狗每次检查后等待 2 秒。进程退出或不再应答时，FSR 会撤销重定向并恢复原来的 DNS。检查再次成功后会恢复重定向。关闭服务、切换模式、回滚或卸载也会清除规则。若要使用路由器的 DNS，请关闭浏览器或手机中自定义的安全 DNS（DoH）。
 
 若端口 `5354` 已由其他服务占用，FSR 会切换至 `external` 模式，保留对方的进程和配置。对于自己管理的 SmartDNS，FSR 自检会向 `127.0.0.1:5354` 查询 `example.com` 的 A 记录。端口已打开却无 DNS 应答时，面板会发出警告。
 
@@ -180,7 +182,7 @@ Brawl Stars 还会检测 `https://store.supercell.com/brawlstars`。只有直连
 | LAN | `br0` · `ndmc` | `network.lan.device` / `br-lan` · DHCP · `ip neigh` |
 | 服务 | `S96fsr` · lighttpd | `/etc/init.d/fsr` · uhttpd |
 
-FSR 保留 LuCI、dnsmasq 和 fw4 配置。专用表 `inet fsr_masque` 处理 IPv4、MSS 和 NAT，可用 `nft list table inet fsr_masque` 检查。fw4 应允许 LAN 转发至隧道及已建立连接的回程流量。其他基础链仍可能丢弃数据包。
+FSR 保留 LuCI 和 fw4 的设置。本地模式下，FSR 会先将首个 dnsmasq 实例的 `server` 和 `noresolv` 保存到 `/etc/fsr/dnsmasq.before-lan`，然后临时切换上游。专用表 `inet fsr_masque` 处理 IPv4、MSS 和 NAT，可用 `nft list table inet fsr_masque` 检查。fw4 应允许 LAN 转发至隧道及已建立连接的回程流量。其他基础链仍可能丢弃数据包。
 
 FSR 根据 `/opt/d2k/`、`/tmp/d2k/live.json` 或 `/etc/init.d/d2k` 识别 D2K。只有实时文件时可监控。管理命令需要可执行的 init 脚本。OpenWrt 桥接脚本将命令转给 `S99d2k`。保留原配置、`d2ktg` 的 Telegram 支持和原生更新。
 
@@ -335,7 +337,7 @@ Netcraze Titan SE 的结果来自此前实机测试。v0.7.4 使用测试数据�
 | 面板、PWA、主题和 D2K | 此前已在 Netcraze Titan SE 实机测试 |
 | WARP 路由、Fail-Open、端口选择 | 此前已在 Netcraze Titan SE 实机测试 |
 | 外部 DNS、独立 SmartDNS（约 7.5 MB VmRSS） | 此前已在 Netcraze Titan SE 实机测试 |
-| 解析器、CSRF、回滚、规则和备份自动测试 | 74/74 · `sh` + `busybox sh` |
+| 解析器、CSRF、回滚、规则和备份自动测试 | 77/77 · `sh` + `busybox sh` |
 | 128/256 MB 负载 | 待实机验证 |
 | 局域网自动使用本地 DNS | 需手动设置 53 端口转发 |
 

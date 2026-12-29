@@ -2762,6 +2762,43 @@ function overviewDns(lang) {
   return {env, fields, requests, config};
 }
 
+test("LAN DNS reflects confirmed local interception, including RTL, disconnection and Fail-Open", () => {
+  for (const lang of languages) {
+    const {env,fields,config,requests} = overviewDns(lang);
+    const draw = () => env.renderDnsOverview(env.lastStatus);
+    const route = ["ar","fa"].includes(lang) ? "\u206653 → 5454\u2069" : "53 → 5454";
+    for (const key of ["dnsLanOn","dnsLanOff","dnsLanHint","localDesc"]) assert.notEqual(env.t(key),key);
+    assert.ok(env.t("dnsLanHint").includes("DoH"));
+    assert.equal((html.match(/data-i18n="dnsLanHint"/g)||[]).length,2);
+    draw();
+    assert.ok(fields.dnsLanStatus.hidden && fields.dnsLanHint.hidden && fields.dnsLanExpert.hidden);
+    Object.assign(config,{smartdns_mode:"local",mod_smartdns:1,smartdns_port:5454,smartdns_socket:"owned"});
+    for (const active of [undefined,false,"true",true,false]) {
+      config.smartdns_lan_active = active;
+      draw();
+      assert.equal(fields.dnsLanStatus.hidden,false);
+      assert.equal(fields.dnsLanHint.hidden,false);
+      assert.equal(fields.dnsLanExpert.hidden,false);
+      assert.equal(fields.dnsLanStatus.textContent,env.t(active===true ? "dnsLanOn" : "dnsLanOff",route));
+      assert.equal(fields.dnsLanExpertStatus.textContent,fields.dnsLanStatus.textContent);
+      assert.equal(fields.dnsLanStatus.dataset.active,String(active===true));
+    }
+    config.smartdns_lan_active = true;
+    config.smartdns_socket = "free";
+    draw();
+    assert.equal(fields.dnsLanStatus.textContent,env.t("dnsLanOff",route));
+    config.smartdns_socket = "owned";
+    for (const mode of ["external","system","standby","local"]) {
+      config.smartdns_mode = mode;
+      env.disconnected = mode === "local";
+      draw();
+      assert.ok(fields.dnsLanStatus.hidden && fields.dnsLanExpert.hidden && fields.dnsLanHint.hidden);
+      assert.equal(fields.dnsLanStatus.textContent,"");
+    }
+    assert.equal(requests.length,0);
+  }
+});
+
 test("DNS mode, previous check and selected upstream are independent in all five languages", () => {
   for (const lang of languages) {
     const {env, fields, requests, config} = overviewDns(lang);
