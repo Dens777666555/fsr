@@ -393,7 +393,9 @@ fsr_update_restore_panel() (
   fi
   # Still restart the panel on a LuCI error. Keep the backup for recovery.
   umask 022
-  "$FSR_INIT" restart || exit 1
+  # The recovery worker ignores termination while restoring the snapshot.
+  # Do not pass SIG_IGN on to services launched by the init script.
+  (trap - INT TERM; exec "$FSR_INIT" restart) || exit 1
   if [ "$_luci_rc" != 0 ]; then
     fsr_log "LuCI: failed to restore menu during panel recovery"
     exit 1

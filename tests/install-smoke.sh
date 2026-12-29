@@ -72,7 +72,7 @@ procd_close_instance() { :; }
 procd_set_param() {
   echo "$*" >> /tmp/params
   if [ "$1" = pidfile ]; then
-    fsr_stop_pid "$2" panel || exit 1
+    fsr_stop_pid "$2" panel || { echo "procd fixture: previous panel did not stop" >&2; exit 1; }
     fake-panel "$2" /usr/sbin/uhttpd -h /usr/share/fsr/www </dev/null >/dev/null 2>&1 &
   fi
 }
@@ -386,8 +386,20 @@ run_image /bin/sh -ec '
   test ! -e /tmp/unexpected
   UPD_WORK="" UPD_SWAP="" UPD_DISCARD_PREV=1
   fsr_update_cleanup
+  test ! -e "$UPD_PREV"
+  test ! -e "$FSR_RUN/update.lock"
+  # Retry through the same managed install path. The recovered service must
+  # accept TERM and its replacement must have a fresh, verified PID.
+  previous="$(cat "$FSR_PID")"
+  fsr_update_lock
+  FSR_SELF_UPDATE=1 sh /src/install.sh --adopt
+  fsr_update_unlock
+  fsr_pid_running "$FSR_PID" panel
+  test "$(cat "$FSR_PID")" != "$previous"
+  test ! -e "$FSR_RUN/update.lock"
 '
-run_image /bin/sh /src/install.sh --adopt
+cmp "$root/tmp/before" "$root/etc/fsr/fsr.conf"
+[ ! -e "$root/etc/fsr/adopt" ]
 cmp etc/luci/luci-app-fsr.json "$menu"
 sed 's/__FSR_PORT__/9087/g' etc/luci/fsr.js | cmp - "$view"
 echo 'PASS: emergency rollback to a pre-LuCI snapshot removes both assets and allows a clean retry'
