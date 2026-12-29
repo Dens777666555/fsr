@@ -1,4 +1,4 @@
-# FSR v0.7.2 — Free Smart Router
+# FSR v0.7.3 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -39,7 +39,7 @@ On screens narrower than 1024 px, the [five Expert tabs](docs/screenshots/expert
 
 ## Quick install
 
-Connect to the router over SSH (`root`) and run one command — `get.sh` updates packages, downloads `fsr-v0.7.2.tar.gz`, verifies `SHA256SUMS`, detects model/CPU/RAM and installs **D2K → SmartDNS → WARP → FSR panel** (or updates an existing FSR without losing settings):
+Connect to the router over SSH (`root`) and run one command — `get.sh` updates packages, downloads `fsr-v0.7.3.tar.gz`, verifies `SHA256SUMS`, detects model/CPU/RAM and installs **D2K → SmartDNS → WARP → FSR panel** (or updates an existing FSR without losing settings):
 
 ```sh
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
@@ -58,14 +58,14 @@ On OpenWrt with LuCI, open **Services → FSR**. HTTP sessions show the panel in
 <details>
 <summary><strong>If GitHub is unavailable on the router (manual / offline install)</strong></summary>
 
-Back up your router. Once v0.7.2 is published, download `fsr-v0.7.2.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
+Back up your router. Once v0.7.3 is published, download `fsr-v0.7.3.tar.gz` and `SHA256SUMS` from the same [release](https://github.com/Dens777666555/fsr/releases). In the download directory, run the commands for your platform using your router IP and SSH port.
 
 ### Keenetic / Netcraze · Entware
 
 Install Entware first and enable root SSH access. The example uses port `222`.
 
 ```sh
-scp -O -P 222 fsr-v0.7.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.7.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -74,7 +74,7 @@ ssh -p 222 root@192.168.1.1
 Versions 22.03, 23.05 and 24.10 use `opkg`, 25.12 uses `apk`. Requires `procd` and `fw4` with `nft`. For an external `usque0`, pass `--adopt` to both installer commands.
 
 ```sh
-scp -O fsr-v0.7.2.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.7.3.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -84,8 +84,8 @@ Verify the checksum and review the installation plan. Stop on error. Use a fresh
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.7.2 && tar -xzf fsr-v0.7.2.tar.gz -C fsr-0.7.2 &&
-cd fsr-0.7.2 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.7.3 && tar -xzf fsr-v0.7.3.tar.gz -C fsr-0.7.3 &&
+cd fsr-0.7.3 && sh install.sh --dry-run
 ```
 
 After a successful check, run `sh install.sh` in this directory. Open `http://192.168.1.1:8095` with your router’s LAN address. **The panel has no password. Restrict access to your trusted LAN.**
@@ -268,12 +268,12 @@ In `geo` mode `active_tunnel` stays `usque0`. Under `opera`, `scope` and `effect
 <details>
 <summary><strong>Installing from Git, upgrading over SSH and usque ownership</strong></summary>
 
-Once the v0.7.2 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
+Once the v0.7.3 tag exists, Entware users can fetch the sources via Git instead of the archive. Allow space in `/tmp` and use a fresh directory. If you have the source tree, run `sh install.sh --dry-run` at its root.
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.7.2 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.2 &&
-cd /tmp/fsr-0.7.2 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.7.3 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.3 &&
+cd /tmp/fsr-0.7.3 && sh install.sh --dry-run
 ```
 
 `--dry-run` checks for port and table conflicts in 190–199 using `ip route` and `ip rule` before writing files. Normal setup downloads usque over HTTPS and verifies SHA-256. Pin a tag with `USQUE_VERSION=v1.x.y sh install.sh`. The `--allow-unverified` switch disables this safeguard. Use `--adopt` to keep an existing service under its current owner.
@@ -296,7 +296,7 @@ FSR updates the panel, CLI and scripts. Before replacing `/opt/etc/init.d/S97usq
 
 FSR checks SHA-256 for FSR and usque using HTTPS-capable `curl`, `jq`, `sha256sum` and either `tar` with gzip or `unzip`. Missing or mismatched hashes stop these updates. Both files come from the same GitHub release without independent publisher signature verification. D2K and SmartDNS use their own update mechanisms.
 
-- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.7.2/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
+- **FSR** verifies `fsr-<tag>.tar.gz` against `SHA256SUMS`. `install.sh` must be at the root or under one wrapper such as `fsr-0.7.3/`. Links, absolute paths, `..` and files outside that root are rejected. Background installation uses `--adopt`. HTTP 202 means started. The tab reloads after eight seconds.
 - **D2K** runs its native updater on both platforms. Status and release notes come from `update.json`.
 - **usque** requires `$FSR_ETC/usque.owned` created during installation or explicit Entware takeover. FSR checks the architecture-specific ZIP against `checksums.txt` and restores the old binary if restart fails. Update external tunnels through their own manager.
 - **SmartDNS** must already be installed. FSR compares versions before and after `opkg update` and `opkg upgrade smartdns`, or `apk update` and `apk upgrade smartdns`. In active local mode it also runs `smartdns-sync.sh apply` and verifies its process's UDP socket. Update manually when another instance or OpenWrt’s system SmartDNS is enabled.
@@ -324,7 +324,7 @@ FSR uses POSIX sh, jq and lighttpd or uhttpd. The panel itself uses roughly 1.5�
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram via WARP by default |
 | Full | 512+ MB | All modules, Telegram via WARP or d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE results come from earlier field tests. The v0.7.2 checks use fixtures and an isolated Linux network.
+Netcraze Titan SE results come from earlier field tests. The v0.7.3 checks use fixtures and an isolated Linux network.
 
 | Component | Status |
 | --- | --- |
@@ -359,7 +359,7 @@ Netcraze Titan SE results come from earlier field tests. The v0.7.2 checks use f
 
 FSR stops its services, removes recorded routes, its own hooks and managed `S97usque`. Stop or cleanup errors leave scripts in place for a retry. A manually installed `opera-proxy`, external tunnel, D2K, AdGuard Home and third-party SmartDNS remain intact.
 
-**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.7.2.tar.gz` and `dist/SHA256SUMS`.
+**Build from a checkout.** The script reads `scripts/lib.sh` for the version, packages an explicit file list and tests extraction with the updater validator. Outputs are `dist/fsr-v0.7.3.tar.gz` and `dist/SHA256SUMS`.
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)
