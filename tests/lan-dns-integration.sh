@@ -168,13 +168,13 @@ for TEST_PLATFORM in keenetic_entware openwrt; do
   if [ "$TEST_PLATFORM" = openwrt ]; then
     nft add table inet fsr_dns
     nft add chain inet fsr_dns sentinel
-    if "$sd" apply; then exit 1; fi
+    if "$sd" apply 2>"$box/expected-conflict"; then exit 1; fi
     "$sd" stop
     nft list chain inet fsr_dns sentinel >/dev/null
     nft delete table inet fsr_dns
   else
     iptables -t nat -N FSR_DNS
-    if "$sd" apply; then exit 1; fi
+    if "$sd" apply 2>"$box/expected-conflict"; then exit 1; fi
     "$sd" stop
     iptables -t nat -X FSR_DNS
   fi
@@ -249,12 +249,22 @@ for TEST_PLATFORM in keenetic_entware openwrt; do
   wait "$watcher" 2>/dev/null || :
   echo "PASS: $TEST_PLATFORM background withdrawal and automatic restart"
   step="$TEST_PLATFORM disable, system DNS and rollback"
+  # An external config edit must release the redirect even when the
+  # service manager is not called explicitly and an update is in progress.
   fsr_set_conf MOD_SMARTDNS 0
-  "$sd" apply
+  mkdir "$FSR_RUN/update.lock"
+  "$sd" watch
+  clear_dns
+  rmdir "$FSR_RUN/update.lock"
+  "$sd" watch
+  [ ! -e "$FSR_RUN/smartdns.pid" ]
   clear_dns
   [ ! -e "$FSR_RUN/dns.watch" ]
-  fsr_set_conf MOD_SMARTDNS 1
-  "$sd" apply
+  for mode in 1 0 1; do
+    cgi POST toggle "{\"module\":\"smartdns\",\"enable\":$mode}"
+    confirm_change
+    if [ "$mode" = 1 ]; then active; else clear_dns; fi
+  done
   cgi POST smartdns '{"mode":"system"}'
   confirm_change
   clear_dns
@@ -265,6 +275,32 @@ for TEST_PLATFORM in keenetic_entware openwrt; do
   clear_dns
   [ ! -e "$FSR_RUN/dns.watch" ]
   echo "PASS: $TEST_PLATFORM disable, confirmed CGI settings and rollback to external"
+
+  step="$TEST_PLATFORM foreign rules added after activation"
+  fsr_set_conf SMARTDNS_MODE local
+  "$sd" apply
+  if [ "$TEST_PLATFORM" = openwrt ]; then
+    nft add rule inet fsr_dns lan_dns ip saddr 198.18.4.10 return
+  else
+    iptables -t nat -A FSR_DNS -s 198.18.4.10 -j RETURN
+  fi
+  fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns
+  kill -STOP "$_fsr_pid"
+  "$sd" watch
+  fsr_owns_smartdns "$_fsr_pid"
+  kill -CONT "$_fsr_pid"
+  "$sd" stop
+  if [ "$TEST_PLATFORM" = openwrt ]; then
+    remainder="$(nft -n list table inet fsr_dns)"
+    nft delete table inet fsr_dns
+  else
+    remainder="$(iptables -t nat -S FSR_DNS)"
+    iptables -t nat -D FSR_DNS -s 198.18.4.10 -j RETURN
+    iptables -t nat -X FSR_DNS
+  fi
+  case "$remainder" in *fsr-dns-*|*REDIRECT*|*redirect*) exit 1 ;; *198.18.4.10*) ;; *) exit 1 ;; esac
+  clear_dns
+  echo "PASS: $TEST_PLATFORM emergency removal preserves an appended foreign rule"
 done
 
 step="OpenWrt UCI edge cases"

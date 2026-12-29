@@ -135,7 +135,7 @@ start_fsr_smartdns() {
 # only this service, never a test-start, explicit stop or external resolver.
 dns_watch_start() {
   [ ! -L "$DNS_WATCH" ] && [ ! -d "$DNS_WATCH" ] || return 1
-  printf '%s\n' "$$" > "$DNS_WATCH"
+  rm -f "$FSR_RUN/dns.retry" && printf '%s\n' "$$" > "$DNS_WATCH"
 }
 
 dns_stop() {
@@ -203,14 +203,16 @@ dns_watch_tick() {
   elif dns_managed; then
     # Emergency removal only: a long component update must not hold LAN
     # clients behind a dead listener. Never activate without update.lock.
-    dns_serial dns_withdraw
-    return
-  elif [ -z "$generation" ] || [ -z "$SD_ADDR" ]; then
+    dns_serial dns_withdraw || return 1
+    if dns_local_enabled; then return 0; fi
+    # If local mode was disabled, also stop our listener under the normal
+    # operation lock. A busy reservation defers that part to the next tick.
+  elif [ -z "$generation" ]; then
     return 0
-  elif dns_local_enabled && [ "$(fsr_smartdns_state "$SD_ADDR")" = owned ]; then
+  elif dns_local_enabled && { [ -z "$SD_ADDR" ] || [ "$(fsr_smartdns_state "$SD_ADDR")" = owned ]; }; then
     return 0
   fi
-  if [ -f "$FSR_RUN/dns.retry" ]; then
+  if dns_local_enabled && [ -f "$FSR_RUN/dns.retry" ]; then
     read -r after < "$FSR_RUN/dns.retry" || return 1
     [ "$(date +%s)" -ge "$after" ] || return 0
   fi

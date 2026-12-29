@@ -102,6 +102,21 @@ dns_nft_digest() {
   printf '%s\n' "$listing" | sha256sum
 }
 
+# If an operator added a rule, keep the table and remove only the rules
+# bearing this activation's token. In particular, do not leave a redirect
+# pointing at an unresponsive resolver just because the table has changed.
+dns_nft_withdraw() (
+  rules="$(nft -a -n list chain inet fsr_dns lan_dns)" || exit 1
+  deletes="$(printf '%s\n' "$rules" | awk -v marker="\"$tag\"" '
+    NF>=5 && $(NF-4)=="comment" && $(NF-3)==marker &&
+      $(NF-2)=="#" && $(NF-1)=="handle" && $NF~/^[0-9]+$/ {
+        print "delete rule inet fsr_dns lan_dns handle " $NF
+      }')" || exit 1
+  [ -n "$deletes" ] && printf '%s\n' "$deletes" | nft -f - || exit 1
+  left="$(nft -n list chain inet fsr_dns lan_dns)" || exit 1
+  case "$left" in *"comment \"$tag\""*) exit 1 ;; esac
+)
+
 dns_ipt_digest() {
   listing="$(iptables -t nat -S FSR_DNS 2>/dev/null)" || return 1
   case "$listing" in *"$tag"*) ;; *) return 1 ;; esac
@@ -129,10 +144,11 @@ dns_fw_down() (
     tables="$(nft list tables)" || exit 1
     if printf '%s\n' "$tables" | grep -qx 'table inet fsr_dns'; then
       digest="$(dns_nft_digest)" || exit 1
-      if [ -e "$DNS_RULES.sha256" ]; then
-        [ "$digest" = "$(cat "$DNS_RULES.sha256")" ] || exit 1
+      if [ -e "$DNS_RULES.sha256" ] && [ "$digest" != "$(cat "$DNS_RULES.sha256")" ]; then
+        dns_nft_withdraw || exit 1
+      else
+        nft delete table inet fsr_dns || exit 1
       fi
-      nft delete table inet fsr_dns || exit 1
     fi
   else
     chains="$(iptables -t nat -S)" || exit 1

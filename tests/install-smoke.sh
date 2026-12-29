@@ -164,18 +164,31 @@ esac
 MANAGER
   chmod 755 "$image/usr/bin/$pkg"
   # An isolated, short-lived process with the exact private command line
-  # and a matching loopback socket inode in the fixture's synthetic procfs.
+  # and matching socket inodes. The synthetic DNS server never answers.
+  # Healthy LAN traffic is tested with the real daemon in lan-dns-integration.
+  cat > "$image/usr/bin/dig" <<'DIG'
+#!/bin/sh
+echo "$*" > /tmp/dns-query
+exit 0
+DIG
+  chmod 755 "$image/usr/bin/dig"
   cat > "$image/tmp/smartdns-fixture" <<'SMARTDNS'
 #!/bin/sh
 set -eu
 [ "$*" = "-c /etc/fsr/smartdns.conf -p /tmp/fsr-run/smartdns.pid" ]
-grep -qx 'bind 127.0.0.1:5354' "$2"
+for proto in bind bind-tcp; do
+  grep -Fxq "$proto 127.0.0.1:5354" "$2"
+  grep -Fxq "$proto 192.0.2.1:5354@br-lan" "$2"
+done
 sleep 30 </dev/null >/dev/null 2>&1 &
 pid=$!
 mkdir -p "/proc/$pid/fd"
 printf '%s\0' "$0" "$@" > "/proc/$pid/cmdline"
-ln -s 'socket:[53540]' "/proc/$pid/fd/4"
+for n in 0 1 2 3; do ln -s "socket:[5354$n]" "/proc/$pid/fd/$((4+n))"; done
 echo '0: 0100007F:14EA 00000000:0000 07 0:0 0:0 0 0 0 53540' > /proc/net/udp
+echo '1: 010200C0:14EA 00000000:0000 07 0:0 0:0 0 0 0 53541' >> /proc/net/udp
+echo '0: 0100007F:14EA 00000000:0000 0A 0:0 0:0 0 0 0 53542' > /proc/net/tcp
+echo '1: 010200C0:14EA 00000000:0000 0A 0:0 0:0 0 0 0 53543' >> /proc/net/tcp
 echo "$pid" > "$4"
 SMARTDNS
   (
@@ -239,7 +252,10 @@ DOWNLOAD
     }
   grep -qx 'MOD_SMARTDNS="1"' "$image/etc/fsr/fsr.conf" &&
     grep -qx 'SMARTDNS_MODE="local"' "$image/etc/fsr/fsr.conf" &&
-    grep -Fq 'SmartDNS запущен на 127.0.0.1:5354' "$image/tmp/result" ||
+    grep -Fq 'SmartDNS запущен, перехват DNS не подтверждён' "$image/tmp/result" &&
+    grep -Fq -- '@127.0.0.1 -p 5354' "$image/tmp/dns-query" &&
+    [ -s "$image/tmp/fsr-run/dns.watch" ] && [ ! -e "$image/tmp/fsr-run/dns.active" ] &&
+    [ ! -e "$image/tmp/fsr-run/dns.rules" ] && [ ! -e "$image/etc/fsr/dnsmasq.before-lan" ] ||
     { cat "$image/tmp/result"; exit 1; }
   if [ "$#" = 0 ]; then
     [ "$(cat "$image/tmp/steps")" = "$(printf 'd2k\n%s:smartdns\nwarp' "$pkg")" ] ||

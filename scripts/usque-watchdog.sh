@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ "${1:-}" = loop ]; then
   # No inherited update reservation. A slow WARP probe must not postpone
   # removal of a broken DNS redirect (nor run a second WARP probe).
-  unset FSR_LOCK_RECEIPT
+  unset FSR_LOCK_RECEIPT FSR_SELF_UPDATE
   run="${FSR_RUN:-/tmp/fsr-run}"
   next=$(($(date +%s)+60))
   while :; do
