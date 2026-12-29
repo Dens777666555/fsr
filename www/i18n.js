@@ -198,7 +198,7 @@
     savedDoh: ["Выбранный DoH для ИИ", "Selected AI DoH server", "所选 AI DoH 服务器", "خادم DoH المحدد للذكاء الاصطناعي", "سرور DoH انتخابی برای هوش مصنوعی"],
     aiDoh: ["Основной DoH для ИИ", "Primary AI DoH server", "首选 AI DoH 服务器", "خادم DoH الأساسي للذكاء الاصطناعي", "سرور اصلی DoH برای هوش مصنوعی"],
     dnsLocalOnly: ["Настройки применяются в локальном режиме SmartDNS.", "These settings apply in local SmartDNS mode.", "这些设置在 SmartDNS 本地模式下生效。", "تسري هذه الإعدادات عند تشغيل SmartDNS محليًا.", "این تنظیمات در حالت محلی SmartDNS اعمال می‌شوند."],
-    dnsFallbacks: ["В группе ИИ также есть резервные серверы.", "The AI group also has backup servers.", "AI 分组还配有备用服务器。", "تضم مجموعة الذكاء الاصطناعي خوادم احتياطية أيضًا.", "گروه هوش مصنوعی سرورهای پشتیبان هم دارد."],
+    dnsAiSelected: ["Запросы ИИ идут только выбранному провайдеру.", "Only the selected provider handles AI queries.", "AI 域名仅由所选服务商解析。", "تُرسل استعلامات الذكاء الاصطناعي إلى المزوّد المحدد فقط.", "درخواست‌های هوش مصنوعی فقط به ارائه‌دهندهٔ انتخاب‌شده فرستاده می‌شوند."],
     dnsAiDisabled: ["Сервисы ИИ выключены.", "AI services are off.", "AI 服务已关闭。", "خدمات الذكاء الاصطناعي معطّلة.", "خدمات هوش مصنوعی خاموش است."],
     localDnsOff: ["Локальный SmartDNS выключен", "Local SmartDNS is off", "本地 SmartDNS 已关闭", "\u200fSmartDNS المحلي معطّل", "\u200fSmartDNS محلی خاموش است"],
     defaultAiRoute: ["ИИ по умолчанию идёт мимо WARP", "AI bypasses WARP by default", "AI 流量默认绕过 WARP", "تتجاوز خدمات الذكاء الاصطناعي WARP افتراضيًا", "ترافیک هوش مصنوعی به‌طور پیش‌فرض از WARP عبور نمی‌کند"],

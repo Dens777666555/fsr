@@ -108,6 +108,10 @@ if [ -x "$FSR_SCRIPTS/smartdns-sync.sh" ]; then
   "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1 || ERR=1
 fi
 if [ "${FSR_PORT:-8095}" != "$OLD_PORT" ]; then
+  if [ "$FSR_PLATFORM" = openwrt ] && [ -f "$FSR_SHARE/luci.sha256" ]; then
+    . "$FSR_SCRIPTS/luci.sh"
+    fsr_luci_sync "$FSR_PORT" || ERR=1
+  fi
   LAN_IP="$(fsr_detect_lan_ip)"
   if [ "$FSR_PLATFORM" != openwrt ] && [ -f "$FSR_ETC/lighttpd.conf.template" ]; then
     if fsr_ensure_run_dir && _conf="$(mktemp "$FSR_RUN/lighttpd.XXXXXX")"; then

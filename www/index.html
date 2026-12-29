@@ -460,6 +460,7 @@
     }
     [dir="rtl"] .winter .snowman { transform: scaleX(-1); }
     .winter .step-track { position: relative; container-type: inline-size; gap: 3px; }
+    .winter .step-track i { transition: none; }
     .winter .step-track i.complete { background: var(--trace); }
     .winter .step-track:not([data-step="0"],[data-step="6"]) i.current {
       background: #ffca32; box-shadow: 0 0 0 1px #bd800098;
@@ -481,6 +482,26 @@
       }
       [dir="rtl"] .winter .step-track[data-step]::after { --sign: -1; }
       .winter .step-track:not([data-step="0"],[data-step="6"]) i.current { animation: snow-hit 1.8s linear var(--toss-delay, 0s) infinite; }
+      /* Each fragment starts at the centre of the current cell. */
+      .winter .step-track i.current { position: relative; }
+      .winter .step-track i.current b {
+        position: absolute; inset-inline-start: 50%; top: 50%; width: 4px; height: 4px;
+        margin-inline-start: -2px; margin-top: -2px; border-radius: 1px 50%;
+        background: #f7fcff; box-shadow: 0 0 0 1px #71a5ce, 0 0 3px #a6dcff99;
+        pointer-events: none; opacity: 0;
+        animation: snow-split 1.8s linear var(--toss-delay, 0s) infinite;
+      }
+      .winter .step-track b:nth-child(1) { --dx: -15px; --dy: -5px; --spin: -85deg; }
+      .winter .step-track b:nth-child(2) { --dx: -8px; --dy: -13px; --spin: 65deg; }
+      .winter .step-track b:nth-child(3) { --dx: 2px; --dy: -17px; --spin: 130deg; }
+      .winter .step-track b:nth-child(4) { --dx: 11px; --dy: -11px; --spin: -55deg; }
+      .winter .step-track b:nth-child(5) { --dx: 16px; --dy: -3px; --spin: 95deg; }
+      @keyframes snow-split {
+        0%, 76%, 100% { transform: translate(0,0) scale(.25); opacity: 0; }
+        78% { opacity: 1; }
+        85% { transform: translate(var(--dx),var(--dy)) rotate(var(--spin)); opacity: 1; }
+        96% { transform: translate(calc(1.35 * var(--dx)),calc(var(--dy) + 10px)) rotate(calc(2 * var(--spin))) scale(.45); opacity: 0; }
+      }
       @keyframes wind-up {
         0%, 12%, 55%, 100% { transform: rotate(0); }
         25% { transform: rotate(-25deg); }
@@ -497,11 +518,11 @@
         60% { transform: translate(calc(.64 * var(--flight)),-12px); }
         67% { transform: translate(calc(.8 * var(--flight)),-8px); }
         76% { transform: translate(var(--flight),0); opacity: 1; }
-        84% { transform: translate(var(--flight),0) scale(1.55); opacity: 0; }
+        80% { transform: translate(var(--flight),0) scale(.65); opacity: 0; }
       }
       @keyframes snow-hit {
         0%, 74%, 94%, 100% { box-shadow: 0 0 0 1px #bd800098; }
-        78% { box-shadow: 0 0 0 1px #bd800098, 0 0 8px #ffca32; transform: scaleY(1.4); }
+        78% { box-shadow: 0 0 0 1px #bd800098, 0 0 8px #ffca32; }
       }
     }
     .phase-name { text-overflow: ellipsis; overflow: hidden; color: var(--text); }
@@ -1773,7 +1794,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.7.1</span>
+        <span id="fsrVersion" dir="ltr">v0.7.2</span>
       </div>
       <div class="nav-cluster">
         <div class="rail-head">
@@ -4156,13 +4177,28 @@
           if (step > 0 && step < 6) active++;
           const track = row.querySelector(".step-track");
           if (track.dataset.step !== String(step)) {
+            const retarget = track.dataset.step !== undefined && step > 0 && step < 6;
             track.dataset.step = step;
             track.setAttribute("aria-valuenow", String(step + 1));
             track.setAttribute("aria-valuetext", t(STEP_NAMES[step]));
             Array.from(track.children).forEach((bar, i) => {
-              bar.className = i < step ? "complete" : i === step ? "current" : "";
+              const current = i === step;
+              bar.className = i < step ? "complete" : current ? "current" : "";
+              if (current && step > 0 && step < 6) bar.innerHTML = "<b></b>".repeat(5);
+              else if (bar.firstChild) bar.textContent = "";
             });
             row.querySelector(".step-label").textContent = (step + 1) + "/7";
+            // Keep the row and timer. Rewind just this throw after the new
+            // --target and segment geometry have taken effect (also in RTL).
+            if (retarget && document.body.classList.contains("winter")) {
+              const progress = track.parentElement;
+              progress.style.setProperty("--toss-delay", "0s");
+              for (const animation of progress.getAnimations?.({subtree: true}) || []) {
+                if (["wind-up", "snow-arc", "snow-hit", "snow-split"].includes(animation.animationName)) {
+                  animation.currentTime = 0;
+                }
+              }
+            }
           }
           const phase = row.querySelector(".phase-name");
           phase.textContent = t(STEP_NAMES[step]);
@@ -5694,7 +5730,7 @@
         const applied = local && cfg.smartdns_ai_enabled;
         $("dnsUpstreamLabel").textContent = t(applied ? "aiDoh" : "savedDoh");
         $("dnsUpstream").textContent = !disconnected && option ? option.dataset.host : "—";
-        $("dnsScope").textContent = note || (local ? t(applied ? "dnsFallbacks" : "dnsAiDisabled") : t("dnsLocalOnly"));
+        $("dnsScope").textContent = note || (local ? t(applied ? "dnsAiSelected" : "dnsAiDisabled") : t("dnsLocalOnly"));
         if (lastProviders && lastProviders.length && $("dnsChart").dataset.provider !== provider) renderDnsChart(provider);
       }
 
@@ -6185,7 +6221,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.7.1");
+        $("fsrVersion").textContent = "v" + (data.version || "0.7.2");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -6648,7 +6684,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.7.1") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.7.2") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
