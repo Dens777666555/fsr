@@ -200,14 +200,64 @@ dns_managed() {
     { [ "$FSR_PLATFORM" = openwrt ] && [ -e "$DNS_BACKUP" ]; }
 }
 
+# Reclaim dns.lock only if its recorded holder PID is dead, its age exceeds
+# the stale TTL, or an empty directory was abandoned before writing owner.
+dns_lock_reclaim() {
+  _lock="$1"
+  [ -d "$_lock" ] && [ ! -L "$_lock" ] || return 1
+  _owner="$_lock/owner"
+  if [ ! -f "$_owner" ]; then
+    sleep 1
+    if [ ! -e "$_owner" ] && rmdir "$_lock" 2>/dev/null; then
+      fsr_log "SmartDNS: reclaimed empty stale dns.lock"
+      return 0
+    fi
+  fi
+  [ -f "$_owner" ] && [ ! -L "$_owner" ] || return 1
+  read -r _lpid _lts < "$_owner" 2>/dev/null || return 1
+  _stale=0
+  case "$_lpid" in
+    ''|*[!0-9]*) _stale=1 ;;
+    *)
+      if ! kill -0 "$_lpid" 2>/dev/null; then
+        _stale=1
+      fi ;;
+  esac
+  if [ "$_stale" = 0 ]; then
+    _ttl="${FSR_DNS_LOCK_TTL:-120}"
+    _now="$(date +%s 2>/dev/null || echo 0)"
+    case "$_lts:$_now:$_ttl" in
+      *[!0-9:]*) ;;
+      *)
+        if [ "$_now" -gt 0 ] && [ $((_now - _lts)) -ge "$_ttl" ]; then
+          _stale=1
+        fi ;;
+    esac
+  fi
+  [ "$_stale" = 1 ] || return 1
+  read -r _cpid _cts < "$_owner" 2>/dev/null || return 1
+  [ "$_cpid:$_cts" = "$_lpid:$_lts" ] || return 1
+  rm -f "$_owner" 2>/dev/null || :
+  if rmdir "$_lock" 2>/dev/null; then
+    fsr_log "SmartDNS: reclaimed stale dns.lock (pid=${_lpid:-none})"
+    return 0
+  fi
+  return 1
+}
+
 # Hold the shared FSR lock for every activation/reconfiguration. This
 # shorter interlock also serializes emergency withdrawal with a DNS change.
 dns_serial() (
   umask 077
   lock="$FSR_RUN/dns.lock"
-  mkdir "$lock" 2>/dev/null || exit 1
-  trap 'rmdir "$lock" 2>/dev/null || :' 0
+  if ! mkdir "$lock" 2>/dev/null; then
+    dns_lock_reclaim "$lock" && mkdir "$lock" 2>/dev/null || exit 1
+  fi
+  trap 'rm -f "$lock/owner" 2>/dev/null || :; rmdir "$lock" 2>/dev/null || :' 0
   trap 'exit 1' HUP INT TERM
+  _self="$(sh -c 'echo $PPID' 2>/dev/null || echo "$$")"
+  _now="$(date +%s 2>/dev/null || echo 0)"
+  printf '%s %s\n' "$_self" "$_now" > "$lock/owner" 2>/dev/null || :
   "$@"
 )
 

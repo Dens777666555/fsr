@@ -107,6 +107,9 @@ fsr_probe_run() (
   fi
   if [ -n "$_udp_tool" ]; then
     _ids="$(head -c 16 /dev/urandom 2>/dev/null | sha256sum 2>/dev/null | awk '{print substr($1,1,16)}')"
+    if [ "${#_ids}" != 16 ] && command -v hexdump >/dev/null 2>&1; then
+      _ids="$(hexdump -n 8 -v -e '1/1 "%02x"' /dev/urandom 2>/dev/null | tr -d ' \n')"
+    fi
     [ "${#_ids}" = 16 ] || _ids="$(od -An -tx1 -N 8 /dev/urandom 2>/dev/null | tr -d ' \n')"
     if [ "${#_ids}" = 16 ]; then
       _dcid="${_ids%????????}"; _scid="${_ids#????????}"

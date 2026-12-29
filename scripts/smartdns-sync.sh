@@ -56,6 +56,8 @@ generate_conf() {
     echo "prefetch-domain yes"
     echo "serve-expired yes"
     echo "serve-expired-ttl 86400"
+    echo "# Bypass cache for the healthcheck domain so Fail-Open detects upstream loss"
+    echo "domain-rules /example.com/ -no-cache -no-serve-expired"
     echo "speed-check-mode none"
     echo "log-level warn"
     echo "log-file /tmp/fsr-smartdns.log"
