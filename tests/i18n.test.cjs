@@ -1720,8 +1720,8 @@ test("winter throws from the mitten to each active cell, with a mirrored arc and
   assert.match(css,/\[dir="rtl"\] [^}]*::after \{ --sign: -1/);
   assert.match(css,/\.winter \.step-track i\.complete \{ background: var\(--trace\)/);
   assert.match(css,/prefers-reduced-motion: no-preference[\s\S]*animation: wind-up [^;]+infinite/);
-  assert.match(css,/\.step-track:not\(\[data-step="0"\],\[data-step="6"\]\)::after\s*\{[^}]*100cqi[^}]*animation: snow-arc [^;]+infinite/);
-  assert.match(css,/@keyframes snow-arc[^@]*translate\(var\(--flight\),0\)/);
+  assert.match(css,/\.step-track:not\(\[data-step="0"\],\[data-step="6"\]\)::after\s*\{[^}]*--end:[^}]*animation: snow-arc [^;]+infinite/);
+  assert.match(css,/@keyframes snow-arc[^@]*inset-inline-start: var\(--end\)/);
   assert.match(css,/i\.current \{ animation: snow-hit [^;]+infinite/);
   for(let step=1;step<=5;step++) assert.ok(html.includes("--target: "+step+".5;"));
   assert.match(css,/prefers-reduced-motion: no-preference[\s\S]*animation: snow-split 1\.8s/);
