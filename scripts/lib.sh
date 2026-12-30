@@ -710,20 +710,38 @@ fsr_smartdns_tcp() (
   if command -v socat >/dev/null 2>&1; then
     set -- socat -t 2 -T 2 - "TCP4:127.0.0.1:$1,connect-timeout=1"
   elif command -v nc >/dev/null 2>&1; then
-    set -- nc 127.0.0.1 "$1"
+    if nc -h </dev/null 2>&1 | grep -Eq '(^|[[:space:]]|\[)-[a-zA-Z0-9]*w'; then
+      set -- nc -w 2 127.0.0.1 "$1"
+    else
+      set -- nc 127.0.0.1 "$1"
+    fi
   else
     set -- busybox nc 127.0.0.1 "$1"
   fi
   umask 077
   reply="$(mktemp "$FSR_RUN/answer.XXXXXX")" || exit 1
   trap 'rm -f "$reply"' 0
-  # Minimal BusyBox nc closes both directions on stdin EOF, even before
-  # the first reply. Hold the pipe open within the 3 s resolver deadline.
+  # Minimal BusyBox nc closes both directions on stdin EOF, while GNU nc
+  # keeps TCP open until SmartDNS closes idle keepalive (~120s). Bound wall
+  # time to 3s and still parse any complete DNS frame already received.
   {
     # 29 bytes, ID "FS", recursion desired, example.com. IN A.
     printf '\000\035FS\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'
     [ "$1" = socat ] || sleep 2
-  } | (ulimit -f 4; fsr_dns_run "$@") > "$reply" 2>/dev/null || exit 1
+  } | (ulimit -f 4; "$@" > "$reply" 2>/dev/null) &
+  _qpid=$!
+  (
+    sleep 3 &
+    _tpid=$!
+    trap 'kill "$_tpid" 2>/dev/null || :; exit 0' TERM
+    if wait "$_tpid"; then kill -KILL "$_qpid" 2>/dev/null || :; fi
+  ) </dev/null >/dev/null 2>&1 &
+  _gpid=$!
+  trap 'kill "$_qpid" "$_gpid" 2>/dev/null || :; rm -f "$reply"; exit 1' HUP INT TERM
+  wait "$_qpid" 2>/dev/null || :
+  kill "$_gpid" 2>/dev/null || :
+  wait "$_gpid" 2>/dev/null || :
+  [ -s "$reply" ] || exit 1
   if command -v hexdump >/dev/null 2>&1; then
     hexdump -v -e '1/1 "%u "' "$reply"
   else
@@ -761,6 +779,14 @@ fsr_smartdns_answer() (
     else set -- busybox nslookup; fi
     rc=0
     raw="$(LC_ALL=C fsr_dns_run "$@" -type=A "-port=$port" example.com. 127.0.0.1 2>&1)" || rc=$?
+    if [ "$rc" != 0 ] && [ -z "$raw" ]; then
+      # fsr_dns_watch discards stderr; detect minimal BusyBox nslookup without -port=.
+      _help="$(LC_ALL=C "$@" -h </dev/null 2>&1 || true)"
+      case "$_help" in
+        *[Uu]sage:*)
+          case "$_help" in *-port*) ;; *) raw="Usage:" ;; esac ;;
+      esac
+    fi
     case "$raw" in
       *[Uu]sage:*|*'invalid option'*|*'unrecognized option'*|*'illegal option'*|*'unknown option'*|*'bad option'*)
         answer="$(fsr_smartdns_tcp "$port")" || exit 1 ;;
