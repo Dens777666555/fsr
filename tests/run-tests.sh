@@ -1749,7 +1749,7 @@ if (
   . "$ROOT_DIR/scripts/dns-lan.sh"
   # 1. Dead PID lock is reclaimed
   mkdir "$FSR_RUN/dns.lock"
-  printf '999999 1\n' > "$FSR_RUN/dns.lock/owner"
+  : > "$FSR_RUN/dns.lock/owner.999999"
   ran=0
   dns_serial sh -c 'exit 0' && ran=1
   [ "$ran" = 1 ] && [ ! -e "$FSR_RUN/dns.lock" ] || exit 1
@@ -1757,16 +1757,17 @@ if (
   mkdir "$FSR_RUN/dns.lock"
   dns_serial sh -c 'exit 0' || exit 1
   [ ! -e "$FSR_RUN/dns.lock" ] || exit 1
-  # 3. Live PID lock is respected
+  # 3. Live PID lock is respected (even if aged; no TTL steal while PID is alive)
   sleep 10 &
   holder=$!
   mkdir "$FSR_RUN/dns.lock"
-  printf '%s %s\n' "$holder" "$(date +%s)" > "$FSR_RUN/dns.lock/owner"
+  : > "$FSR_RUN/dns.lock/owner.$holder"
   if dns_serial sh -c 'exit 0'; then
     kill "$holder" 2>/dev/null || :
     wait "$holder" 2>/dev/null || :
     exit 1
   fi
+  [ -f "$FSR_RUN/dns.lock/owner.$holder" ] || exit 1
   kill "$holder" 2>/dev/null || :
   wait "$holder" 2>/dev/null || :
   # After holder exits, stale lock is reclaimed
