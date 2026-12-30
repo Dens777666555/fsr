@@ -192,8 +192,10 @@ if (
   rm() { PATH="$host_path" command rm "$@"; }
   mktemp() { PATH="$host_path" command mktemp "$@"; }
   hexdump() {
-    if [ -n "$TEST_HEXDUMP" ]; then "$TEST_HEXDUMP" "$@"
-    elif [ -n "$TEST_BUSYBOX" ]; then "$TEST_BUSYBOX" hexdump "$@"
+    # Standalone ash may report the bare applet name from command -v.
+    # Avoid calling this wrapper recursively on such BusyBox builds.
+    if [ -n "$TEST_BUSYBOX" ]; then PATH="$host_path" command "$TEST_BUSYBOX" hexdump "$@"
+    elif [ -n "$TEST_HEXDUMP" ]; then PATH="$host_path" command hexdump "$@"
     else PATH="$host_path" command od -An -v -tu1 "$4"; fi
   }
   fsr_dns_run() { PATH="$host_path" "$@"; }
