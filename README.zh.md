@@ -1,4 +1,4 @@
-# FSR v0.7.6 — Free Smart Router
+# FSR v0.7.7 — Free Smart Router
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -41,7 +41,7 @@ Chrome 截图使用测试数据。 [专家模式 · D2K 引擎](docs/screenshots
 
 ## 快速安装
 
-通过 SSH（`root`）连接路由器并执行一条命令 —— `get.sh` 会自动更新软件包、下载 `fsr-v0.7.6.tar.gz`、校验 `SHA256SUMS`、检测型号/CPU/内存并依次安装 **D2K → SmartDNS → WARP → FSR 面板**（若已安装则原地无损更新）：
+通过 SSH（`root`）连接路由器并执行一条命令 —— `get.sh` 会自动更新软件包、下载 `fsr-v0.7.7.tar.gz`、校验 `SHA256SUMS`、检测型号/CPU/内存并依次安装 **D2K → SmartDNS → WARP → FSR 面板**（若已安装则原地无损更新）：
 
 ```sh
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/Dens777666555/fsr/main/get.sh)"
@@ -55,19 +55,19 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/Dens777666555/fsr/main/get.
 
 安装完成后访问 **`http://192.168.1.1:8095`**（替换为路由器 LAN 地址）。**面板没有密码，仅限可信局域网访问。**
 
-在装有 LuCI 的 OpenWrt 上，打开**服务 → FSR**。通过 HTTP 访问时，面板直接嵌入 LuCI。通过 HTTPS 访问时，点击按钮即可在新标签页中打开 HTTP 面板。链接使用 `fsr.conf` 中的端口。卸载 FSR 时会移除对应的菜单项。
+在装有 LuCI 的 OpenWrt 上，打开**服务 → FSR**。通过 HTTP 访问时，面板直接嵌入 LuCI。通过 HTTPS 访问时，点击按钮即可在新标签页中打开 HTTP 面板。链接使用 `fsr.conf` 中的端口。卸载 FSR 时会移除对应的菜单项。面板无法访问时，可在此页面使用已有的 LuCI 权限启动或重启服务。
 
 <details>
 <summary><strong>如果路由器无法直连 GitHub（手动 / 离线安装）</strong></summary>
 
-先备份路由器配置。v0.7.6 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.7.6.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
+先备份路由器配置。v0.7.7 发布后，从同一[发行版](https://github.com/Dens777666555/fsr/releases)下载 `fsr-v0.7.7.tar.gz` 和 `SHA256SUMS`。在下载目录执行对应平台的命令，替换路由器 IP 和 SSH 端口。
 
 ### Keenetic / Netcraze · Entware
 
 需要安装 Entware 并允许 root 通过 SSH 登录。示例端口为 `222`。
 
 ```sh
-scp -O -P 222 fsr-v0.7.6.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O -P 222 fsr-v0.7.7.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh -p 222 root@192.168.1.1
 ```
 
@@ -76,7 +76,7 @@ ssh -p 222 root@192.168.1.1
 22.03、23.05、24.10 使用 `opkg`，25.12 使用 `apk`。需要 `procd`、`fw4` 和 `nft`。若已由外部服务管理 `usque0`，请在两次运行安装脚本时都加上 `--adopt`。
 
 ```sh
-scp -O fsr-v0.7.6.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
+scp -O fsr-v0.7.7.tar.gz SHA256SUMS root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -86,8 +86,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp && sha256sum -c SHA256SUMS &&
-mkdir -m 700 fsr-0.7.6 && tar -xzf fsr-v0.7.6.tar.gz -C fsr-0.7.6 &&
-cd fsr-0.7.6 && sh install.sh --dry-run
+mkdir -m 700 fsr-0.7.7 && tar -xzf fsr-v0.7.7.tar.gz -C fsr-0.7.7 &&
+cd fsr-0.7.7 && sh install.sh --dry-run
 ```
 
 检查通过后，在当前目录执行 `sh install.sh`。将 `http://192.168.1.1:8095` 的地址换成路由器 LAN 地址后访问。**面板没有密码，仅限可信局域网访问。**
@@ -150,6 +150,8 @@ D2K 为常用网站寻找直连方案。当前探测显示阶段、时间、尝�
 若端口 `5354` 已由其他服务占用，FSR 会切换至 `external` 模式，保留对方的进程和配置。对于自己管理的 SmartDNS，FSR 自检会向 `127.0.0.1:5354` 查询 `example.com` 的 A 记录。端口已打开却无 DNS 应答时，面板会发出警告。
 
 首页可管理本地 AI 分组（ChatGPT、Gemini、Claude）、DoH、游戏和媒体。点击“测试服务商”后，路由器测量六家 DoH 服务的响应时间。最快的 HTTP 200 响应显示为绿色，勾号标出当前选择。测试保留现有选择。自检会检查本地 SmartDNS 的进程、套接字和 DNS 应答，其他模式下检查域名解析。
+
+启用 DoH 后，SmartDNS 的常规查询使用 Cloudflare 和 AdGuard 的 HTTPS 服务以及 Yandex 的 TLS 服务。AI 组仍使用所选的提供商。
 
 SmartDNS 只向选定的 DoH 服务商发送 AI 查询，且不按延迟选择 IP，避免其他服务商的解析结果覆盖 `claude.ai` 的代理地址。如果服务不可用，请手动选择其他服务商。AI 分组还包括 `claude.com`、`antigravity.google`、`cloudcode-pa.googleapis.com` 和 `daily-cloudcode-pa.googleapis.com`。
 
@@ -274,12 +276,12 @@ WARP 或 YouTube 失败或规则数为零时，自检会建议安装或启用备
 <details>
 <summary><strong>从 Git 安装、通过 SSH 升级与 usque 管理权</strong></summary>
 
-v0.7.6 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
+v0.7.7 标签发布后，Entware 用户也可通过 Git 获取源码。请确保 `/tmp` 有足够空间并使用新目录。已有源码时直接在根目录运行 `sh install.sh --dry-run`。
 
 ```sh
 opkg update && opkg install git-http ca-bundle &&
-git clone --depth 1 --branch v0.7.6 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.6 &&
-cd /tmp/fsr-0.7.6 && sh install.sh --dry-run
+git clone --depth 1 --branch v0.7.7 https://github.com/Dens777666555/fsr.git /tmp/fsr-0.7.7 &&
+cd /tmp/fsr-0.7.7 && sh install.sh --dry-run
 ```
 
 `--dry-run` 在写文件前使用 `ip route` 和 `ip rule` 检查端口以及 190–199 路由表冲突。默认通过 HTTPS 下载 usque 并校验 SHA-256。用 `USQUE_VERSION=v1.x.y sh install.sh` 指定标签。`--allow-unverified` 会关闭此保护。使用 `--adopt` 保留外部服务的原有管理权。
@@ -302,9 +304,9 @@ FSR 更新面板、CLI 和脚本。替换 `/opt/etc/init.d/S97usque` 前会检�
 
 FSR 为自身和 usque 校验 SHA-256，需要支持 HTTPS 的 `curl`、`jq`、`sha256sum` 和支持 gzip 的 `tar` 或 `unzip`。缺少或不匹配的校验和会中止更新。文件和校验和来自同一 GitHub 发行版，未另行验证发布者签名。D2K 与 SmartDNS 使用各自的更新机制。
 
-- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.7.6/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
+- **FSR** 使用 `SHA256SUMS` 校验 `fsr-<tag>.tar.gz`。`install.sh` 必须在根目录或唯一顶层目录（如 `fsr-0.7.7/`）中。拒绝链接、绝对路径、`..` 和根目录之外的文件。后台使用 `--adopt` 安装。HTTP 202 表示已开始，页面将在 8 秒后刷新。
 - **D2K** 在两个平台上都使用自己的更新脚本。状态和发行说明来自 `update.json`。
-- **usque** 需要安装或在 Entware 手动接管时生成的 `$FSR_ETC/usque.owned`。FSR 根据 `checksums.txt` 校验对应架构的 ZIP，重启失败时恢复原程序。外部隧道由原管理者更新。
+- **usque** 需要安装或在 Entware 手动接管时生成的 `$FSR_ETC/usque.owned`。对于 32 位 `mipsle` 和 `mips`，FSR 从最新的 FSR 发行版下载 `usque-linux-<架构>-softfloat`（usque v5.0.0），并核对 `SHA256SUMS-usque-softfloat`、ABI 和启动结果。即使版本相同，安装程序也会替换由 FSR 管理的不兼容程序。ARM 和其他架构仍使用官方 ZIP 和 `checksums.txt`。重启失败时，更新程序会恢复原程序。外部隧道由原管理者更新。
 - **SmartDNS** 必须已安装。FSR 比较执行 `opkg update` 和 `opkg upgrade smartdns` 或 `apk update` 和 `apk upgrade smartdns` 前后的版本。在本地模式还会执行 `smartdns-sync.sh apply` 并验证自身进程的 UDP 套接字。若存在其他实例或 OpenWrt 启用了系统 SmartDNS，请手动更新。
 
 FSR 在 `$FSR_RUN/prev-fsr` 保存程序快照。面板须在 10 秒内返回 HTTP 200 以及包含 `ok: true` 和预期版本的 JSON。空响应、版本错误或安装失败会触发恢复及再次检查。更新窗口从 `action=status` 的 `fsr_update` 显示目标版本、时间和结果。安装期间仍可诊断和确认连接。
@@ -330,7 +332,7 @@ FSR 使用 POSIX sh、jq 和 lighttpd 或 uhttpd。面板自身约占 1.5–2 MB
 | Standard | 256 MB | D2K + WARP · `GOMEMLIMIT=16M` · Telegram 默认使用 WARP |
 | Full | 512+ MB | 全部模块，Telegram 可走 WARP 或 d2ktg · `GOMEMLIMIT=24M` |
 
-Netcraze Titan SE 的结果来自此前实机测试。v0.7.6 在隔离的 Linux 网络中验证，并通过 QEMU 虚拟路由器测试 OpenWrt 24.10.8（opkg）和 25.12.7（apk）。
+Netcraze Titan SE 的结果来自此前实机测试。v0.7.7 在隔离的 Linux 网络中验证，并通过 QEMU 虚拟路由器测试 OpenWrt 24.10.8（opkg）和 25.12.7（apk）。
 
 | 组件 | 状态 |
 | --- | --- |
@@ -365,7 +367,7 @@ Netcraze Titan SE 的结果来自此前实机测试。v0.7.6 在隔离的 Linux 
 
 FSR 停止自己的服务并清理记录的路由、钩子和受管的 `S97usque`。停止或清理失败时会保留脚本以便重试。手动安装的 `opera-proxy`、外部隧道、D2K、AdGuard Home 和第三方 SmartDNS 会保留。
 
-**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.7.6.tar.gz` 和 `dist/SHA256SUMS`。
+**从仓库构建。** 脚本从 `scripts/lib.sh` 读取版本，按清单打包并使用更新程序的验证器测试解压。输出为 `dist/fsr-v0.7.7.tar.gz` 和 `dist/SHA256SUMS`。
 
 ```sh
 sh scripts/build-release.sh && (cd dist && sha256sum -c SHA256SUMS)

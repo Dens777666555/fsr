@@ -68,11 +68,13 @@ generate_conf() {
     echo "# Default upstream DNS"
     if [ "${SMARTDNS_DOH_ENABLED:-0}" = "1" ]; then
       echo "server-https https://cloudflare-dns.com/dns-query"
-      echo "server-https https://dns.quad9.net/dns-query"
+      echo "server-https https://dns.adguard-dns.com/dns-query"
+      echo "server-tls common.dot.dns.yandex.net:853"
       echo "server 1.1.1.1 -group bootstrap -exclude-default-group"
       echo "server 9.9.9.9 -group bootstrap -exclude-default-group"
       echo "nameserver /cloudflare-dns.com/bootstrap"
-      echo "nameserver /dns.quad9.net/bootstrap"
+      echo "nameserver /dns.adguard-dns.com/bootstrap"
+      echo "nameserver /common.dot.dns.yandex.net/bootstrap"
       echo "nameserver /dns.comss.one/bootstrap"
       echo "nameserver /dns.dns-ai.ru/bootstrap"
       echo "nameserver /eu.geohide.ru/bootstrap"
@@ -176,6 +178,9 @@ dns_apply() {
 dns_withdraw() {
   # A service restart during the probe supersedes that probe.
   [ "$(cat "$DNS_WATCH" 2>/dev/null)" = "$generation" ] || return 0
+  # During DoH bootstrap dns_up may publish a verified listener while an
+  # earlier watchdog query is still pending. That result predates activation.
+  if [ "$active_at_probe" = 0 ] && [ -f "$DNS_ACTIVE" ]; then return 0; fi
   dns_down && fsr_log "SmartDNS: DNS Fail-Open, local resolver unavailable"
 }
 
@@ -201,6 +206,8 @@ dns_repair() {
 dns_watch_tick() {
   [ ! -L "$DNS_WATCH" ] || return 1
   generation="$(cat "$DNS_WATCH" 2>/dev/null)" || generation=""
+  active_at_probe=0
+  [ ! -f "$DNS_ACTIVE" ] || active_at_probe=1
   if dns_local_enabled && [ -n "$generation" ] && dns_healthy; then
     dns_ready && return 0
   elif dns_managed; then

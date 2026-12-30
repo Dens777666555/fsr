@@ -1,6 +1,6 @@
 # warp-cli
 
-Клиент Cloudflare WARP для FSR v0.7.6. В режиме MASQUE без `-tun` он делает разовую проверку в пользовательском пространстве, выводит короткий результат и закрывает соединение. С `-tun` обслуживает постоянный интерфейс Linux. Оба режима проверяют ключ WARP и запрашивают Cloudflare trace внутри CONNECT-IP.
+Клиент Cloudflare WARP для FSR v0.7.7. В режиме MASQUE без `-tun` он делает разовую проверку в пользовательском пространстве, выводит короткий результат и закрывает соединение. С `-tun` обслуживает постоянный интерфейс Linux. Оба режима проверяют ключ WARP и запрашивают Cloudflare trace внутри CONNECT-IP.
 
 ## Быстрый старт с MASQUE
 
@@ -163,5 +163,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -buildvcs
 `make test` запускает тесты и `go vet`. [Workflow WARP CLI](../../.github/workflows/warp-cli.yml) проверяет код с детектором гонок, поднимает изолированную сеть Linux для TUN, OpenVPN и SoftEther и собирает все четыре цели. Тесты создают ключи во время выполнения, проверяют RFC 1929, локальные узлы WireGuard, миграцию, HTTP/2, отказы и обмен данными после истечения таймера запуска. Отдельно проверяются три набора TLS 1.2 с RSA, канал данных AES-128-CBC/SHA1 и миграция через SoftEther с локальным имитатором WARP. Стенд проверяет также вход по сертификату, отказ после обмена ключами и однократный вход с публичной записью. Для проверки `disable_active_migration` тест собирает локальный сервер во временной копии закреплённого quic-go. Контрольный вызов `AddPath` должен получить отказ. Рабочая сборка использует исходный модуль. Проверка с реальным провайдером требует действующего профиля.
 
 Для публикации загрузите в релиз файлы `warp-cli-linux-*`, `SHA256SUMS-warp-cli` и `LICENSES-warp-cli.txt` из артефакта `warp-cli-linux`. FSR также принимает запись о бинарнике в общем `SHA256SUMS`, если отдельного файла нет. Workflow не создаёт релизы или теги.
+
+Отдельное задание `usque-softfloat` собирает [usque v5.0.0](https://github.com/Diniboy1123/usque/tree/671805cc9fd54748ace416710c886d556fb33bd0) для 32-битных MIPS без FPU. Оно проверяет ABI через `readelf` и запуск в QEMU на модели 24Kc. При публикации FSR приложите все четыре файла артефакта `usque-linux-softfloat` по отдельности — `usque-linux-mipsle-softfloat`, `usque-linux-mips-softfloat`, `SHA256SUMS-usque-softfloat` и `LICENSE-usque.txt`. Без подходящего файла и манифеста установка и обновление usque на этих архитектурах остановятся.
 
 Версии зависимостей закреплены в [go.mod](go.mod) и [go.sum](go.sum). Формат профиля и параметры MASQUE следуют [реализации usque](https://github.com/Diniboy1123/usque/blob/671805cc9fd54748ace416710c886d556fb33bd0/api/masque.go). Исходный код [mipstack](https://github.com/MetaCubeX/mipstack/tree/9a80a07eaeb9) используется без изменений по лицензии [MPL-2.0](https://github.com/MetaCubeX/mipstack/blob/9a80a07eaeb9/LICENSE).

@@ -179,6 +179,19 @@ for TEST_PLATFORM in keenetic_entware openwrt; do
     iptables -t nat -X FSR_DNS
   fi
   clear_dns
+  # Start the actual 46.1 binary with the shipped encrypted upstreams.
+  # This namespace is intentionally offline. The live lab tests DNS replies.
+  step="$TEST_PLATFORM encrypted DNS configuration"
+  fsr_set_conf SMARTDNS_DOH_ENABLED 1
+  busybox sh "$sd" test-start
+  fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns
+  grep -Fxq 'server-https https://dns.adguard-dns.com/dns-query' "$FSR_ETC/smartdns.conf"
+  grep -Fxq 'server-tls common.dot.dns.yandex.net:853' "$FSR_ETC/smartdns.conf"
+  "$sd" stop
+  fsr_set_conf SMARTDNS_DOH_ENABLED 0
+  clear_dns
+  echo "PASS: $TEST_PLATFORM SmartDNS 46.1 starts with Cloudflare and AdGuard DoH plus Yandex DoT"
+
   step="$TEST_PLATFORM installer handoff, real UDP and TCP"
   echo "Checking $step"
   # The installer tests ownership before persisting local mode. Hand over
