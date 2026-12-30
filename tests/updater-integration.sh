@@ -187,6 +187,10 @@ printf '#!/bin/sh\necho old\n' > "$FSR_BIN/fsr"
 chmod 755 "$FSR_BIN/fsr"
 echo old > "$FSR_SHARE/.installed"
 touch "$FSR_SHARE/old-file"
+for web in index.html i18n.js assets.js manifest.json favicon.svg; do
+  echo public > "$FSR_WWW/$web"
+  chmod 600 "$FSR_WWW/$web"
+done
 wait_for_update() {
   tries=0
   while [ -d "$FSR_RUN/update.lock" ]; do
@@ -221,6 +225,9 @@ for mode in install_failed http_failed empty_200 stale_version recovery_failed r
   [ -d "$FSR_RUN/update.lock" ] && [ -d "$FSR_RUN/prev-fsr" ] || exit 1
   confirm_update FSR
   wait_for_update
+  for web in index.html i18n.js assets.js manifest.json favicon.svg; do
+    [ "$(stat -c %a "$FSR_WWW/$web")" = 644 ]
+  done
   [ -f "$FSR_RUN/installed" ]
   cgi GET status
   jq -e '.fsr_update | .version=="v9.0.0" and (.ts|type)=="number" and .ts>0' "$box/json" >/dev/null

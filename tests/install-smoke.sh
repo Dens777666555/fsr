@@ -346,7 +346,17 @@ touch "$root/tmp/luci-indexcache" "$root/tmp/luci-indexcache.1" "$root/tmp/luci-
 run_image /bin/sh /src/install.sh --adopt --dry-run >/dev/null
 [ ! -e "$menu" ] && [ ! -e "$view" ] && [ -f "$root/tmp/luci-indexcache" ] || exit 1
 [ ! -e "$root/etc/fsr/backup" ] || exit 1
-run_image /bin/sh /src/install.sh --adopt
+run_image /bin/sh -c 'umask 077; sh /src/install.sh --adopt'
+web="$root/usr/share/fsr/www"
+for file in index.html i18n.js assets.js manifest.json favicon.svg; do
+  [ "$(stat -c %a "$web/$file")" = 644 ]
+done
+for entry in "$web" "$web/cgi-bin" "$web/cgi-bin/api.cgi"; do
+  [ "$(stat -c %a "$entry")" = 755 ]
+done
+[ "$(stat -c %a "$root/etc/fsr/fsr.conf")" = 600 ]
+[ "$(stat -c %a "$root/etc/fsr/backup/initial")" = 700 ]
+echo 'PASS: restrictive umask exposes only panel assets, keeping settings and checkpoints private'
 jq -e '.["admin/services/fsr"] | .title=="FSR" and .action=={"type":"view","path":"fsr"}' "$menu" >/dev/null
 sed 's/__FSR_PORT__/8095/g' etc/luci/fsr.js | cmp - "$view"
 [ ! -e "$root/tmp/luci-indexcache" ] && [ ! -e "$root/tmp/luci-indexcache.1" ] && [ -f "$root/tmp/luci-other" ] || exit 1
@@ -429,7 +439,21 @@ run_image /bin/sh -ec '
   # accept TERM and its replacement must have a fresh, verified PID.
   previous="$(cat "$FSR_PID")"
   fsr_update_lock
+  # Pre-LuCI updater (v0.7.1) rolls back only the program tree. It must
+  # never publish external files while its health check can still fail.
+  mkdir -p "$UPD_PREV/share/scripts"
+  echo "# legacy updater" > "$UPD_PREV/share/scripts/updater.sh"
   FSR_SELF_UPDATE=1 sh /src/install.sh --adopt
+  test -d "$FSR_SHARE/luci/pending"
+  test ! -e "$FSR_LUCI_MENU"
+  test ! -e "$FSR_LUCI_VIEW"
+  rm -rf "$UPD_PREV"
+  fsr_update_unlock
+  fsr_begin_operation
+  fsr_luci_sync "$FSR_PORT"
+  rmdir "$FSR_SHARE/luci/pending"
+  fsr_luci_owned "$FSR_LUCI_MENU"
+  fsr_luci_owned "$FSR_LUCI_VIEW"
   fsr_update_unlock
   fsr_pid_running "$FSR_PID" panel
   test "$(cat "$FSR_PID")" != "$previous"
@@ -479,7 +503,12 @@ NFT
 if run_image /bin/sh /usr/share/fsr/uninstall.sh >/dev/null 2>&1; then exit 1; fi
 [ -s "$root/tmp/fsr-run/dns.rules" ] && [ -x "$root/usr/share/fsr/scripts/smartdns-sync.sh" ] || exit 1
 touch "$root/tmp/ok-dns"
+echo private > "$root/tmp/fsr-smartdns.log"
+echo rotated > "$root/tmp/fsr-smartdns.log.1"
+echo foreign > "$root/tmp/other-smartdns.log"
 run_image /bin/sh /usr/share/fsr/uninstall.sh
+[ ! -e "$root/tmp/fsr-smartdns.log" ] && [ ! -e "$root/tmp/fsr-smartdns.log.1" ] || exit 1
+grep -qx foreign "$root/tmp/other-smartdns.log"
 [ ! -e "$root/tmp/lan-dns" ] && [ ! -e "$root/tmp/fsr-run/dns.rules" ] || exit 1
 mv "$root/tmp/nft-default" "$root/usr/sbin/nft"
 echo 'PASS: OpenWrt uninstall retains the DNS manager on failure and removes its own table on retry'
@@ -573,9 +602,23 @@ mv "$root/tmp/initial.orig" "$root/etc/fsr/backup/initial/fsr.conf"
 mkdir -p "$root/usr/share/fsr" "$root/etc/fsr/presets" "$root/etc/fsr/usque"
 printf 'FSR OpenWrt\n' > "$root/usr/share/fsr/.installed"
 printf 'foreign\n' > "$root/etc/fsr/unexpected-file"
-if run_image /bin/sh /src/install.sh --adopt >"$root/tmp/foreign-owned.out" 2>&1; then exit 1; fi
-grep -Fq 'посторонний элемент: /etc/fsr/unexpected-file' "$root/tmp/foreign-owned.out"
-rm "$root/etc/fsr/unexpected-file" "$root/tmp/foreign-owned.out"
+refuse_incomplete() {
+  if run_image /bin/sh /src/install.sh --adopt --dry-run > "$root/tmp/plan-refusal" 2>&1; then exit 1; fi
+  if run_image /bin/sh /src/install.sh --adopt > "$root/tmp/install-refusal" 2>&1; then exit 1; fi
+  grep -F "$1" "$root/tmp/plan-refusal" > "$root/tmp/reason"
+  grep -F "$1" "$root/tmp/install-refusal" | cmp - "$root/tmp/reason"
+  [ ! -e "$root/etc/fsr/fsr.conf" ]
+  grep -qx 'FSR OpenWrt' "$root/usr/share/fsr/.installed"
+}
+refuse_incomplete 'посторонний элемент: /etc/fsr/unexpected-file'
+grep -qx foreign "$root/etc/fsr/unexpected-file"
+rm "$root/etc/fsr/unexpected-file"
+mv "$root/etc/fsr/backup/initial/fsr.conf" "$root/tmp/initial.orig"
+: > "$root/etc/fsr/backup/initial/fsr.conf"
+refuse_incomplete 'неполная или повреждённая копия: /etc/fsr/backup/initial'
+[ -f "$root/etc/fsr/backup/initial/fsr.conf" ] && [ ! -s "$root/etc/fsr/backup/initial/fsr.conf" ] || exit 1
+mv "$root/tmp/initial.orig" "$root/etc/fsr/backup/initial/fsr.conf"
+echo 'PASS: dry-run and install reject the same owned leftovers with the same reason'
 # Intact initial snapshot + owned incomplete dirs allows clean resumption.
 touch "$root/tmp/luci-indexcache.untouched"
 run_image /bin/sh /src/install.sh --adopt
@@ -583,7 +626,12 @@ cmp "$root/tmp/initial.saved" "$root/etc/fsr/backup/initial/fsr.conf"
 grep -qx 'MOD_D2K="1"' "$root/etc/fsr/fsr.conf"
 run_image /bin/sh /src/install.sh --adopt
 [ "$(cat "$root/tmp/apk.calls")" = "$(printf 'update\nadd ca-bundle\nupdate\nadd ca-bundle')" ]
+ln -s /tmp/other-smartdns.log "$root/tmp/fsr-smartdns.log"
+ln -s /tmp/no-such-log "$root/tmp/fsr-smartdns.log.1"
 run_image /bin/sh /usr/share/fsr/uninstall.sh
+[ -L "$root/tmp/fsr-smartdns.log" ] && [ -L "$root/tmp/fsr-smartdns.log.1" ] || exit 1
+grep -qx foreign "$root/tmp/other-smartdns.log"
+rm "$root/tmp/fsr-smartdns.log" "$root/tmp/fsr-smartdns.log.1"
 [ ! -e "$root/tmp/unexpected" ] && [ -x "$root/etc/init.d/d2k" ] || exit 1
 [ ! -e "${menu%/*}" ] && [ ! -e "${view%/*}" ] && [ -f "$root/tmp/luci-indexcache.untouched" ] || exit 1
 echo 'PASS: OpenWrt apk without LuCI leaves both directories and cache untouched'

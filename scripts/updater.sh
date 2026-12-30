@@ -373,6 +373,8 @@ fsr_update_restore_panel() (
   _dir="$(mktemp -d "$FSR_SHARE.restore.XXXXXX")" || exit 1
   trap 'rm -rf "$_dir"' 0
   cp -Rp "$UPD_PREV/share" "$_dir/share" || exit 1
+  # An older install may have captured mode 0600 under umask 077.
+  fsr_panel_permissions "$_dir/share/www" || exit 1
   if [ -e "$FSR_SHARE" ] || [ -L "$FSR_SHARE" ]; then
     mv "$FSR_SHARE" "$_dir/failed" || exit 1
   fi
@@ -469,6 +471,7 @@ fsr_update_panel() {
     if ! (cd "$UPD_PANEL" && umask 022 && FSR_SELF_UPDATE=1 sh install.sh --adopt); then
       fsr_update_recover_panel install_failed
     fi
+    fsr_panel_permissions "$FSR_WWW" || fsr_update_recover_panel install_failed
     fsr_update_panel_ready "${UPD_TAG#v}" || fsr_update_recover_panel http_failed
     trap '' INT TERM
     UPD_DISCARD_PREV=1

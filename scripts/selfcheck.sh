@@ -158,7 +158,7 @@ elif [ "$SMARTDNS_MODE" = local ]; then
 else
   if [ -n "$EXTERNAL_DNS_IP" ]; then
     _dns_target="$EXTERNAL_DNS_IP"
-    _dns_label="через $EXTERNAL_DNS_IP (AdGuard)"
+    _dns_label="через $EXTERNAL_DNS_IP (внешний DNS)"
   fi
   if command -v nslookup >/dev/null 2>&1; then
     if fsr_dns_run nslookup youtube.com "$_dns_target" >/dev/null 2>&1; then

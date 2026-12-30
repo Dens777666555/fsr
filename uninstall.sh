@@ -109,6 +109,12 @@ else
   rm -rf /opt/share/fsr /opt/etc/fsr
   rm -f /tmp/fsr-lighttpd.log
 fi
+# Only the isolated instance writes these two paths. Never follow a link.
+for _log in /tmp/fsr-smartdns.log /tmp/fsr-smartdns.log.1; do
+  if [ ! -L "$_log" ] && [ -f "$_log" ]; then
+    rm -f "$_log" || die "Не удалось удалить $_log."
+  fi
+done
 rm -f /tmp/fsr.log /tmp/fsr-last-selfcheck.json
 trap - 0 HUP INT TERM
 rm -rf /tmp/fsr-run

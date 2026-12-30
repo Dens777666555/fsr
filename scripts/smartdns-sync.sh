@@ -64,10 +64,11 @@ generate_conf() {
     echo "log-size 64k"
     echo "log-num 1"
     echo ""
+    # SmartDNS 43 reserves "default". Servers without a group already use it.
     echo "# Default upstream DNS"
     if [ "${SMARTDNS_DOH_ENABLED:-0}" = "1" ]; then
-      echo "server-https https://cloudflare-dns.com/dns-query -group default"
-      echo "server-https https://dns.quad9.net/dns-query -group default"
+      echo "server-https https://cloudflare-dns.com/dns-query"
+      echo "server-https https://dns.quad9.net/dns-query"
       echo "server 1.1.1.1 -group bootstrap -exclude-default-group"
       echo "server 9.9.9.9 -group bootstrap -exclude-default-group"
       echo "nameserver /cloudflare-dns.com/bootstrap"
@@ -79,9 +80,9 @@ generate_conf() {
       echo "nameserver /dns.magicdns.ru/bootstrap"
       echo "nameserver /dns.dagami.ru/bootstrap"
     else
-      echo "server 1.1.1.1 -group default"
-      echo "server 9.9.9.9 -group default"
-      echo "server 77.88.8.8 -group default"
+      echo "server 1.1.1.1"
+      echo "server 9.9.9.9"
+      echo "server 77.88.8.8"
     fi
     echo ""
     if [ "${SMARTDNS_AI_ENABLED:-1}" = "1" ]; then
@@ -169,7 +170,7 @@ dns_apply() {
   # A pre-upgrade worker may still restore a version without this helper.
   # Wait for its lock to be released before publishing new network state.
   [ "${FSR_SELF_UPDATE:-0}" != 1 ] || return 0
-  dns_up
+  dns_up startup
 }
 
 dns_withdraw() {
@@ -230,7 +231,7 @@ case "${1:-apply}" in
     fsr_in_operation || fsr_begin_operation || exit 1
     if [ "${1:-apply}" = reconcile ] && dns_local_enabled; then
       [ -f "$DNS_WATCH" ] || dns_watch_start || exit 1
-      dns_serial dns_up
+      dns_serial dns_up startup
     else
       dns_serial dns_apply "${1:-apply}"
     fi ;;

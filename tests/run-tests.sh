@@ -179,6 +179,66 @@ if (
   fsr_smartdns_answer
 ); then ok "SmartDNS needs a real A answer on the configured loopback port"; else fail "DNS answer"; fi
 
+# A stripped Entware nslookup has no -port. Exercise a binary TCP exchange
+# without depending on the host's dig, socat, resolver or Internet access.
+if (
+  SMARTDNS_PORT=15554
+  FSR_RUN="$TMP_TEST/entware"
+  mkdir "$FSR_RUN" || exit 1
+  printf '\000\035FS\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001' > "$FSR_RUN/question"
+  host_path=$PATH
+  PATH="$FSR_RUN"
+  awk() { PATH="$host_path" command awk "$@"; }
+  rm() { PATH="$host_path" command rm "$@"; }
+  mktemp() { PATH="$host_path" command mktemp "$@"; }
+  hexdump() {
+    # Standalone ash may report the bare applet name from command -v.
+    # Avoid calling this wrapper recursively on such BusyBox builds.
+    if [ -n "$TEST_BUSYBOX" ]; then PATH="$host_path" command "$TEST_BUSYBOX" hexdump "$@"
+    elif [ -n "$TEST_HEXDUMP" ]; then PATH="$host_path" command hexdump "$@"
+    else PATH="$host_path" command od -An -v -tu1 "$4"; fi
+  }
+  fsr_dns_run() { PATH="$host_path" "$@"; }
+  # Minimal nc needs the input pipe held open after the request.
+  sleep() { [ "$1" = 2 ] && : > "$FSR_RUN/hold"; }
+  nslookup() {
+    [ "$*" = "-type=A -port=15554 example.com. 127.0.0.1" ] || return 2
+    case "$sample" in
+      timeout) echo "connection timed out" >&2 ;;
+      valid) echo "nslookup: invalid option -- 'p'" >&2 ;;
+      *) echo "BusyBox v1.38.0" >&2; echo "Usage: nslookup HOST [SERVER]" >&2 ;;
+    esac
+    return 1
+  }
+  nc() {
+    [ "$*" = "127.0.0.1 15554" ] || return 2
+    cat > "$FSR_RUN/sent" && cmp "$FSR_RUN/sent" "$FSR_RUN/question" || return 3
+    printf '\000\055'
+    if [ "$sample" = wrong_id ]; then printf XX; else printf FS; fi
+    if [ "$sample" = nxdomain ]; then printf '\201\203'; else printf '\201\200'; fi
+    printf '\000\001\000\001\000\000\000\000\007example\003com\000\000\001\000\001'
+    if [ "$sample" = wrong_owner ]; then printf '\300\015'; else printf '\300\014'; fi
+    if [ "$sample" = aaaa ]; then printf '\000\034'; else printf '\000\001'; fi
+    printf '\000\001\000\000\000\074\000\004'
+    case "$sample" in
+      local) printf '\177\000\000\001' ;;
+      short) printf '\135\270' ;;
+      *) printf '\135\270\330\042' ;;
+    esac
+    [ "$sample" != error ]
+  }
+  sample=timeout
+  if fsr_smartdns_answer || [ -e "$FSR_RUN/sent" ]; then exit 1; fi
+  for sample in wrong_id wrong_owner short aaaa nxdomain local error; do
+    rm -f "$FSR_RUN/sent"
+    if fsr_smartdns_answer || [ ! -s "$FSR_RUN/sent" ]; then exit 1; fi
+  done
+  for sample in usage valid; do
+    rm -f "$FSR_RUN/hold"
+    fsr_smartdns_answer && [ -f "$FSR_RUN/hold" ] || exit 1
+  done
+); then ok "BusyBox nslookup syntax fallback verifies a bounded local TCP A reply"; else fail "Entware DNS fallback"; fi
+
 # 3. Command injection safety + inline comments in fsr_load_conf
 PWN_MARKER="$TMP_TEST/pwned"
 cat > "$FSR_CONF" <<EOF
@@ -337,6 +397,12 @@ if (
     [ "$(grep -F ' -group ai ' "$SD_CONF")" = "server-https $url -group ai -exclude-default-group" ] || exit 1
     grep -Fxq "server-https $url -group gaming -exclude-default-group" "$SD_CONF" || exit 1
     grep -Fxq 'nameserver /cloudflare-dns.com/bootstrap' "$SD_CONF" || exit 1
+    grep -Fxq 'server 1.1.1.1 -group bootstrap -exclude-default-group' "$SD_CONF" || exit 1
+    grep -Fxq 'server 9.9.9.9 -group bootstrap -exclude-default-group' "$SD_CONF" || exit 1
+    grep -Fxq 'server-https https://cloudflare-dns.com/dns-query' "$SD_CONF" || exit 1
+    grep -Fxq 'server-https https://dns.quad9.net/dns-query' "$SD_CONF" || exit 1
+    grep -Fxq 'domain-rules /example.com/ -no-cache -no-serve-expired' "$SD_CONF" || exit 1
+    if grep -Fq ' -group default' "$SD_CONF"; then exit 1; fi
     for dom in claude.ai claude.com anthropic.com antigravity.google cloudcode-pa.googleapis.com \
                daily-cloudcode-pa.googleapis.com chatgpt.com gemini.google.com; do
       grep -Fxq "nameserver /$dom/ai" "$SD_CONF" &&
@@ -346,10 +412,38 @@ if (
   printf 'SMARTDNS_AI_ENABLED=0\nSMARTDNS_DOH_ENABLED=0\nSMARTDNS_GAMING_ENABLED=1\n' > "$FSR_CONF"
   fsr_load_conf
   generate_conf && grep -Fxq 'nameserver /spotify.com/gaming' "$SD_CONF" &&
-    grep -Fxq 'server 1.1.1.1 -group default' "$SD_CONF" || exit 1
+    grep -Fxq 'server 1.1.1.1' "$SD_CONF" &&
+    grep -Fxq 'server 9.9.9.9' "$SD_CONF" &&
+    grep -Fxq 'server 77.88.8.8' "$SD_CONF" || exit 1
+  if grep -Fq ' -group default' "$SD_CONF"; then exit 1; fi
   grep -Fxq 'domain-rules /example.com/ -no-cache -no-serve-expired' "$SD_CONF" &&
     ! grep -E ' -group ai |/ai$|-speed-check-mode ' "$SD_CONF"
 ); then ok "SmartDNS AI uses one selected provider, no speed tests, isolated gaming and bootstrap"; else fail "SmartDNS AI provider isolation"; fi
+
+if (
+  . "$ROOT_DIR/scripts/dns-lan.sh"
+  SD_ADDR=192.168.4.1
+  SMARTDNS_DOH_ENABLED=1
+  fsr_smartdns_state() { echo "$ownership"; }
+  fsr_smartdns_answer() { probes=$((probes+1)); [ "$probes" -eq "$ready" ]; }
+  sleep() { pauses=$((pauses+$1)); }
+  dns_managed() { [ "$redirected" = 1 ]; }
+  ownership=owned redirected=0 ready=4 probes=0 pauses=0
+  dns_healthy startup && [ "$probes $pauses" = "4 7" ] || exit 1
+  ready=99 probes=0 pauses=0
+  if dns_healthy startup; then exit 1; fi
+  [ "$probes $pauses" = "4 7" ] || exit 1
+  # Routine watchdog checks, live redirects and non-DoH probes never retry.
+  probes=0 pauses=0
+  if dns_healthy; then exit 1; fi
+  redirected=1
+  if dns_healthy startup; then exit 1; fi
+  redirected=0 SMARTDNS_DOH_ENABLED=0
+  if dns_healthy startup; then exit 1; fi
+  SMARTDNS_DOH_ENABLED=1 ownership=foreign
+  if dns_healthy startup; then exit 1; fi
+  [ "$probes $pauses" = "3 0" ]
+); then ok "Bounded DoH bootstrap only before redirect, no delay to Fail-Open"; else fail "SmartDNS startup"; fi
 
 # A loopback-only or wildcard listener must never arm LAN capture. Check
 # the words from /proc/net on both little- and big-endian routers.
@@ -713,6 +807,12 @@ if (
   FSR_INIT="$root/init"
   UPD_PREV="$FSR_RUN/prev-fsr"
   mkdir -p "$FSR_SHARE/scripts" "$FSR_BIN" "$FSR_RUN" || exit 1
+  web="$FSR_SHARE/www"
+  mkdir -p "$web/cgi-bin" || exit 1
+  for asset in index.html assets.js i18n.js manifest.json favicon.svg cgi-bin/api.cgi; do
+    printf '#!/bin/sh\nexit 0\n' > "$web/$asset"
+    chmod 600 "$web/$asset" || exit 1
+  done
   echo old > "$FSR_SHARE/scripts/test"
   echo hidden > "$FSR_SHARE/.installed"
   printf '#!/bin/sh\necho cli\n' > "$FSR_BIN/fsr"
@@ -722,7 +822,14 @@ if (
   echo changed > "$FSR_SHARE/scripts/test"
   echo added > "$FSR_SHARE/extra"
   rm "$FSR_SHARE/.installed" "$FSR_INIT" "$FSR_BIN/fsr"
-  fsr_update_restore_panel || exit 1
+  (umask 077; fsr_update_restore_panel) || exit 1
+  [ -x "$web/cgi-bin/api.cgi" ] || exit 1
+  if [ "$(uname -s)" = Linux ]; then
+    for asset in index.html assets.js i18n.js manifest.json favicon.svg; do
+      [ "$(stat -c %a "$web/$asset")" = 644 ] || exit 1
+    done
+    [ "$(stat -c %a "$web")" = 755 ] && [ "$(stat -c %a "$web/cgi-bin")" = 755 ] || exit 1
+  fi
   [ "$(cat "$FSR_RUN/restarted")" = restart ] && [ -x "$FSR_BIN/fsr" ] &&
     [ "$("$FSR_BIN/fsr")" = cli ] && [ "$(cat "$FSR_SHARE/scripts/test")" = old ] &&
     [ "$(cat "$FSR_SHARE/.installed")" = hidden ] && [ ! -e "$FSR_SHARE/extra" ]
@@ -1747,6 +1854,28 @@ if (
   FSR_LOG="$FSR_RUN/fsr.log"
   mkdir -p "$FSR_RUN" "$FSR_ETC"
   . "$ROOT_DIR/scripts/dns-lan.sh"
+  # Exercise contention deterministically, including on non-Linux test hosts.
+  flock() { [ "$*" = "-n 9" ] && [ "$available" = 1 ]; }
+  available=0
+  if dns_serial touch "$FSR_RUN/ran" || [ -e "$FSR_RUN/ran" ]; then exit 1; fi
+  [ -f "$FSR_RUN/dns.flock" ] || exit 1
+  available=1
+  # Simulate an image without flock and a lost owner directory. A failed
+  # marker write must not run the protected action, even without set -e.
+  (
+    unset -f flock
+    host_path=$PATH
+    PATH="$FSR_RUN"
+    sh() { PATH="$host_path" command sh "$@"; }
+    rm() { PATH="$host_path" command rm "$@"; }
+    rmdir() { PATH="$host_path" command rmdir "$@"; }
+    mkdir() { PATH="$host_path" command mkdir "$@"; }
+    action() { : > "$FSR_RUN/ran"; }
+    dns_serial action && [ -f "$FSR_RUN/ran" ] || exit 1
+    rm "$FSR_RUN/ran"
+    mkdir() { PATH="$host_path" command mkdir "$@" && rmdir "$1"; }
+    if dns_serial action 2>/dev/null || [ -e "$FSR_RUN/ran" ]; then exit 1; fi
+  ) || exit 1
   # 1. Dead PID lock is reclaimed
   mkdir "$FSR_RUN/dns.lock"
   : > "$FSR_RUN/dns.lock/owner.999999"
