@@ -240,6 +240,33 @@ for TEST_PLATFORM in keenetic_entware openwrt; do
   active
   echo "PASS: $TEST_PLATFORM silent socket bypassed while locked and restored after A reply"
 
+  # Upstream loss must trigger Fail-Open even though serve-expired is enabled
+  # and example.com was just resolved.
+  step="$TEST_PLATFORM upstream loss bypasses serve-expired cache"
+  up_pid="$(cat "$box/upstream.pid")"
+  kill -STOP "$up_pid"
+  "$wd"
+  clear_dns
+  kill -CONT "$up_pid"
+  "$wd"
+  active
+  echo "PASS: $TEST_PLATFORM upstream loss triggers Fail-Open without stale cache false positive"
+
+  # A dead holder leaving dns.lock must not block emergency Fail-Open.
+  step="$TEST_PLATFORM stale dns.lock recovery during Fail-Open"
+  mkdir "$FSR_RUN/dns.lock"
+  printf '999999 1\n' > "$FSR_RUN/dns.lock/owner"
+  fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns
+  owner=$_fsr_pid
+  kill -STOP "$owner"
+  "$wd"
+  clear_dns
+  [ ! -e "$FSR_RUN/dns.lock" ]
+  kill -CONT "$owner"
+  "$wd"
+  active
+  echo "PASS: $TEST_PLATFORM stale dns.lock reclaimed during Fail-Open"
+
   step="$TEST_PLATFORM process loss with WARP watchdog disabled"
   fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns
   kill -KILL "$_fsr_pid"

@@ -347,7 +347,8 @@ if (
   fsr_load_conf
   generate_conf && grep -Fxq 'nameserver /spotify.com/gaming' "$SD_CONF" &&
     grep -Fxq 'server 1.1.1.1 -group default' "$SD_CONF" || exit 1
-  ! grep -E ' -group ai |/ai$|^domain-rules ' "$SD_CONF"
+  grep -Fxq 'domain-rules /example.com/ -no-cache -no-serve-expired' "$SD_CONF" &&
+    ! grep -E ' -group ai |/ai$|-speed-check-mode ' "$SD_CONF"
 ); then ok "SmartDNS AI uses one selected provider, no speed tests, isolated gaming and bootstrap"; else fail "SmartDNS AI provider isolation"; fi
 
 # A loopback-only or wildcard listener must never arm LAN capture. Check
@@ -1738,6 +1739,41 @@ if (
           no_data:0,passive:0,in_kbps:0,top:[]}' >/dev/null || exit 1
   done
 ); then ok "D2K snapshot normalizes confirmations and defaults offline telemetry"; else fail "D2K snapshot defaults"; fi
+
+# Stale dns.lock recovery must reclaim dead/empty locks without stealing a live lock.
+if (
+  FSR_RUN="$TMP_TEST/dns-lock-run"
+  FSR_ETC="$TMP_TEST/dns-lock-etc"
+  FSR_LOG="$FSR_RUN/fsr.log"
+  mkdir -p "$FSR_RUN" "$FSR_ETC"
+  . "$ROOT_DIR/scripts/dns-lan.sh"
+  # 1. Dead PID lock is reclaimed
+  mkdir "$FSR_RUN/dns.lock"
+  printf '999999 1\n' > "$FSR_RUN/dns.lock/owner"
+  ran=0
+  dns_serial sh -c 'exit 0' && ran=1
+  [ "$ran" = 1 ] && [ ! -e "$FSR_RUN/dns.lock" ] || exit 1
+  # 2. Empty abandoned lock dir is reclaimed
+  mkdir "$FSR_RUN/dns.lock"
+  dns_serial sh -c 'exit 0' || exit 1
+  [ ! -e "$FSR_RUN/dns.lock" ] || exit 1
+  # 3. Live PID lock is respected
+  sleep 10 &
+  holder=$!
+  mkdir "$FSR_RUN/dns.lock"
+  printf '%s %s\n' "$holder" "$(date +%s)" > "$FSR_RUN/dns.lock/owner"
+  if dns_serial sh -c 'exit 0'; then
+    kill "$holder" 2>/dev/null || :
+    wait "$holder" 2>/dev/null || :
+    exit 1
+  fi
+  kill "$holder" 2>/dev/null || :
+  wait "$holder" 2>/dev/null || :
+  # After holder exits, stale lock is reclaimed
+  dns_serial sh -c 'exit 0' && [ ! -e "$FSR_RUN/dns.lock" ] || exit 1
+  # 4. smartdns-sync.sh emits -no-cache -no-serve-expired for example.com
+  grep -Fq 'domain-rules /example.com/ -no-cache -no-serve-expired' "$ROOT_DIR/scripts/smartdns-sync.sh"
+); then ok "dns_serial stale lock recovery and uncached SmartDNS healthcheck rule"; else fail "dns_serial stale lock recovery"; fi
 
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

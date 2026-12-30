@@ -539,16 +539,26 @@ chmod 755 "$root/usr/bin/apk"
 if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
 [ -s "$root/etc/fsr/backup/initial/fsr.conf" ] && [ ! -e "$root/etc/fsr/fsr.conf" ] && [ ! -e "$root/usr/share/fsr/.installed" ] || exit 1
 cp "$root/etc/fsr/backup/initial/fsr.conf" "$root/tmp/initial.saved"
-# Foreign file inside /etc/fsr must still block resumption.
+# Foreign file inside /etc/fsr must still block resumption and explain why.
 printf 'foreign\n' > "$root/etc/fsr/foreign"
-if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
-rm "$root/etc/fsr/foreign"
+if run_image /bin/sh /src/install.sh --adopt >"$root/tmp/foreign.out" 2>&1; then exit 1; fi
+grep -Fq 'посторонний элемент: /etc/fsr/foreign' "$root/tmp/foreign.out"
+rm "$root/etc/fsr/foreign" "$root/tmp/foreign.out"
 # Corrupted initial snapshot must also block resumption.
 mv "$root/etc/fsr/backup/initial/fsr.conf" "$root/tmp/initial.orig"
 : > "$root/etc/fsr/backup/initial/fsr.conf"
 if run_image /bin/sh /src/install.sh --adopt >/dev/null 2>&1; then exit 1; fi
 mv "$root/tmp/initial.orig" "$root/etc/fsr/backup/initial/fsr.conf"
-# Intact initial snapshot allows clean resumption and stays untouched.
+# Issue #16 (MR90X): interrupted install AFTER creating .installed, presets/
+# and usque/ (before fsr.conf was written) must resume safely, preserve initial
+# snapshot, and still reject foreign files inside /etc/fsr.
+mkdir -p "$root/usr/share/fsr" "$root/etc/fsr/presets" "$root/etc/fsr/usque"
+printf 'FSR OpenWrt\n' > "$root/usr/share/fsr/.installed"
+printf 'foreign\n' > "$root/etc/fsr/unexpected-file"
+if run_image /bin/sh /src/install.sh --adopt >"$root/tmp/foreign-owned.out" 2>&1; then exit 1; fi
+grep -Fq 'посторонний элемент: /etc/fsr/unexpected-file' "$root/tmp/foreign-owned.out"
+rm "$root/etc/fsr/unexpected-file" "$root/tmp/foreign-owned.out"
+# Intact initial snapshot + owned incomplete dirs allows clean resumption.
 touch "$root/tmp/luci-indexcache.untouched"
 run_image /bin/sh /src/install.sh --adopt
 cmp "$root/tmp/initial.saved" "$root/etc/fsr/backup/initial/fsr.conf"
