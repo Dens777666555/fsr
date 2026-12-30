@@ -274,7 +274,7 @@ DOWNLOAD
     # .installed, presets/ and usque/ were created (before fsr.conf) must resume
     # cleanly and preserve the intact initial snapshot.
     cp "$image/etc/fsr/backup/initial/fsr.conf" "$image/tmp/initial.before"
-    rm -f "$image/etc/fsr/fsr.conf" "$image/tmp/fsr-run/smartdns.pid"
+    rm -rf "$image/etc/fsr/fsr.conf" "$image/tmp/fsr-run"
     : > "$image/proc/net/tcp"
     : > "$image/proc/net/udp"
     unshare --net --pid --fork sh -ec '
