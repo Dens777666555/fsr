@@ -255,7 +255,7 @@ for TEST_PLATFORM in keenetic_entware openwrt; do
   # A dead holder leaving dns.lock must not block emergency Fail-Open.
   step="$TEST_PLATFORM stale dns.lock recovery during Fail-Open"
   mkdir "$FSR_RUN/dns.lock"
-  printf '999999 1\n' > "$FSR_RUN/dns.lock/owner"
+  : > "$FSR_RUN/dns.lock/owner.999999"
   fsr_pid_running "$FSR_RUN/smartdns.pid" smartdns
   owner=$_fsr_pid
   kill -STOP "$owner"

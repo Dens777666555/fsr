@@ -270,6 +270,24 @@ DOWNLOAD
   elif [ "$#" = 0 ]; then
     grep -Fq ':8095' "$image/www/luci-static/resources/view/fsr.js"
     cmp etc/luci/luci-app-fsr.json "$image/usr/share/luci/menu.d/luci-app-fsr.json"
+    # Issue #16 (MR90X): normal install (without --adopt) interrupted after
+    # .installed, presets/ and usque/ were created (before fsr.conf) must resume
+    # cleanly and preserve the intact initial snapshot.
+    cp "$image/etc/fsr/backup/initial/fsr.conf" "$image/tmp/initial.before"
+    rm -rf "$image/etc/fsr/fsr.conf" "$image/tmp/fsr-run"
+    : > "$image/proc/net/tcp"
+    : > "$image/proc/net/udp"
+    unshare --net --pid --fork sh -ec '
+      ip link set lo up
+      ip link add br-lan type dummy
+      ip address add 192.0.2.1/24 dev br-lan
+      ip link set br-lan up
+      image=$1
+      exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$image" sh /src/install.sh
+    ' sh "$image" > "$image/tmp/resume.result" 2>&1 || { cat "$image/tmp/resume.result"; exit 1; }
+    cmp "$image/tmp/initial.before" "$image/etc/fsr/backup/initial/fsr.conf"
+    [ -s "$image/etc/fsr/fsr.conf" ] && [ -x "$image/usr/share/fsr/bin/usque" ] || exit 1
+    echo "PASS: OpenWrt $pkg normal (non-adopt) resume after interrupted install (MR90X)"
   else
     grep -qx foreign "$image/tmp/foreign"
     grep -qx foreign "$image/usr/share/luci/menu.d/luci-app-fsr.json"
