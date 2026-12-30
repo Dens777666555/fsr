@@ -219,26 +219,72 @@ install_deps() {
   done
 }
 
-# Only these two directories may exist before the first snapshot. Include
-# dotfiles and dangling links in the inventory, even in a shell with noglob.
-fsr_incomplete_initial() (
+# Inspect /etc/fsr during an incomplete install (before fsr.conf exists).
+# Mode "initial": before .installed exists — only empty /etc/fsr or /etc/fsr/backup
+#   (empty or containing a valid initial snapshot).
+# Mode "owned": .installed ("FSR OpenWrt") already exists, e.g. interrupted after
+#   creating presets/ or usque/ before fsr.conf was written — only known FSR entries,
+#   never symlinks or foreign files.
+# Prints a short human-readable reason on failure and exits 1 without deleting anything.
+fsr_incomplete_check() (
   set +f
-  [ -d "$FSR_ETC" ] && [ ! -L "$FSR_ETC" ] && [ -r "$FSR_ETC" ] && [ -x "$FSR_ETC" ] &&
-    [ ! -e "$FSR_CONF" ] && [ ! -L "$FSR_CONF" ] && [ ! -L "$FSR_BACKUP" ] || exit 1
+  _mode="${1:-initial}"
+  if [ -L "$FSR_ETC" ]; then echo "символическая ссылка: $FSR_ETC"; exit 1; fi
+  if [ ! -d "$FSR_ETC" ] || [ ! -r "$FSR_ETC" ] || [ ! -x "$FSR_ETC" ]; then
+    echo "недоступный или не являющийся каталогом путь: $FSR_ETC"; exit 1
+  fi
+  if [ -L "$FSR_CONF" ] || [ -e "$FSR_CONF" ]; then
+    echo "уже существует файл настроек: $FSR_CONF"; exit 1
+  fi
+  if [ -L "$FSR_BACKUP" ]; then echo "символическая ссылка: $FSR_BACKUP"; exit 1; fi
   for _item in "$FSR_ETC"/* "$FSR_ETC"/.[!.]* "$FSR_ETC"/..?*; do
     [ -e "$_item" ] || [ -L "$_item" ] || continue
-    [ "$_item" = "$FSR_BACKUP" ] || exit 1
+    if [ -L "$_item" ]; then echo "символическая ссылка: $_item"; exit 1; fi
+    case "$_item" in
+      "$FSR_BACKUP") ;;
+      "$FSR_PRESETS"|"$FSR_USQUE_DIR")
+        if [ "$_mode" = owned ] && [ -d "$_item" ]; then :
+        else echo "неожиданный элемент: $_item"; exit 1; fi ;;
+      "$FSR_ETC/usque.owned"|"$FSR_ETC/adopt"|"$FSR_ETC/smartdns.conf")
+        if [ "$_mode" = owned ] && [ -f "$_item" ]; then :
+        else echo "неожиданный элемент: $_item"; exit 1; fi ;;
+      *)
+        echo "посторонний элемент: $_item"; exit 1 ;;
+    esac
   done
   if [ -e "$FSR_BACKUP/initial" ] || [ -L "$FSR_BACKUP/initial" ]; then
-    fsr_snapshot_valid "$FSR_BACKUP/initial"
-    exit $?
+    if ! fsr_snapshot_valid "$FSR_BACKUP/initial"; then
+      echo "неполная или повреждённая копия: $FSR_BACKUP/initial"; exit 1
+    fi
+    for _item in "$FSR_BACKUP"/* "$FSR_BACKUP"/.[!.]* "$FSR_BACKUP"/..?*; do
+      [ -e "$_item" ] || [ -L "$_item" ] || continue
+      if [ -L "$_item" ]; then echo "символическая ссылка: $_item"; exit 1; fi
+      case "$_item" in
+        "$FSR_BACKUP/initial") ;;
+        "$FSR_BACKUP/latest.path") [ -f "$_item" ] || { echo "неожиданный элемент: $_item"; exit 1; } ;;
+        *) echo "посторонний элемент в резервных копиях: $_item"; exit 1 ;;
+      esac
+    done
+    exit 0
   fi
   [ ! -e "$FSR_BACKUP" ] && exit 0
-  [ -d "$FSR_BACKUP" ] && [ -r "$FSR_BACKUP" ] && [ -x "$FSR_BACKUP" ] || exit 1
+  if [ ! -d "$FSR_BACKUP" ] || [ ! -r "$FSR_BACKUP" ] || [ ! -x "$FSR_BACKUP" ]; then
+    echo "недоступный каталог резервных копий: $FSR_BACKUP"; exit 1
+  fi
   for _item in "$FSR_BACKUP"/* "$FSR_BACKUP"/.[!.]* "$FSR_BACKUP"/..?*; do
-    [ ! -e "$_item" ] && [ ! -L "$_item" ] || exit 1
+    [ -e "$_item" ] || [ -L "$_item" ] || continue
+    echo "посторонний элемент в резервных копиях: $_item"; exit 1
   done
 )
+
+fsr_incomplete_initial() {
+  fsr_incomplete_check initial >/dev/null
+}
+
+fsr_incomplete_owned() {
+  grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null &&
+    fsr_incomplete_check owned >/dev/null
+}
 
 inventory_openwrt() {
   [ -r /etc/rc.common ] && [ -r /lib/functions/procd.sh ] || die "Не найден procd."
@@ -248,10 +294,13 @@ inventory_openwrt() {
   for _dest in "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE" "$FSR_ETC"; do
     [ ! -L "$_dest" ] || die "Символическая ссылка на месте установки: $_dest"
     if [ -e "$_dest" ] && ! grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null; then
-      if [ "$_dest" = "$FSR_ETC" ] && fsr_incomplete_initial; then
-        continue
+      if [ "$_dest" = "$FSR_ETC" ]; then
+        if _etc_reason="$(fsr_incomplete_check initial)"; then
+          continue
+        fi
+        die "Путь уже занят: $_dest ($_etc_reason). Ничего не удалено; проверьте каталог вручную."
       fi
-      die "Путь уже занят: $_dest"
+      die "Путь уже занят: $_dest (отсутствует маркер установки $FSR_SHARE/.installed). Ничего не удалено."
     fi
   done
   if [ ! -f "$FSR_SHARE/.installed" ]; then
@@ -523,11 +572,17 @@ if [ "$PANEL_UPDATE" = 0 ]; then
     [ -s "$TAKEOVER_BACKUP/S97usque" ] && fsr_snapshot_valid "$TAKEOVER_BACKUP" || die "Не удалось проверить бэкап S97usque."
     echo "[FSR] Резервная копия S97usque и fsr.conf сохранена в $TAKEOVER_BACKUP"
   elif [ "$NEW_CONF" = 1 ]; then
-    if [ -d "$FSR_BACKUP/initial" ] && fsr_incomplete_initial; then
+    _etc_mode=initial
+    if [ "$FSR_PLATFORM" = openwrt ] && grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null; then
+      _etc_mode=owned
+    fi
+    if [ -d "$FSR_BACKUP/initial" ] && fsr_incomplete_check "$_etc_mode" >/dev/null; then
       echo "[FSR] Найдена исправная исходная копия (initial) от незавершённой установки — сохраняю и продолжаю."
     else
       if [ "$FSR_PLATFORM" = openwrt ] && { [ -e "$FSR_ETC" ] || [ -L "$FSR_ETC" ]; }; then
-        fsr_incomplete_initial || die "Путь уже занят: $FSR_ETC"
+        if ! _etc_reason="$(fsr_incomplete_check "$_etc_mode")"; then
+          die "Путь уже занят: $FSR_ETC ($_etc_reason). Ничего не удалено; проверьте каталог вручную."
+        fi
       fi
       seed_initial >/dev/null || die "Не удалось создать начальную резервную копию FSR."
     fi
