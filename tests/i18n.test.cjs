@@ -793,47 +793,124 @@ test("A private WireGuard file stays local until POST, with no late reads after 
   }
 });
 
-test("LuCI embeds HTTP only and opens the configured panel safely in all five languages", () => {
+test("LuCI checks the HTTP panel or the HTTPS service and restarts only FSR in all five languages", async () => {
   const menu = JSON.parse(read("etc/luci/luci-app-fsr.json"));
   assert.deepEqual(menu["admin/services/fsr"], { title: "FSR", action: { type: "view", path: "fsr" } });
   const js = read("etc/luci/fsr.js").replace("__FSR_PORT__", "9087");
-  const labels = new Set();
+  const url = "http://[fd00::1]:9087";
+  const labels = new Set(), pending = new Set(), active = new Set();
+  const flush = () => new Promise(resolve => setImmediate(resolve));
   for (const lang of languages) {
-    const url = "http://[fd00::1]:9087";
-    function render(protocol) {
-      const page = vm.runInNewContext("(function(){\n" + js + "\n})()", {
-        view: { extend: value => value },
-        E: (tag, attrs, children) => ({ tag, attrs, children }),
+    for (const protocol of ["http:", "https:"]) {
+      let online = false, checked = 0, deny = false, tick;
+      const commands = [];
+      const rpc = { declare(spec) {
+        assert.equal(spec.reject, true);
+        return async (...args) => {
+          switch (spec.object + "." + spec.method) {
+          case "session.access":
+            assert.deepEqual(args, ["ubus", "rc", "init"]);
+            return !deny;
+          case "rc.list":
+            assert.deepEqual(Array.from(spec.params), ["name"]);
+            assert.equal(protocol, "https:");
+            assert.deepEqual(args, ["fsr"]);
+            checked++;
+            return { fsr: { enabled: true, running: online } };
+          case "rc.init":
+            assert.deepEqual(Array.from(spec.params), ["name", "action"]);
+            commands.push(args);
+            if (deny) throw new Error("no access");
+            online = true;
+            return 0;
+          default: assert.fail(spec.method);
+          }
+        };
+      } };
+      const context = {
+        view: { extend: value => value }, rpc,
+        poll: { add: fn => { tick = fn; }, remove: fn => { assert.equal(fn, tick); tick = null; } },
+        L: { hasViewPermission: () => true },
+        E: (tag, attrs, children) => ({
+          tag, attrs, children, style: {}, isConnected: true, textContent: children,
+          hasAttribute(k) { return this[k] !== undefined; }, removeAttribute(k) { delete this[k]; }
+        }),
+        Image: class {
+          set src(src) {
+            assert.equal(protocol, "http:");
+            assert.ok(src.startsWith(url + "/favicon.svg?luci="));
+            checked++;
+            if (online) this.onload(); else this.onerror();
+          }
+        },
+        setTimeout(fn, ms) { if (ms === 1200) fn(); }, clearTimeout() {},
         window: { location: { hostname: "[fd00::1]", protocol } },
         document: { documentElement: { lang: lang === "fa" ? "" : lang + "-test" } },
         navigator: { language: "fa-IR" }
-      });
+      };
+      const page = vm.runInNewContext("(function(){\n" + js + "\n})()", context);
       for (const key of ["handleSave", "handleSaveApply", "handleReset"]) assert.equal(page[key], null);
       const root = page.render();
       assert.equal(root.attrs.lang, lang);
       assert.equal(root.attrs.dir, ["ar", "fa"].includes(lang) ? "rtl" : "ltr");
-      return root.children;
-    }
-    const [bar, frame] = render("http:");
-    assert.equal(frame.tag, "iframe");
-    assert.equal(frame.attrs.src, url + "/");
-    assert.equal(frame.attrs.referrerpolicy, "no-referrer");
-    assert.match(frame.attrs.style, /width: 100%; height: calc\(100vh - 110px\); min-height: 650px; border: none/);
-    const secure = render("https:");
-    assert.doesNotMatch(JSON.stringify(secure), /"iframe"/);
-    const [, hint, button] = secure;
-    assert.match(hint.children, /HTTPS/);
-    assert.equal(button.children[1].children, url);
-    assert.equal(button.children[1].attrs.dir, "ltr");
-    for (const link of [bar.children[0], button]) {
+      const embed = protocol === "http:";
+      const bar = root.children[embed ? 0 : 2], frame = embed && root.children[1];
+      const button = bar.children[embed ? 0 : 1], status = bar.children[embed ? 1 : 2];
+      const link = bar.children[embed ? 2 : 0];
+      assert.match(bar.attrs.style, /flex-wrap:wrap.*gap:/);
       assert.equal(link.tag, "a");
       assert.equal(link.attrs.href, url + "/");
       assert.equal(link.attrs.target, "_blank");
       assert.equal(link.attrs.rel, "noopener noreferrer");
+      assert.equal(button.disabled, true);
+      await flush();
+      assert.ok(checked > 0);
+      assert.equal(button.disabled, false);
+      const start = button.textContent, down = status.textContent;
+      pending.add(start);
+      if (embed) {
+        labels.add(link.children);
+        assert.equal(frame.tag, "iframe");
+        assert.equal(frame.src, undefined);
+        assert.equal(frame.attrs.referrerpolicy, "no-referrer");
+        assert.match(frame.attrs.style, /width: 100%; height: calc\(100vh - 110px\); min-height: 650px; border: none/);
+      } else {
+        assert.doesNotMatch(JSON.stringify(root.children), /"iframe"/);
+        assert.match(root.children[1].children, /HTTPS/);
+        assert.equal(link.children[1].children, url);
+        assert.equal(link.children[1].attrs.dir, "ltr");
+      }
+      const job = button.attrs.click();
+      assert.equal(button.disabled, true);
+      await button.attrs.click();
+      await job;
+      assert.deepEqual(commands, [["fsr", "restart"]]);
+      assert.equal(button.disabled, false);
+      active.add(button.textContent);
+      assert.notEqual(button.textContent, start);
+      assert.notEqual(status.textContent, down);
+      if (embed) assert.equal(frame.src, url + "/");
+      online = false;
+      await tick();
+      assert.equal(status.textContent, down);
+      if (embed) assert.equal(frame.src, undefined);
+      deny = true;
+      await button.attrs.click();
+      assert.notEqual(status.textContent, down);
+      bar.isConnected = false;
+      tick();
+      assert.equal(tick, null);
+      for (const readonly of [false, true]) {
+        context.L.hasViewPermission = () => !readonly;
+        const another = page.render().children[embed ? 0 : 2].children[embed ? 0 : 1];
+        await flush();
+        assert.equal(another.disabled, true);
+        await another.attrs.click();
+        assert.equal(commands.length, 2);
+      }
     }
-    labels.add(bar.children[0].children);
   }
-  assert.equal(labels.size, languages.length);
+  for (const values of [labels, pending, active]) assert.equal(values.size, 5);
 });
 
 test("A foreign DNS socket is labelled external and disables local actions until it is free", () => {

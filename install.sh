@@ -33,6 +33,7 @@ done
 
 FSR_LIB="$SRC_DIR/scripts/lib.sh"
 . "$FSR_LIB"
+. "$SRC_DIR/scripts/updater.sh"
 die() { echo "[FSR] $*" >&2; exit 1; }
 # A verified, panel-only update must preserve the existing tunnel owner and
 # DNS settings. The updater holds its lock and already took the checkpoint.
@@ -155,7 +156,8 @@ plan_stack() {
   if [ "$ADOPT" = 1 ]; then
     USQ_ACTION="сохранить службу и профиль (--adopt)"
   elif [ -z "${USQ_ACTION:-}" ]; then
-    if fsr_usque_owned; then USQ_ACTION="сохранить профиль FSR"
+    if fsr_usque_softfloat "$ARCH"; then USQ_ACTION="проверить usque $ARCH softfloat из релиза FSR (SHA-256)"
+    elif fsr_usque_owned; then USQ_ACTION="сохранить профиль FSR"
     else USQ_ACTION="установить usque $ARCH (SHA-256), зарегистрировать WARP"; fi
   fi
 }
@@ -164,7 +166,6 @@ plan_stack() {
 # command. Use the upstream offline installer only after checking every file.
 install_d2k() (
   umask 077
-  . "$SRC_DIR/scripts/updater.sh"
   UPD_WORK="$(mktemp -d "$FSR_RUN/d2k.XXXXXX")" || exit 1
   trap 'rm -rf "$UPD_WORK"' 0
   trap 'exit 1' HUP INT TERM
@@ -320,7 +321,7 @@ inventory_openwrt() {
   ip rule show >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS ip-full"
   if [ "$ADOPT" = 0 ]; then
     [ -c /dev/net/tun ] || MISSING_PKGS="$MISSING_PKGS kmod-tun"
-    command -v unzip >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS unzip"
+    fsr_usque_softfloat "$ARCH" || command -v unzip >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS unzip"
   fi
   echo "      LAN=$LAN_IFACE $LAN_IP ($LAN_SUB) | procd + uhttpd + nftables"
   echo "      --adopt=$ADOPT | Пакеты ($FSR_PKG_MGR):${MISSING_PKGS:- нет недостающих}"
@@ -340,7 +341,9 @@ inventory_entware() {
   done
 
   USQ_ACTION="скачать $ARCH (с проверкой SHA-256) + WARP + S97usque"
-  if [ "$DRY_RUN" = 0 ] && [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  if fsr_usque_softfloat "$ARCH"; then
+    USQ_ACTION="установить usque $ARCH softfloat из релиза FSR (SHA-256) + WARP + S97usque"
+  elif [ "$DRY_RUN" = 0 ] && [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     USQ_LATEST="$(curl -q -s --proto '=https' --proto-redir '=https' -m 4 -H 'User-Agent: FSR-Installer' https://api.github.com/repos/Diniboy1123/usque/releases/latest 2>/dev/null | jq -r '.tag_name // ""' 2>/dev/null || true)"
   fi
   if [ "$TAKEOVER" = 1 ]; then
@@ -348,7 +351,9 @@ inventory_entware() {
   elif [ "$ADOPT" = 1 ]; then
     USQ_ACTION="сохранить бинарник, профиль и службу"
   elif [ -x /opt/sbin/usque ] && fsr_usque_owned; then
-    USQ_CUR="$(/opt/sbin/usque version 2>/dev/null | awk 'NR==1 {print $NF; exit}' | tr -d '\r\n')"
+    if [ "$DRY_RUN" = 0 ] && ! fsr_usque_softfloat "$ARCH"; then
+      USQ_CUR="$(fsr_update_usque_version "$FSR_USQUE_BIN")" || die "Не удалось запустить usque (код $?)."
+    fi
     if [ -n "$USQ_LATEST" ] && [ -n "$USQ_CUR" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; then
       USQ_ACTION="обновить бинарник $USQ_CUR -> $USQ_LATEST (SHA-256, config.json сохранится)"
     elif [ -x /opt/etc/init.d/S97usque ]; then
@@ -358,7 +363,7 @@ inventory_entware() {
     fi
   fi
 
-  if [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] &&
+  if [ "$TAKEOVER" = 0 ] && [ "$ADOPT" = 0 ] && ! fsr_usque_softfloat "$ARCH" &&
      { [ ! -x "$FSR_USQUE_BIN" ] || { [ -n "$USQ_LATEST" ] && [ -n "${USQ_CUR:-}" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; }; }; then
     command -v unzip >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS unzip"
   fi
@@ -616,6 +621,28 @@ if ! install_smartdns; then
   echo "[FSR] Внимание: SmartDNS недоступен, сохраняю текущий DNS." >&2
 fi
 
+# Preserve the old executable until the replacement has passed its checksum,
+# MIPS ABI and native version checks. --allow-unverified never applies here.
+install_usque_softfloat() (
+  umask 077
+  fsr_ensure_run_dir || exit 1
+  UPD_WORK="$(mktemp -d "$FSR_RUN/usque-dl.XXXXXX")" || exit 1
+  UPD_SWAP=""
+  trap 'rm -rf "$UPD_WORK"; [ -z "$UPD_SWAP" ] || rm -rf "$UPD_SWAP"' 0
+  trap 'exit 1' HUP INT TERM
+  echo "      Загружаю usque-linux-$ARCH-softfloat из релиза FSR..."
+  fsr_update_release usque || die "Не удалось проверить релиз FSR."
+  fsr_update_usque_stage || die "Не прошла проверка usque $ARCH softfloat (релиз FSR, SHA256SUMS-usque-softfloat, ABI или версия, код $?)."
+  [ "$(install_free_kb "$INSTALL_DISK")" -ge 2048 ] || die "Недостаточно места для панели FSR."
+  mv -f "$UPD_SWAP/usque" "$FSR_USQUE_BIN" || die "Не удалось установить usque."
+  echo "      usque $UPD_TAG softfloat, SHA-256 и запуск проверены."
+)
+
+mark_usque_owned() {
+  _owner="$(mktemp "$FSR_ETC/usque.owned.XXXXXX")" || return 1
+  printf 'Managed by FSR\n' > "$_owner" && mv -f "$_owner" "$FSR_ETC/usque.owned"
+}
+
 install_usque() {
   if ! fsr_usque_owned; then
     [ ! -e "$FSR_USQUE_BIN" ] && [ ! -L "$FSR_USQUE_BIN" ] &&
@@ -623,11 +650,26 @@ install_usque() {
       die "Внешний usque оставлен без изменений."
   fi
   NEED_USQ=0
-  [ ! -x "$FSR_USQUE_BIN" ] && NEED_USQ=1
-  if [ -n "$USQ_LATEST" ] && [ -n "${USQ_CUR:-}" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; then
+  if [ ! -x "$FSR_USQUE_BIN" ]; then
     NEED_USQ=1
+  elif fsr_usque_softfloat "$ARCH"; then
+    fsr_update_usque_current || die "Не удалось проверить установленный usque."
+    if fsr_update_component_needed usque "$FSR_USQUE_SOFTFLOAT_VERSION"; then
+      echo "      Установленный usque ($_current) требует сборку softfloat."
+      NEED_USQ=1
+    elif [ "$_repair" = 1 ]; then
+      die "Для usque $_current нет совместимой сборки softfloat без понижения версии."
+    fi
+  else
+    if [ -z "${USQ_CUR:-}" ]; then
+      USQ_CUR="$(fsr_update_usque_version "$FSR_USQUE_BIN")" || die "Не удалось запустить usque (код $?)."
+    fi
+    if [ -n "$USQ_LATEST" ] && [ "$USQ_CUR" != "$USQ_LATEST" ]; then NEED_USQ=1; fi
   fi
-  if [ "$NEED_USQ" = "1" ]; then
+  if [ "$NEED_USQ" = 1 ] && fsr_usque_softfloat "$ARCH"; then
+    install_usque_softfloat || die "Установка MIPS usque прервана."
+    mark_usque_owned || die "Не удалось сохранить владельца usque."
+  elif [ "$NEED_USQ" = 1 ]; then
     USQ_API_URL="https://api.github.com/repos/Diniboy1123/usque/releases/latest"
     [ -n "${USQUE_VERSION:-}" ] && USQ_API_URL="https://api.github.com/repos/Diniboy1123/usque/releases/tags/${USQUE_VERSION}"
     echo "      Загружаю Diniboy1123/usque ($ARCH) с обязательной проверкой SHA-256..."
@@ -686,15 +728,14 @@ install_usque() {
             { rm -rf "$TMP_U"; die "Недостаточно места для usque и панели FSR."; }
           _usq_tmp="$(mktemp "$FSR_USQUE_BIN.XXXXXX")" || { rm -rf "$TMP_U"; exit 1; }
           if ! cp "$TMP_U/usque" "$_usq_tmp" || ! chmod 755 "$_usq_tmp" ||
+             ! fsr_update_usque_version "$_usq_tmp" >/dev/null ||
              ! mv -f "$_usq_tmp" "$FSR_USQUE_BIN"; then
             rm -f "$_usq_tmp"
             rm -rf "$TMP_U"
             die "Не удалось установить usque."
           fi
           # Reusing a pre-existing executable never transfers ownership.
-          _owner="$(mktemp "$FSR_ETC/usque.owned.XXXXXX")"
-          printf 'Managed by FSR\n' > "$_owner"
-          mv -f "$_owner" "$FSR_ETC/usque.owned"
+          mark_usque_owned || die "Не удалось сохранить владельца usque."
         fi
       fi
       rm -rf "$TMP_U"
@@ -709,7 +750,10 @@ install_usque() {
     (
       umask 077
       cd "$FSR_USQUE_DIR" || exit 1
-      "$FSR_USQUE_BIN" register -a </dev/null >"$FSR_RUN/usque-reg.log" 2>&1 &
+      _reg="$FSR_RUN/usque-reg.log"
+      [ ! -L "$_reg" ] && { [ ! -e "$_reg" ] || [ -f "$_reg" ]; } || exit 1
+      rm -f "$_reg"
+      "$FSR_USQUE_BIN" register -a </dev/null >"$_reg" 2>&1 &
       _rpid=$!
       _w=0
       while kill -0 "$_rpid" 2>/dev/null && [ "$_w" -lt 25 ]; do
@@ -721,7 +765,11 @@ install_usque() {
         sleep 1
         kill -9 "$_rpid" 2>/dev/null || true
       fi
-      wait "$_rpid" 2>/dev/null || true
+      _reg_rc=0
+      wait "$_rpid" 2>/dev/null || _reg_rc=$?
+      if [ "$_w" -ge 25 ]; then echo "Registration timeout" >> "$_reg"
+      elif [ "$_reg_rc" = 132 ]; then echo "SIGILL" >> "$_reg"
+      elif [ "$_reg_rc" != 0 ]; then echo "Failed to register" >> "$_reg"; fi
     )
     if [ -f "$FSR_USQUE_DIR/config.json" ]; then
       chmod 600 "$FSR_USQUE_DIR/config.json" 2>/dev/null || true

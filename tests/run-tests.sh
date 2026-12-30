@@ -191,6 +191,7 @@ if (
   awk() { PATH="$host_path" command awk "$@"; }
   rm() { PATH="$host_path" command rm "$@"; }
   mktemp() { PATH="$host_path" command mktemp "$@"; }
+  grep() { PATH="$host_path" command grep "$@"; }
   hexdump() {
     # Standalone ash may report the bare applet name from command -v.
     # Avoid calling this wrapper recursively on such BusyBox builds.
@@ -400,7 +401,11 @@ if (
     grep -Fxq 'server 1.1.1.1 -group bootstrap -exclude-default-group' "$SD_CONF" || exit 1
     grep -Fxq 'server 9.9.9.9 -group bootstrap -exclude-default-group' "$SD_CONF" || exit 1
     grep -Fxq 'server-https https://cloudflare-dns.com/dns-query' "$SD_CONF" || exit 1
-    grep -Fxq 'server-https https://dns.quad9.net/dns-query' "$SD_CONF" || exit 1
+    grep -Fxq 'server-https https://dns.adguard-dns.com/dns-query' "$SD_CONF" || exit 1
+    grep -Fxq 'server-tls common.dot.dns.yandex.net:853' "$SD_CONF" || exit 1
+    grep -Fxq 'nameserver /dns.adguard-dns.com/bootstrap' "$SD_CONF" || exit 1
+    grep -Fxq 'nameserver /common.dot.dns.yandex.net/bootstrap' "$SD_CONF" || exit 1
+    if grep -Fq 'dns.quad9.net' "$SD_CONF"; then exit 1; fi
     grep -Fxq 'domain-rules /example.com/ -no-cache -no-serve-expired' "$SD_CONF" || exit 1
     if grep -Fq ' -group default' "$SD_CONF"; then exit 1; fi
     for dom in claude.ai claude.com anthropic.com antigravity.google cloudcode-pa.googleapis.com \
@@ -412,6 +417,7 @@ if (
   printf 'SMARTDNS_AI_ENABLED=0\nSMARTDNS_DOH_ENABLED=0\nSMARTDNS_GAMING_ENABLED=1\n' > "$FSR_CONF"
   fsr_load_conf
   generate_conf && grep -Fxq 'nameserver /spotify.com/gaming' "$SD_CONF" &&
+    ! grep -Eq '^(server-tls |server-https [^ ]+$)|/bootstrap$' "$SD_CONF" &&
     grep -Fxq 'server 1.1.1.1' "$SD_CONF" &&
     grep -Fxq 'server 9.9.9.9' "$SD_CONF" &&
     grep -Fxq 'server 77.88.8.8' "$SD_CONF" || exit 1
@@ -701,6 +707,123 @@ if (
     [ "$rc" = 2 ] || exit 1
   done
 ); then ok "Updater compares SemVer and rejects invalid tags"; else fail "Updater SemVer"; fi
+
+# Only the ABI flags and the ELF/program headers are needed for this fixture.
+if (
+  fixtures="$TMP_TEST/mips-assets"
+  mkdir -p "$fixtures" || exit 1
+  . "$ROOT_DIR/tests/mips-elf.sh"
+  fsr_detect_arch() { echo "$cpu"; }
+  curl() {
+    output=""
+    while [ "$#" -gt 1 ]; do
+      if [ "$1" = -o ]; then output="$2"; shift; fi
+      shift
+    done
+    url=$1
+    case "$url" in
+      https://github.com/Dens777666555/fsr/releases/download/v0.7.7/*)
+        cp "$fixtures/${url##*/}" "$output" ;;
+      https://api.github.com/repos/Dens777666555/fsr/releases/latest)
+        printf '{"tag_name":"v0.7.7","assets":[{"name":"usque-linux-%s-softfloat"},{"name":"SHA256SUMS-usque-softfloat"}]}\n' "$cpu" ;;
+      https://api.github.com/repos/Diniboy1123/usque/releases/latest)
+        printf '{"tag_name":"v5.0.0","assets":[{"name":"usque_5.0.0_linux_%s.zip"},{"name":"checksums.txt"}]}\n' "$cpu" ;;
+      *) return 1 ;;
+    esac
+  }
+  for cpu in mipsle mips; do
+    fsr_update_release usque && fsr_update_usque_asset || exit 1
+    [ "$UPD_URL" = https://github.com/Dens777666555/fsr/releases/download/v0.7.7 ] || exit 1
+    [ "$UPD_TAG" = v5.0.0 ] && [ "$_manifest" = SHA256SUMS-usque-softfloat ] || exit 1
+    [ "$_archive" = "usque-linux-$cpu-softfloat" ] || exit 1
+    UPD_WORK="$fixtures"
+    make_mips_elf "$cpu" 3 > "$fixtures/$_archive"
+    fsr_usque_softfloat_elf "$fixtures/$_archive" "$cpu" || exit 1
+    other=mips; [ "$cpu" = mipsle ] || other=mipsle
+    if fsr_usque_softfloat_elf "$fixtures/$_archive" "$other"; then exit 1; fi
+    (cd "$fixtures" && sha256sum "$_archive" > "$_manifest") || exit 1
+    fsr_update_verify "$_archive" "$_manifest" || exit 1
+    # Run the installer in a sandbox. Only emulate execution of the target
+    # machine code, leaving release selection, hashing and ABI checks intact.
+    (
+      ARCH="$cpu" ALLOW_UNVERIFIED=1 INSTALL_DISK="$fixtures" FSR_PLATFORM=openwrt
+      FSR_ETC="$fixtures/$cpu" FSR_RUN="$fixtures/run"
+      FSR_USQUE_BIN="$FSR_ETC/usque" FSR_USQUE_DIR="$FSR_ETC/profile"
+      mkdir -p "$FSR_USQUE_DIR" "$FSR_RUN" || exit 1
+      echo '{}' > "$FSR_USQUE_DIR/config.json"
+      echo 'Managed by FSR' > "$FSR_ETC/usque.owned"
+      printf '#!/bin/sh\nexit 132\n' > "$FSR_USQUE_BIN"
+      chmod 755 "$FSR_USQUE_BIN"
+      cp "$FSR_USQUE_BIN" "$fixtures/old"
+      sed -n '/^install_usque_softfloat() ($/,/^)/p; /^mark_usque_owned() {$/,/^}/p; /^install_usque() {$/,/^}/p' \
+        "$ROOT_DIR/install.sh" > "$fixtures/installer.sh"
+      . "$fixtures/installer.sh"
+      die() { exit 1; }
+      install_free_kb() { echo 4096; }
+      fsr_update_usque_version() {
+        if cmp -s "$1" "$fixtures/old"; then return 132; fi
+        cmp -s "$1" "$fixtures/usque-linux-$cpu-softfloat" || return 1
+        echo v5.0.0
+      }
+      # A changed download cannot be installed even with --allow-unverified.
+      cp "$fixtures/$_archive" "$fixtures/good"
+      echo bad >> "$fixtures/$_archive"
+      if (install_usque) >/dev/null 2>&1; then exit 1; fi
+      cmp "$fixtures/old" "$FSR_USQUE_BIN" || exit 1
+      cp "$fixtures/good" "$fixtures/$_archive"
+      case "$(uname -s)" in
+        # MSYS emulates +x by file magic and cannot mark a MIPS ELF executable.
+        MSYS*|MINGW*) install_usque_softfloat >/dev/null || exit 1 ;;
+        *) install_usque >/dev/null && [ -x "$FSR_USQUE_BIN" ] || exit 1 ;;
+      esac
+      cmp "$fixtures/good" "$FSR_USQUE_BIN" && grep -qx '{}' "$FSR_USQUE_DIR/config.json"
+    ) || exit 1
+    make_mips_elf "$cpu" 1 > "$fixtures/$_archive"
+    if fsr_usque_softfloat_elf "$fixtures/$_archive" "$cpu" || fsr_update_verify "$_archive" "$_manifest"; then exit 1; fi
+    (cd "$fixtures" && sha256sum "$_archive" "$_archive" > "$_manifest") || exit 1
+    if fsr_update_verify "$_archive" "$_manifest"; then exit 1; fi
+  done
+  for cpu in arm64 armv7; do
+    fsr_update_release usque && fsr_update_usque_asset || exit 1
+    [ "$UPD_REPO:$_archive:$_manifest" = "Diniboy1123/usque:usque_5.0.0_linux_$cpu.zip:checksums.txt" ] || exit 1
+  done
+); then ok "MIPS LE/BE softfloat ABI and SHA-256 required, ARM retains upstream ZIP"; else fail "usque MIPS assets"; fi
+
+if (
+  FSR_USQUE_BIN="$TMP_TEST/usque-sigill"
+  printf '#!/bin/sh\n[ "$1" = --version ] && exit 132\necho "usque version: v5.0.0"\n' > "$FSR_USQUE_BIN"
+  chmod 755 "$FSR_USQUE_BIN"
+  fsr_detect_arch() { echo "$cpu"; }
+  cpu=armv7
+  if fsr_update_usque_current; then exit 1; fi
+  cpu=mipsle
+  fsr_update_usque_current && [ "$_repair" = 1 ] && fsr_update_component_needed usque v5.0.0 || exit 1
+  printf '#!/bin/sh\n[ "$1" = --version ] && exit 1\necho "usque version: v5.0.0"\n' > "$FSR_USQUE_BIN"
+  [ "$(fsr_update_usque_version "$FSR_USQUE_BIN")" = v5.0.0 ] || exit 1
+  fsr_update_usque_current && [ "$_repair" = 1 ] && fsr_update_component_needed usque v5.0.0
+); then ok "usque SIGILL repair, same-version ABI migration and official version subcommand"; else fail "usque SIGILL"; fi
+
+if (
+  FSR_USQUE_DIR="$TMP_TEST/reg-profile"; FSR_RUN="$TMP_TEST/reg-run"
+  mkdir "$FSR_RUN" "$FSR_USQUE_DIR" || exit 1
+  sed -n '/^usque_registration_tail() ($/,/^)/p' "$ROOT_DIR/www/cgi-bin/api.cgi" > "$TMP_TEST/reg.sh"
+  . "$TMP_TEST/reg.sh"
+  log="$FSR_RUN/usque-reg.log"
+  [ -z "$(usque_registration_tail)" ] || exit 1
+  {
+    echo 'Illegal instruction'
+    for i in 1 2 3 4 5 6 7 8 9; do echo 'opaque personal value'; done
+    echo 'Registering with locale zz and model private-device'
+    echo 'Failed to register: POST https://sensitive.test/id?key=hidden HTTP 403 Forbidden'
+    echo 'dial tcp 192.168.9.28:443 [fd00::aa] i/o timeout token=hidden'
+  } > "$log"
+  report="$(usque_registration_tail)"
+  [ "$(printf '%s\n' "$report" | wc -l)" -eq 13 ] || exit 1
+  case "$report" in *'HTTP 403'*'Connection timeout'*) ;; *) exit 1 ;; esac
+  case "$report" in *SIGILL*|*opaque*|*sensitive*|*private*|*hidden*|*192.168*|*fd00*) exit 1 ;; esac
+  : > "$FSR_USQUE_DIR/config.json"
+  [ -z "$(usque_registration_tail)" ]
+); then ok "WARP registration diagnostics are bounded, anonymous and absent for configured profiles"; else fail "usque registration log"; fi
 
 # 22. Exercise the real downloader boundary, verifier and lock without network access.
 if (

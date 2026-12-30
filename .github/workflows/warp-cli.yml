@@ -13,6 +13,78 @@ permissions:
   contents: read
 
 jobs:
+  usque-softfloat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOMIPS: softfloat
+      GOTOOLCHAIN: local
+      LC_ALL: C
+    steps:
+      - name: Check out upstream usque v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Diniboy1123/usque
+          ref: 671805cc9fd54748ace416710c886d556fb33bd0 # v5.0.0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build static usque and verify both MIPS Soft float ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends binutils qemu-user
+          go mod download
+          go mod verify
+          pkg=github.com/Diniboy1123/usque/cmd
+          commit=$(git rev-parse HEAD)
+          date=$(date -u -d "@$(git show -s --format=%ct HEAD)" +%FT%TZ)
+          mkdir dist
+          cp LICENSE.md dist/LICENSE-usque.txt
+          for arch in mipsle mips; do
+            case "$arch" in
+              mipsle) order=little; emulator=qemu-mipsel ;;
+              mips)   order=big; emulator=qemu-mips ;;
+            esac
+            file=dist/usque-linux-$arch-softfloat
+            GOARCH=$arch go build -mod=readonly -trimpath -buildvcs=false \
+              -ldflags="-s -w -X $pkg.version=v5.0.0 -X $pkg.commit=$commit -X $pkg.date=$date" \
+              -o "$file" .
+            go version -m "$file" | grep 'GOMIPS=softfloat'
+            readelf -h "$file" | tee "$arch.header"
+            grep -q 'Class:.*ELF32' "$arch.header"
+            grep -q 'Machine:.*MIPS' "$arch.header"
+            grep -q "Data:.*$order endian" "$arch.header"
+            readelf -A "$file" | tee "$arch.abi"
+            grep -q 'FP ABI:.*Soft float' "$arch.abi"
+            readelf -l "$file" > "$arch.segments"
+            if grep -E 'INTERP|DYNAMIC' "$arch.segments"; then exit 1; fi
+            # 24Kc has no FPU. Upstream's version command is a subcommand.
+            "$emulator" -cpu 24Kc "$file" version > "$arch.version"
+            cat "$arch.version"
+            grep -Fx 'usque version: v5.0.0' "$arch.version"
+            grep -Fx "Commit: $commit" "$arch.version"
+          done
+          cd dist
+          sha256sum usque-linux-mipsle-softfloat usque-linux-mips-softfloat > SHA256SUMS-usque-softfloat
+          cat SHA256SUMS-usque-softfloat
+          sha256sum -c SHA256SUMS-usque-softfloat
+      - name: Upload usque binaries, SHA-256 manifest and MIT license
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: usque-linux-softfloat
+          path: |
+            dist/usque-linux-mipsle-softfloat
+            dist/usque-linux-mips-softfloat
+            dist/SHA256SUMS-usque-softfloat
+            dist/LICENSE-usque.txt
+          if-no-files-found: error
+
   warp-cli:
     # SoftEther Stable 4.44's PKCS#11 wrappers require the GCC 13 toolchain.
     runs-on: ubuntu-24.04

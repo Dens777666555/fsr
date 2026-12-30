@@ -40,7 +40,7 @@ export releases="$box/releases"
 mkdir -p "$releases" "$FSR_SHARE/bin" "$FSR_USQUE_DIR"
 cat >> "$FSR_LIB" <<'MOCKS'
 FSR_INIT="$FSR_RUN/init"
-fsr_detect_arch() { echo arm64; }
+fsr_detect_arch() { if [ -f "$releases/cpu" ]; then cat "$releases/cpu"; else echo arm64; fi; }
 curl() {
   output="" limit=""
   while [ "$#" -gt 1 ]; do
@@ -308,6 +308,84 @@ cgi POST usque_update_install
 "$FSR_USQUE_BIN" version | grep -Fq v2.0.0
 confirm_update usque
 echo 'PASS: usque SHA-256, ZIP paths, ownership, rollback after restart failure and replacement'
+
+# Linux can set +x on a foreign ELF. In the isolated copy, emulate only
+# the version call and keep the actual ABI and checksum validators.
+if [ "$(uname -s)" = Linux ]; then
+  . "$ROOT/tests/mips-elf.sh"
+  cp "$FSR_SCRIPTS/updater.sh" "$box/orig-updater"
+  cp "$FSR_USQUE_BIN" "$box/arm64-usque"
+  cp "$releases/fsr.json" "$box/orig-metadata"
+  sed 's/^fsr_update_usque_version()/native_usque_version()/' "$box/orig-updater" > "$FSR_SCRIPTS/updater.sh"
+  cat >> "$FSR_SCRIPTS/updater.sh" <<'MIPS'
+fsr_update_usque_version() {
+  if cmp -s "$1" "$releases/soft"; then
+    [ -x "$1" ] && [ ! -f "$releases/illegal" ] || return 132
+    echo v5.0.0
+  else
+    native_usque_version "$1"
+  fi
+}
+MIPS
+  for cpu in mipsle mips; do
+    echo "$cpu" > "$releases/cpu"
+    asset="usque-linux-$cpu-softfloat"
+    manifest=SHA256SUMS-usque-softfloat
+    printf '#!/bin/sh\nexit 132\n' > "$FSR_USQUE_BIN"
+    cp "$FSR_USQUE_BIN" "$box/original"
+    printf '{"tag_name":"v9.0.0","assets":[{"name":"%s"}]}\n' "$asset" > "$releases/fsr.json"
+    cgi POST usque_update_install
+    expect_failure 409
+    printf '{"tag_name":"v9.0.0","assets":[{"name":"%s"},{"name":"%s"}]}\n' "$asset" "$manifest" > "$releases/fsr.json"
+    cgi POST check_all_updates
+    jq -e '.items[2] | .available and .current=="SIGILL (132)" and .latest=="v5.0.0"' "$box/json" >/dev/null
+    make_mips_elf "$cpu" 3 > "$releases/soft"
+    cp "$releases/soft" "$releases/$asset"
+    (cd "$releases" && sha256sum "$asset" > "$manifest")
+    make_mips_elf "$cpu" 1 > "$releases/$asset"
+    cgi POST usque_update_install
+    expect_failure 422
+    jq -e '.code=="integrity_failed"' "$box/json" >/dev/null
+    (cd "$releases" && sha256sum "$asset" > "$manifest")
+    cgi POST usque_update_install
+    expect_failure 422
+    jq -e '.code=="unsafe_archive"' "$box/json" >/dev/null
+    cp "$releases/soft" "$releases/$asset"
+    (cd "$releases" && sha256sum "$asset" > "$manifest")
+    touch "$releases/illegal"
+    cgi POST usque_update_install
+    expect_failure 422
+    cmp "$box/original" "$FSR_USQUE_BIN"
+    [ ! -e "$FSR_RUN/arm.state" ]
+    rm "$releases/illegal"
+    cgi POST usque_update_install
+    confirm_update usque
+    cmp "$FSR_USQUE_BIN" "$releases/soft"
+    cgi POST check_all_updates
+    jq -e '.items[2] | .current=="v5.0.0" and (.available|not) and (.failed|not)' "$box/json" >/dev/null
+    echo "PASS: $cpu SIGILL repair, missing manifest, tampering, hard float and failed candidate"
+  done
+  rm "$releases/cpu"
+  mv "$box/orig-metadata" "$releases/fsr.json"
+  mv "$box/orig-updater" "$FSR_SCRIPTS/updater.sh"
+  mv "$box/arm64-usque" "$FSR_USQUE_BIN"
+
+  mv "$FSR_USQUE_DIR/config.json" "$box/usque-config"
+  reg="$FSR_RUN/usque-reg.log"
+  printf '%s\n' 'registration failed: HTTP 429 user=private-fixture' > "$box/reg"
+  ln -s "$box/reg" "$reg"
+  cgi POST diag_export
+  jq -e '.ok and (.content|contains("usque-reg.log")|not)' "$box/json" >/dev/null
+  rm "$reg"
+  mv "$box/reg" "$reg"
+  cgi POST diag_export
+  jq -e '.ok and (.content|contains("HTTP 429")) and (.content|contains("private-fixture")|not)' "$box/json" >/dev/null
+  mv "$box/usque-config" "$FSR_USQUE_DIR/config.json"
+  cgi POST diag_export
+  jq -e '.ok and (.content|contains("usque-reg.log")|not)' "$box/json" >/dev/null
+  rm "$reg"
+  echo 'PASS: registration diagnostics ignore symlinks and stop at profile creation'
+fi
 
 # A foreign S97usque exists, but FSR never installed the binary. Rewrite all
 # Keenetic paths only in the private fixture, including D2K's shared busy check.

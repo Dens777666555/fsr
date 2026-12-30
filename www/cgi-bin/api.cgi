@@ -69,6 +69,42 @@ sanitize_text() {
   '
 }
 
+# Registration errors often contain signed URLs, tokens, IPs and device
+# names. Only render recognized events, never arbitrary diagnostic text.
+usque_registration_tail() (
+  file="$FSR_RUN/usque-reg.log"
+  [ ! -e "$FSR_USQUE_DIR/config.json" ] && [ ! -L "$FSR_USQUE_DIR/config.json" ] &&
+    [ -f "$file" ] && [ ! -L "$file" ] && [ -s "$file" ] || exit 0
+  echo "--- usque-reg.log (last 12, sanitized) ---"
+  tail -c 4096 "$file" 2>/dev/null | tail -n 12 | LC_ALL=C awk '
+    NF {
+      line=tolower($0)
+      if (line ~ /illegal instruction|sigill|exit (status )?132|rc=132/) msg="Illegal instruction (SIGILL, 132)"
+      else if (match(line,/(http(\/[12](\.[01])?)?|status( code)?|response code)[ :="]+[45][0-9][0-9]([^0-9]|$)/)) {
+        code=substr(line,RSTART,RLENGTH); sub(/[^0-9]$/,"",code)
+        msg="HTTP " substr(code,length(code)-2)
+      }
+      else if (line ~ /no such host|name resolution|failed to resolve/) msg="DNS lookup failed"
+      else if (line ~ /timeout|timed out|deadline exceeded/) msg="Connection timeout"
+      else if (line ~ /x509|certificate/) msg="TLS certificate error"
+      else if (line ~ /tls|handshake/) msg="TLS handshake error"
+      else if (line ~ /connection refused/) msg="Connection refused"
+      else if (line ~ /connection reset/) msg="Connection reset"
+      else if (line ~ /no route to host|network is unreachable/) msg="Network unreachable"
+      else if (line ~ /permission denied/) msg="Permission denied"
+      else if (line ~ /no space left/) msg="No space left on device"
+      else if (line ~ /failed to generate key/) msg="Key generation failed"
+      else if (line ~ /failed to enroll/) msg="Key enrollment failed"
+      else if (line ~ /failed to (write|save)/) msg="Saving profile failed"
+      else if (line ~ /failed to register/) msg="Registration failed"
+      else if (line ~ /registering with/) msg="Registering"
+      else if (line ~ /enrolling device/) msg="Enrolling device"
+      else if (line ~ /successful registration/) msg="Saving profile"
+      else msg="[redacted]"
+      print msg
+    }'
+)
+
 build_diag_text() {
   _scope="${1:-fsr}"
   {
@@ -128,6 +164,7 @@ build_diag_text() {
     echo ""
     echo "--- usque Log (last 40) ---"
     [ -r /tmp/usque.log ] && tail -n 40 /tmp/usque.log
+    usque_registration_tail
     if [ "$_scope" != "fsr" ] && fsr_d2k_present; then
       echo ""
       echo "--- D2K summary (Expert only) ---"

@@ -202,6 +202,7 @@ D2K
       "$(sha256sum d2k-arm64.tar.gz | awk '{print $1}')" > latest.json
     cat > usque <<'USQUE'
 #!/bin/sh
+[ "$1" != version ] || { echo 'usque version: v5.0.0'; exit 0; }
 [ "$1" = register ] || exit 1
 echo warp >> /tmp/steps
 echo '{}' > config.json
@@ -748,9 +749,10 @@ grep -qx '{"owner":"external"}' "$root/opt/etc/usque/config.json"
 [ ! -e "$root/tmp/unexpected" ]
 echo 'PASS: external usque preserved, failed service stop and route cleanup keep all controls'
 rm "$root/opt/etc/init.d/S97usque" "$root/opt/sbin/usque" "$root/opt/etc/usque/config.json"
-# Feed the real install_usque path an offline ZIP and its SHA-256 manifest.
+# Feed the ARM install_usque path an offline upstream ZIP and its SHA-256 manifest.
+echo arm_cortex-a7 > "$root/tmp/cpu"
 printf '#!/bin/sh\necho "usque version: v2.0.0"\n' > "$root/tmp/usque"
-(cd "$root/tmp" && zip -q usque_2.0.0_linux_mipsle.zip usque && sha256sum usque_2.0.0_linux_mipsle.zip > checksums.txt)
+(cd "$root/tmp" && zip -q usque_2.0.0_linux_armv7.zip usque && sha256sum usque_2.0.0_linux_armv7.zip > checksums.txt)
 cat > "$root/opt/bin/curl" <<'CURL'
 #!/bin/sh
 case "$*" in
@@ -769,8 +771,8 @@ cat > "$root/opt/bin/jq" <<'JQ'
 case "$*" in
   *tag_name*) echo v2.0.0 ;;
   *checksums.txt*) echo https://fixture/checksums.txt ;;
-  *browser_download_url*) echo https://fixture/usque_2.0.0_linux_mipsle.zip ;;
-  *endswith*) echo usque_2.0.0_linux_mipsle.zip ;;
+  *browser_download_url*) echo https://fixture/usque_2.0.0_linux_armv7.zip ;;
+  *endswith*) echo usque_2.0.0_linux_armv7.zip ;;
 esac
 JQ
 chmod 755 "$root/opt/bin/curl" "$root/opt/bin/jq"

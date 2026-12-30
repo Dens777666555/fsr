@@ -44,7 +44,9 @@ fsr_update_newer() {
 fsr_update_release() {
   case "$1" in
     fsr) UPD_REPO=Dens777666555/fsr ;;
-    usque) UPD_REPO=Diniboy1123/usque ;;
+    usque)
+      if fsr_usque_softfloat "$(fsr_detect_arch)"; then UPD_REPO=Dens777666555/fsr
+      else UPD_REPO=Diniboy1123/usque; fi ;;
     opera) UPD_REPO=Alexey71/opera-proxy ;;
     *) return 2 ;;
   esac
@@ -56,6 +58,9 @@ fsr_update_release() {
     | select((explode | all(.>=33 and .<=126)))' 2>/dev/null)" || return 4
   fsr_update_newer "$UPD_TAG" "0.0.0" || [ "$?" = 1 ] || return 4
   UPD_URL="https://github.com/$UPD_REPO/releases/download/$UPD_TAG"
+  if [ "$1" = usque ] && [ "$UPD_REPO" = Dens777666555/fsr ]; then
+    UPD_TAG="$FSR_USQUE_SOFTFLOAT_VERSION"
+  fi
 }
 
 fsr_update_usque_owned() {
@@ -63,18 +68,98 @@ fsr_update_usque_owned() {
     [ -x "$FSR_USQUE_BIN" ] && [ ! -L "$FSR_USQUE_BIN" ]
 }
 
-fsr_update_usque_version() {
-  _output="$("$1" version 2>/dev/null)" || return 1
+# v5.0.0 uses the "version" subcommand. A SIGILL even on --version is
+# decisive: don't hide that status behind a pipe or execute it again.
+fsr_update_usque_version() (
+  ulimit -c 0 2>/dev/null || :
+  _rc=0
+  _output="$("$1" --version </dev/null 2>/dev/null)" || _rc=$?
+  [ "$_rc" -lt 128 ] || exit "$_rc"
+  if [ "$_rc" != 0 ] || [ -z "$_output" ]; then
+    _output="$("$1" version </dev/null 2>/dev/null)" || exit "$?"
+  fi
+  [ -n "$_output" ] || exit 1
   printf '%s\n' "$_output" | awk 'NR==1 {sub(/\r$/, ""); if (!NF) exit 1; print $NF; exit}'
+)
+
+# The FSR tag selects the download URL, not the upstream usque version.
+# Keep the latter in sync with the source pinned in warp-cli.yml.
+FSR_USQUE_SOFTFLOAT_VERSION=v5.0.0
+fsr_usque_softfloat() {
+  case "$1" in mipsle|mips) return 0 ;; *) return 1 ;; esac
+}
+
+# Go emits PT_MIPS_ABIFLAGS in its first ELF page. Check the ABI as well
+# as e_machine and endianness before attempting to run a release asset.
+fsr_usque_softfloat_elf() {
+  fsr_usque_softfloat "$2" && fsr_opera_elf "$1" "$2" || return 1
+  (
+    if command -v hexdump >/dev/null 2>&1; then
+      head -c 4096 "$1" | hexdump -v -e '1/1 "%u "'
+    else
+      od -An -v -tu1 -N 4096 "$1"
+    fi
+  ) | awk -v arch="$2" '
+    function u(p,len,  i,r) {
+      r=0
+      for (i=0;i<len;i++) r=r*256+b[p+(arch=="mips" ? i : len-1-i)]
+      return r
+    }
+    {for (i=1;i<=NF;i++) b[n++]=$i}
+    END {
+      if (n<52 || u(42,2)!=32) exit 1
+      p=u(28,4); count=u(44,2)
+      if (p<52 || !count || p+count*32>n) exit 1
+      end=p+count*32
+      for (;p<end;p+=32) {
+        if (u(p,4)!=1879048195) continue  # 0x70000003
+        off=u(p+4,4)
+        if (++found!=1 || u(p+16,4)!=24 || off+24>n ||
+            u(off,2)!=0 || b[off+2]!=32 || b[off+7]!=3) exit 1
+      }
+      if (found!=1) exit 1
+    }'
+}
+
+# Only callers which established ownership may probe the installed file.
+fsr_update_usque_current() {
+  _repair=0
+  _arch="$(fsr_detect_arch)"
+  if _current="$(fsr_update_usque_version "$FSR_USQUE_BIN")"; then
+    if fsr_usque_softfloat "$_arch" && ! fsr_usque_softfloat_elf "$FSR_USQUE_BIN" "$_arch"; then
+      _repair=1
+    fi
+  else
+    [ "$?" = 132 ] && fsr_usque_softfloat "$_arch" || return 1
+    _current="SIGILL (132)"
+    _repair=1
+  fi
+}
+
+fsr_update_component_needed() {
+  if [ "$1" = usque ] && [ "${_repair:-0}" = 1 ] &&
+     { [ "$_current" = 'SIGILL (132)' ] || [ "${_current#v}" = "${2#v}" ]; }; then
+    return 0
+  fi
+  fsr_update_newer "$2" "$_current"
 }
 
 fsr_update_usque_asset() {
   _arch="$(fsr_detect_arch)"
-  case "$_arch" in arm64|armv5|armv6|armv7|mips|mipsle|mips64|mips64le|amd64) ;; *) return 5 ;; esac
-  _archive="usque_${UPD_TAG#v}_linux_${_arch}.zip"
-  printf '%s' "$UPD_RELEASE" | jq -e --arg file "$_archive" '
+  case "$_arch" in
+    mips|mipsle)
+      [ "$UPD_REPO" = Dens777666555/fsr ] || return 5
+      _archive="usque-linux-$_arch-softfloat"
+      _manifest=SHA256SUMS-usque-softfloat ;;
+    arm64|armv5|armv6|armv7|mips64|mips64le|amd64)
+      [ "$UPD_REPO" = Diniboy1123/usque ] || return 5
+      _archive="usque_${UPD_TAG#v}_linux_${_arch}.zip"
+      _manifest=checksums.txt ;;
+    *) return 5 ;;
+  esac
+  printf '%s' "$UPD_RELEASE" | jq -e --arg file "$_archive" --arg sums "$_manifest" '
     [.assets[].name] | (map(select(.==$file))|length)==1 and
-    (map(select(.=="checksums.txt"))|length)==1' >/dev/null 2>&1 || return 5
+    (map(select(.==$sums))|length)==1' >/dev/null 2>&1 || return 5
 }
 
 fsr_update_smartdns_version() {
@@ -122,7 +207,7 @@ fsr_update_github_item() {
   elif [ "$1" = usque ] && ! fsr_update_usque_owned; then
     _current="—"
     _note="FSR не управляет этим туннелем WARP"
-  elif [ "$1" = usque ] && ! _current="$(fsr_update_usque_version "$FSR_USQUE_BIN")"; then
+  elif [ "$1" = usque ] && ! fsr_update_usque_current; then
     _current="—"
     _failed=true
     _note="Не удалось сравнить версии"
@@ -131,7 +216,7 @@ fsr_update_github_item() {
     _failed=true
   else
     _latest="$UPD_TAG"
-    if fsr_update_newer "$_latest" "$_current"; then
+    if fsr_update_component_needed "$1" "$_latest"; then
       if [ "$1" = usque ] && ! fsr_update_usque_asset; then
         _failed=true
         _note="Нет совместимого архива usque с контрольной суммой"
@@ -481,22 +566,33 @@ fsr_update_panel() {
   trap - 0 HUP INT TERM
 }
 
-fsr_update_usque() {
-  fsr_update_usque_owned || return 5
-  _current="$(fsr_update_usque_version "$FSR_USQUE_BIN")" || return 5
-  fsr_update_release usque || return 4
-  fsr_update_newer "$UPD_TAG" "$_current" || return 10
+# Both install and update stage the verified executable on the target
+# filesystem. In particular a MIPS asset is never treated as an upstream ZIP.
+fsr_update_usque_stage() {
   fsr_update_usque_asset || return 5
-  fsr_update_fetch "$_archive" checksums.txt || return $?
-  fsr_update_zip_safe "$UPD_WORK/$_archive" || return 7
-
-  # Keep both rename operations on the target filesystem, including Entware
-  # installations where /tmp and /opt are mounted on different devices.
+  fsr_update_fetch "$_archive" "$_manifest" || return $?
+  if fsr_usque_softfloat "$_arch"; then
+    fsr_usque_softfloat_elf "$UPD_WORK/$_archive" "$_arch" || return 7
+  else
+    fsr_update_zip_safe "$UPD_WORK/$_archive" || return 7
+  fi
   UPD_SWAP="$(mktemp -d "$FSR_USQUE_BIN.update.XXXXXX")" || return 9
-  unzip -p "$UPD_WORK/$_archive" usque > "$UPD_SWAP/usque" 2>/dev/null || return 7
+  if fsr_usque_softfloat "$_arch"; then
+    cp "$UPD_WORK/$_archive" "$UPD_SWAP/usque" || return 9
+  else
+    unzip -p "$UPD_WORK/$_archive" usque > "$UPD_SWAP/usque" 2>/dev/null || return 7
+  fi
   [ -s "$UPD_SWAP/usque" ] && chmod 755 "$UPD_SWAP/usque" || return 9
   _candidate="$(fsr_update_usque_version "$UPD_SWAP/usque")" || return 7
   [ "${_candidate#v}" = "${UPD_TAG#v}" ] || return 7
+}
+
+fsr_update_usque() {
+  fsr_update_usque_owned || return 5
+  fsr_update_usque_current || return 5
+  fsr_update_release usque || return 4
+  fsr_update_component_needed usque "$UPD_TAG" || return 10
+  fsr_update_usque_stage || return $?
   fsr_update_checkpoint "Перед обновлением usque" || return 8
   ln "$FSR_USQUE_BIN" "$UPD_SWAP/previous" 2>/dev/null ||
     cp -p "$FSR_USQUE_BIN" "$UPD_SWAP/previous" || return 9
