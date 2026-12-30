@@ -708,6 +708,30 @@ if (
   done
 ); then ok "Updater compares SemVer and rejects invalid tags"; else fail "Updater SemVer"; fi
 
+# A failed lookup started during DoH bootstrap can finish after dns_up
+# has already verified a fresh reply and installed a new redirect.
+if (
+  FSR_RUN="$TMP_TEST/dns-generation"
+  FSR_PLATFORM=openwrt
+  FSR_ETC="$FSR_RUN/etc"
+  mkdir -p "$FSR_ETC" || exit 1
+  . "$ROOT_DIR/scripts/dns-lan.sh"
+  sed -n '/^dns_withdraw() {$/,/^}/p; /^dns_watch_tick() {$/,/^}/p' \
+    "$ROOT_DIR/scripts/smartdns-sync.sh" > "$FSR_RUN/watch.sh"
+  . "$FSR_RUN/watch.sh"
+  echo "$$" > "$DNS_WATCH"
+  SD_ADDR=192.0.2.1
+  dns_local_enabled() { return 0; }
+  dns_healthy() { echo active > "$DNS_ACTIVE"; return 1; }
+  fsr_smartdns_state() { echo owned; }
+  dns_serial() { "$@"; }
+  dns_down() { rm -f "$DNS_ACTIVE"; }
+  fsr_log() { :; }
+  dns_watch_tick && [ -s "$DNS_ACTIVE" ] || exit 1
+  # A failed check begun against the active redirect must withdraw it at once.
+  dns_watch_tick && [ ! -e "$DNS_ACTIVE" ]
+); then ok "SmartDNS ignores a pre-activation timeout and still fails open on the first live failure"; else fail "DNS cold-start watch"; fi
+
 # Only the ABI flags and the ELF/program headers are needed for this fixture.
 if (
   fixtures="$TMP_TEST/mips-assets"
