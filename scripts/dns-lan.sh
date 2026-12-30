@@ -240,6 +240,14 @@ dns_lock_reclaim() (
 # shorter interlock also serializes emergency withdrawal with a DNS change.
 dns_serial() (
   umask 077
+  # Keep a stable inode for flock. The directory also interlocks with
+  # older helpers and images where flock is missing or just installed.
+  if command -v flock >/dev/null 2>&1; then
+    _gate="$FSR_RUN/dns.flock"
+    [ ! -L "$_gate" ] && { [ ! -e "$_gate" ] || [ -f "$_gate" ]; } || exit 1
+    exec 9>>"$_gate"
+    flock -n 9 || exit 1
+  fi
   lock="$FSR_RUN/dns.lock"
   if ! mkdir "$lock" 2>/dev/null; then
     dns_lock_reclaim "$lock" && mkdir "$lock" 2>/dev/null || exit 1
@@ -248,8 +256,9 @@ dns_serial() (
   _marker="$lock/owner.$_self"
   trap 'rm -f "$_marker" 2>/dev/null || :; rmdir "$lock" 2>/dev/null || :' 0
   trap 'exit 1' HUP INT TERM
-  : > "$_marker" 2>/dev/null || :
-  "$@"
+  : > "$_marker" || exit 1
+  # Do not pass the reservation to the daemon started by this operation.
+  "$@" 9>&-
 )
 
 dns_down() {
@@ -266,8 +275,16 @@ dns_down() {
 }
 
 dns_healthy() {
-  [ -n "$SD_ADDR" ] && [ "$(fsr_smartdns_state "$SD_ADDR")" = owned ] &&
-    fsr_smartdns_answer
+  for _delay in 1 2 4 0; do
+    [ -n "$SD_ADDR" ] && [ "$(fsr_smartdns_state "$SD_ADDR")" = owned ] || return 1
+    fsr_smartdns_answer && return 0
+    # SmartDNS 43 may bind before it resolves the DoH upstreams. Allow
+    # bootstrap time only at startup, while LAN still uses the system DNS.
+    [ "${1:-}" = startup ] && [ "${SMARTDNS_DOH_ENABLED:-0}" = 1 ] &&
+      [ "$_delay" -gt 0 ] && ! dns_managed || return 1
+    sleep "$_delay"
+  done
+  return 1
 }
 
 dns_ready() {
@@ -289,7 +306,7 @@ dns_publish() (
 
 dns_up() {
   dns_local_enabled && fsr_in_operation || return 1
-  if ! dns_healthy; then
+  if ! dns_healthy "${1:-}"; then
     dns_down || return 1
     fsr_log "SmartDNS: LAN DNS bypassed, listeners or DNS answer unavailable"
     return 1

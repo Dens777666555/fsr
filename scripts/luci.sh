@@ -38,6 +38,14 @@ fsr_luci_sync() (
     mkdir -p "$FSR_SHARE/luci" &&
       fsr_restore_file "$2/fsr.js" "$FSR_SHARE/luci/fsr.js" 644 &&
       fsr_restore_file "$2/luci-app-fsr.json" "$FSR_SHARE/luci/luci-app-fsr.json" 644 || exit 1
+    # Before LuCI support the running updater only restored FSR_SHARE.
+    # Keep the first menu inside that snapshot boundary until it commits.
+    _worker="$FSR_RUN/prev-fsr/share/scripts/updater.sh"
+    if [ "${FSR_SELF_UPDATE:-0}" = 1 ] && [ ! -e "$FSR_SHARE/luci.sha256" ] &&
+       [ -f "$_worker" ] && ! grep -q '^fsr_update_clean_luci()' "$_worker"; then
+      [ ! -L "$FSR_SHARE/luci/pending" ] && mkdir -p "$FSR_SHARE/luci/pending" || exit 1
+      exit 0
+    fi
   fi
   fsr_valid_port "$1" && fsr_ensure_run_dir || exit 1
   _tmp="$(mktemp -d "$FSR_RUN/luci.XXXXXX")" || exit 1

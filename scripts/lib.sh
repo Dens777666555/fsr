@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.7.5
+FSR_VERSION=0.7.6
 FSR_GEO_TTL=60
 FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 
@@ -81,6 +81,18 @@ fsr_restore_file() (
   if [ -n "${3:-}" ]; then chmod "$3" "$_tmp" || exit 1; fi
   _stage="$(mktemp "$2.fsr.XXXXXX")" || exit 1
   mv -f "$_tmp" "$_stage" && mv -f "$_stage" "$2"
+)
+
+# Only the public web tree is readable. Never recursively chmod FSR_SHARE.
+fsr_panel_permissions() (
+  for _dir in "$1" "$1/cgi-bin"; do
+    [ -d "$_dir" ] && [ ! -L "$_dir" ] || exit 1
+  done
+  [ -f "$1/cgi-bin/api.cgi" ] && [ ! -L "$1/cgi-bin/api.cgi" ] || exit 1
+  chmod 755 "$1" "$1/cgi-bin" "$1/cgi-bin/api.cgi" || exit 1
+  for _file in index.html assets.js i18n.js manifest.json favicon.svg; do
+    [ -f "$1/$_file" ] && [ ! -L "$1/$_file" ] && chmod 644 "$1/$_file" || exit 1
+  done
 )
 
 fsr_sanitize_conf_val() {
@@ -667,7 +679,9 @@ fsr_dns_watch() (
   umask 077
   reply="$(mktemp "$FSR_RUN/dns.XXXXXX")" || exit 1
   trap 'rm -f "$reply"' 0
-  "$@" > "$reply" 2>/dev/null &
+  # Background commands otherwise inherit /dev/null on ash and dash.
+  exec 8<&0
+  "$@" <&8 > "$reply" &
   resolver=$!
   (
     sleep 3 &
@@ -690,6 +704,52 @@ fsr_dns_run() {
   else fsr_dns_watch "$@"; fi
 }
 
+# Some Entware nslookup builds accept only port 53. Send one length-prefixed
+# DNS question to the private TCP listener. Keep NUL bytes out of shell vars.
+fsr_smartdns_tcp() (
+  if command -v socat >/dev/null 2>&1; then
+    set -- socat -t 2 -T 2 - "TCP4:127.0.0.1:$1,connect-timeout=1"
+  elif command -v nc >/dev/null 2>&1; then
+    set -- nc 127.0.0.1 "$1"
+  else
+    set -- busybox nc 127.0.0.1 "$1"
+  fi
+  umask 077
+  reply="$(mktemp "$FSR_RUN/answer.XXXXXX")" || exit 1
+  trap 'rm -f "$reply"' 0
+  # Minimal BusyBox nc closes both directions on stdin EOF, even before
+  # the first reply. Hold the pipe open within the 3 s resolver deadline.
+  {
+    # 29 bytes, ID "FS", recursion desired, example.com. IN A.
+    printf '\000\035FS\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'
+    [ "$1" = socat ] || sleep 2
+  } | (ulimit -f 4; fsr_dns_run "$@") > "$reply" 2>/dev/null || exit 1
+  if command -v hexdump >/dev/null 2>&1; then
+    hexdump -v -e '1/1 "%u "' "$reply"
+  else
+    od -An -v -tu1 "$reply"
+  fi | awk '
+    function word(p) {return b[p]*256+b[p+1]}
+    {for (i=1;i<=NF;i++) b[++n]=$i}
+    END {
+      # Exact frame, matching ID, standard non-truncated NOERROR reply.
+      if (n<47 || word(1)!=n-2 || b[3]!=70 || b[4]!=83 ||
+          !(b[5]==128 || b[5]==129 || b[5]==132 || b[5]==133) ||
+          b[6]%16 || word(7)!=1 || word(9)<1) exit 1
+      split("7 101 120 97 109 112 108 101 3 99 111 109 0 0 1 0 1",q," ")
+      for (i=1;i<=17;i++) if (b[14+i]!=q[i]) exit 1
+      p=32
+      for (a=1;a<=word(9);a++) {
+        # Owner must be the question name, verbatim or a pointer to it.
+        if (b[p]==192 && b[p+1]==12) p+=2
+        else {for (i=1;i<=13;i++) if (b[p++]!=q[i]) exit 1}
+        if (p+13>n || word(p)!=1 || word(p+2)!=1 || word(p+8)!=4) exit 1
+        print b[p+10] "." b[p+11] "." b[p+12] "." b[p+13]
+        p+=14
+      }
+    }'
+)
+
 # Require an A answer for the question. A Server/Address header alone,
 # the router's default resolver and a successful exit with no answer do not count.
 fsr_smartdns_answer() (
@@ -699,10 +759,17 @@ fsr_smartdns_answer() (
   else
     if command -v nslookup >/dev/null 2>&1; then set -- nslookup
     else set -- busybox nslookup; fi
-    raw="$(fsr_dns_run "$@" -type=A "-port=$port" example.com. 127.0.0.1 2>/dev/null)" || exit 1
-    answer="$(printf '%s\n' "$raw" | awk '
-      $1=="Name:" {ok=($2=="example.com" || $2=="example.com."); next}
-      ok && $1=="Address:" {print $2}')"
+    rc=0
+    raw="$(LC_ALL=C fsr_dns_run "$@" -type=A "-port=$port" example.com. 127.0.0.1 2>&1)" || rc=$?
+    case "$raw" in
+      *[Uu]sage:*|*'invalid option'*|*'unrecognized option'*|*'illegal option'*|*'unknown option'*|*'bad option'*)
+        answer="$(fsr_smartdns_tcp "$port")" || exit 1 ;;
+      *)
+        [ "$rc" = 0 ] || exit 1
+        answer="$(printf '%s\n' "$raw" | awk '
+          $1=="Name:" {ok=($2=="example.com" || $2=="example.com."); next}
+          ok && $1=="Address:" {print $2}')" ;;
+    esac
   fi
   printf '%s\n' "$answer" | awk -F. '
     NF==4 && /^[0-9.]+$/ {

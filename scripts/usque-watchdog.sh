@@ -29,6 +29,17 @@ fi
 fsr_begin_operation || exit 0
 fsr_load_conf
 
+# The update lock has been released. A legacy rollback would already have
+# removed this directory together with the uncommitted panel.
+if [ "$FSR_PLATFORM" = openwrt ] && [ -d "$FSR_SHARE/luci/pending" ]; then
+  . "$SCRIPT_DIR/luci.sh"
+  if fsr_luci_sync "$FSR_PORT"; then
+    rmdir "$FSR_SHARE/luci/pending"
+  else
+    fsr_log "LuCI: failed to publish menu after legacy upgrade"
+  fi
+fi
+
 # The minute tick also serves active geo lists, even with WARP recovery off.
 geo_only=0
 if [ "${WARP_WATCHDOG:-1}" != 1 ] && [ "${1:-}" != recover-exit ]; then

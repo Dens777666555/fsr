@@ -277,13 +277,15 @@ fsr_incomplete_check() (
   done
 )
 
-fsr_incomplete_initial() {
-  fsr_incomplete_check initial >/dev/null
-}
-
-fsr_incomplete_owned() {
-  grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null &&
-    fsr_incomplete_check owned >/dev/null
+# Identical read-only preflight for a fresh or interrupted OpenWrt install.
+# Repeat under the operation lock before using the original checkpoint.
+check_incomplete_etc() {
+  [ -e "$FSR_ETC" ] || [ -L "$FSR_ETC" ] || return 0
+  _etc_mode=initial
+  if grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null; then _etc_mode=owned; fi
+  if ! _etc_reason="$(fsr_incomplete_check "$_etc_mode")"; then
+    die "Путь уже занят: $FSR_ETC ($_etc_reason). Ничего не удалено; проверьте каталог вручную."
+  fi
 }
 
 inventory_openwrt() {
@@ -293,13 +295,11 @@ inventory_openwrt() {
   fsr_valid_ipv4_or_cidr "$LAN_IP" && [ "$LAN_IP" != 0.0.0.0 ] || die "Нет LAN IPv4 на $LAN_IFACE."
   for _dest in "$FSR_INIT" "$FSR_BIN/fsr" "$FSR_SHARE" "$FSR_ETC"; do
     [ ! -L "$_dest" ] || die "Символическая ссылка на месте установки: $_dest"
+    if [ "$_dest" = "$FSR_ETC" ] && [ "$NEW_CONF" = 1 ]; then
+      check_incomplete_etc
+      continue
+    fi
     if [ -e "$_dest" ] && ! grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null; then
-      if [ "$_dest" = "$FSR_ETC" ]; then
-        if _etc_reason="$(fsr_incomplete_check initial)"; then
-          continue
-        fi
-        die "Путь уже занят: $_dest ($_etc_reason). Ничего не удалено; проверьте каталог вручную."
-      fi
       die "Путь уже занят: $_dest (отсутствует маркер установки $FSR_SHARE/.installed). Ничего не удалено."
     fi
   done
@@ -572,18 +572,11 @@ if [ "$PANEL_UPDATE" = 0 ]; then
     [ -s "$TAKEOVER_BACKUP/S97usque" ] && fsr_snapshot_valid "$TAKEOVER_BACKUP" || die "Не удалось проверить бэкап S97usque."
     echo "[FSR] Резервная копия S97usque и fsr.conf сохранена в $TAKEOVER_BACKUP"
   elif [ "$NEW_CONF" = 1 ]; then
-    _etc_mode=initial
-    if [ "$FSR_PLATFORM" = openwrt ] && grep -qx 'FSR OpenWrt' "$FSR_SHARE/.installed" 2>/dev/null; then
-      _etc_mode=owned
-    fi
-    if [ -d "$FSR_BACKUP/initial" ] && fsr_incomplete_check "$_etc_mode" >/dev/null; then
+    if [ "$FSR_PLATFORM" = openwrt ]; then check_incomplete_etc; fi
+    if [ -d "$FSR_BACKUP/initial" ] &&
+       { [ "$FSR_PLATFORM" = openwrt ] || fsr_incomplete_check initial >/dev/null; }; then
       echo "[FSR] Найдена исправная исходная копия (initial) от незавершённой установки — сохраняю и продолжаю."
     else
-      if [ "$FSR_PLATFORM" = openwrt ] && { [ -e "$FSR_ETC" ] || [ -L "$FSR_ETC" ]; }; then
-        if ! _etc_reason="$(fsr_incomplete_check "$_etc_mode")"; then
-          die "Путь уже занят: $FSR_ETC ($_etc_reason). Ничего не удалено; проверьте каталог вручную."
-        fi
-      fi
       seed_initial >/dev/null || die "Не удалось создать начальную резервную копию FSR."
     fi
   elif [ ! -d "$FSR_BACKUP/initial" ]; then
@@ -594,6 +587,10 @@ if [ "$PANEL_UPDATE" = 0 ]; then
   install_deps
 fi
 
+[ ! -L "$FSR_WWW" ] && [ ! -L "$FSR_WWW/cgi-bin" ] || die "Небезопасный путь веб-панели."
+for _web in index.html assets.js i18n.js manifest.json favicon.svg cgi-bin/api.cgi; do
+  [ ! -L "$FSR_WWW/$_web" ] && { [ ! -e "$FSR_WWW/$_web" ] || [ -f "$FSR_WWW/$_web" ]; } || die "Небезопасный путь: $FSR_WWW/$_web"
+done
 mkdir -p "$FSR_PRESETS" "$FSR_BACKUP" "$FSR_SCRIPTS" "$FSR_WWW/cgi-bin" "$FSR_BIN"
 if [ "$FSR_PLATFORM" = openwrt ]; then
   chmod 700 "$FSR_ETC"
@@ -757,9 +754,10 @@ for _dns_script in smartdns-sync.sh dns-lan.sh dnsmasq.sh; do
 done
 [ -x "$FSR_SCRIPTS/warp-country.sh" ] || die "Скрипт warp-country.sh не установлен."
 [ -x "$FSR_SCRIPTS/warp-probe.sh" ] || die "Скрипт warp-probe.sh не установлен."
+# Do not let a restrictive caller umask hide public files from uhttpd.
 cp -f "$SRC_DIR/www/index.html" "$SRC_DIR/www/assets.js" "$SRC_DIR/www/i18n.js" "$SRC_DIR/www/manifest.json" "$SRC_DIR/www/favicon.svg" "$FSR_WWW/"
 cp -f "$SRC_DIR/www/cgi-bin/api.cgi" "$FSR_WWW/cgi-bin/api.cgi"
-chmod 755 "$FSR_WWW/cgi-bin/api.cgi"
+fsr_panel_permissions "$FSR_WWW" || die "Не удалось установить права файлов панели."
 if [ "$FSR_PLATFORM" = openwrt ]; then
   cp -f "$SRC_DIR/etc/init.d/fsr.openwrt" "$FSR_INIT"
 else

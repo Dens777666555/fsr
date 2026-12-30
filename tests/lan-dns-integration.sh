@@ -198,6 +198,18 @@ for TEST_PLATFORM in keenetic_entware openwrt; do
   fsr_update_unlock
   active
   echo "PASS: $TEST_PLATFORM BusyBox installer handoff, ownership and A reply"
+  step="$TEST_PLATFORM DNS flock contention"
+  (
+    exec 9>>"$FSR_RUN/dns.flock"
+    flock -n 9
+    # Drop the inherited descriptor. A concurrent sync must fail before
+    # restarting the resolver, even if the owner directory is still absent.
+    if busybox sh "$sd" apply 9>&-; then exit 1; fi
+    [ ! -e "$FSR_RUN/dns.lock" ]
+    [ "$(cat "$FSR_RUN/smartdns.pid")" = "$starter" ]
+  )
+  active
+  echo "PASS: $step"
   for proto in +notcp +tcp; do
     [ "$(ask "$wan" 198.18.5.2 203.0.113.53 53 "$proto")" = 93.184.216.20 ]
     for host in 198.18.5.1 198.18.4.1; do

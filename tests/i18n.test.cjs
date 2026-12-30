@@ -71,6 +71,26 @@ test("Persian locale, saved choices and bidirectional values survive language ch
   }
 });
 
+test("external DNS diagnosis and badge do not infer a provider from the address", () => {
+  const ip = "10.0.2.3";
+  const label = "через " + ip + " (внешний DNS)";
+  assert.match(read("scripts/selfcheck.sh"), /через \$EXTERNAL_DNS_IP \(внешний DNS\)/);
+  assert.match(html, /id="sdMode-external"[^]*?data-i18n="externalBadge"/);
+  for (const data of [html, source]) {
+    assert.doesNotMatch(data.split("\n").filter(line => !line.includes("externalDesc")).join("\n"), /adguard/i);
+  }
+  const labels = ["Внешний", "External", "外部", "خارجي", "خارجی"];
+  for (const [index, lang] of languages.entries()) {
+    const p = load(lang);
+    assert.equal(p.t("externalBadge"), labels[index]);
+    assert.match(p.t("externalDesc"), /AdGuard Home/);
+    const result = p.check({id:"dns", detail:label});
+    assert.equal(result.detail, p.t("viaExternal", ip));
+    assert.equal(p.message("ошибка ответа (" + label + ")"), p.t("answerError", result.detail));
+    if (["ar", "fa"].includes(lang)) assert.ok(result.detail.includes("\u2068" + ip + "\u2069"));
+  }
+});
+
 test("offline script, installer, dictionary coverage and matching placeholders", () => {
   assert.match(html, /<script src="\/i18n\.js(?:\?[^"]*)?"><\/script>/);
   assert.doesNotMatch(html, /<(?:script|link)\b[^>]+(?:src|href)="(?:https?:)?\/\//i);

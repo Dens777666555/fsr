@@ -1814,7 +1814,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.7.5</span>
+        <span id="fsrVersion" dir="ltr">v0.7.6</span>
       </div>
       <div class="nav-cluster">
         <div class="rail-head">
@@ -2444,7 +2444,7 @@
           <div id="dnsForeign" class="sub-pill warn-txt" hidden role="status"></div>
           <div class="grid-3" style="font-size:12.5px;">
             <button type="button" id="sdMode-external" class="prof-card" onclick="selectSdnsMode('external')">
-              <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="externalDns">Внешний DNS</strong><span class="pill-mini ok-txt" style="background:var(--btn-green-bg);">AdGuard</span></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;"><strong data-i18n="dnsServer">DNS-сервер</strong><span class="pill-mini ok-txt" data-i18n="externalBadge" style="background:var(--btn-green-bg);">Внешний</span></div>
               <div class="muted" style="margin-top:5px;" data-i18n="externalDesc">Используется ваш внешний DNS-сервер в LAN (например, AdGuard Home). Не конфликтует с существующей сетью.</div>
             </button>
             <button type="button" id="sdMode-local" class="prof-card" onclick="selectSdnsMode('local')">
@@ -2464,8 +2464,8 @@
           <div id="extDnsNotice" class="sc-row warn hidden" style="padding:10px 14px;font-size:12.5px;line-height:1.45;">
             <span class="sc-ico warn">!</span>
             <div class="sc-body">
-              <div class="sc-name" data-i18n="externalActive">Активен внешний DNS (например, AdGuard Home)</div>
-              <div class="sc-what" style="font-size:12px;" data-i18n="externalWarning">FSR не меняет настройки внешнего AdGuard-сервера. Переключатели DoH, провайдера ИИ и категорий ниже применяются только при использовании локального SmartDNS на роутере.</div>
+              <div class="sc-name" data-i18n="externalActive">Активен внешний DNS</div>
+              <div class="sc-what" style="font-size:12px;" data-i18n="externalWarning">FSR не меняет настройки внешнего DNS. Переключатели DoH, провайдера ИИ и категорий ниже действуют только для локального SmartDNS на роутере.</div>
             </div>
           </div>
 
@@ -6389,7 +6389,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.7.5");
+        $("fsrVersion").textContent = "v" + (data.version || "0.7.6");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -6852,7 +6852,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.7.5") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.7.6") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
