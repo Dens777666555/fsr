@@ -1814,7 +1814,7 @@
           <path d="M12 15l6-3.5 6 3.5v6l-6-3.5v9L12 23Z" fill="currentColor"/>
         </svg>
         <strong>FSR</strong>
-        <span id="fsrVersion" dir="ltr">v0.7.7</span>
+        <span id="fsrVersion" dir="ltr">v0.7.8</span>
       </div>
       <div class="nav-cluster">
         <div class="rail-head">
@@ -2396,6 +2396,15 @@
                 <label for="edGeo"><strong><bdi>geo_exit.list</bdi></strong> · <span data-i18n="foreignTitle">Зарубежный выход (Opera поверх WARP)</span></label>
                 <p class="muted" id="edGeoHint" data-i18n="geoEditor">По одному домену в строке, без пути и https://. До 32 доменов. Удалите строку, чтобы убрать сайт из списка.</p>
                 <textarea id="edGeo" dir="ltr" class="preset-ed" aria-describedby="edGeoHint" spellcheck="false" disabled></textarea>
+                <p class="muted" style="margin-top:8px;" data-i18n="geoPresets">Популярные сервисы (1 клик — добавить или убрать весь набор)</p>
+                <div id="geoPresets" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+                  <button type="button" class="btn btn-sm" data-geo-preset="chatgpt" aria-pressed="false" disabled data-i18n="geoPresetChatGPT">ChatGPT</button>
+                  <button type="button" class="btn btn-sm" data-geo-preset="claude" aria-pressed="false" disabled data-i18n="geoPresetClaude">Claude</button>
+                  <button type="button" class="btn btn-sm" data-geo-preset="gemini" aria-pressed="false" disabled data-i18n="geoPresetGemini">Gemini / AI Studio</button>
+                  <button type="button" class="btn btn-sm" data-geo-preset="grok" aria-pressed="false" disabled data-i18n="geoPresetGrok">Grok</button>
+                  <button type="button" class="btn btn-sm" data-geo-preset="supercell" aria-pressed="false" disabled data-i18n="geoPresetSupercell">Supercell</button>
+                  <button type="button" class="btn btn-sm" data-geo-preset="spotify" aria-pressed="false" disabled data-i18n="geoPresetSpotify">Spotify</button>
+                </div>
                 <button type="button" class="btn btn-green" style="margin-top:8px;" id="saveGeo" data-act="save_geo" data-i18n="saveGeo" disabled>Сохранить geo_exit.list</button>
               </div>
             </div>
@@ -2549,6 +2558,7 @@
                 <button id="trBtn-awg" type="button" class="chip-btn" data-act="transport_mode" data-v1="awg" data-i18n="awgBackup" aria-describedby="awgInfo" disabled>Запасной AWG</button>
               </div>
               <button id="warpReconnect" class="btn btn-blue" data-act="warp_reconnect" data-i18n="reconnect">Переподключить WARP</button>
+              <button id="warpRegister" class="btn btn-green" data-act="warp_register" data-i18n="warpRegister" hidden>Зарегистрировать WARP</button>
             </div>
           </div>
           <div id="awgInfo" hidden>
@@ -2637,6 +2647,7 @@
                 <div id="operaHint" class="muted"></div>
                 <div class="warn-txt" id="operaDnsCache" role="status" hidden></div>
                 <div id="operaInstall" class="warn-txt" hidden></div>
+                <button type="button" class="btn btn-sm" id="sshCopyOpera" hidden data-i18n="sshCopy">Скопировать команду для SSH</button>
               </div>
               <button type="button" class="btn btn-sm" id="operaCount" data-act="edit_geo" data-i18n-title="editGeo" aria-controls="edGeo"></button>
               <button type="button" class="btn btn-sm exit-probe" data-act="probe_site" data-i18n="geoCheck">Проверить сайт</button>
@@ -2676,6 +2687,7 @@
                 <div class="exit-actions">
                   <span id="warpCliState" role="status"></span>
                   <button type="button" id="warpCliInstall" class="btn btn-sm" data-act="warp_cli_install" disabled hidden data-i18n="exitInstall">Установить warp-cli</button>
+                  <button type="button" class="btn btn-sm" id="sshCopyWarp" hidden data-i18n="sshCopy">Скопировать команду для SSH</button>
                 </div>
               </div>
               <fieldset id="warpExitModes" class="exit-modes" disabled>
@@ -4370,6 +4382,10 @@
         renderTraffic(data.d2k || {});
       }
 
+      function sshUpdaterCommand(kind) {
+        const base = isOpenWrt ? "sh /usr/share/fsr/scripts/updater.sh" : "sh /opt/share/fsr/scripts/updater.sh";
+        return base + " " + (kind === "warp" ? "warp-cli" : "opera");
+      }
       function setModCard(id, enabled, pillTxt, descTxt) {
         const card = $("mc-" + id);
         const btn = $("tg-" + id);
@@ -4382,6 +4398,12 @@
         btn.setAttribute("aria-checked", String(!!enabled));
         if (pillTxt != null) pill.textContent = pillTxt;
         if (descTxt != null) desc.textContent = descTxt;
+      }
+      let sshHintOpera = false;
+      let sshHintWarp = false;
+      function renderSshHint() {
+        const o = $("sshCopyOpera"); if (o) o.hidden = !sshHintOpera;
+        const w = $("sshCopyWarp"); if (w) w.hidden = !sshHintWarp;
       }
 
       function dnsName(mode) {
@@ -4642,6 +4664,7 @@
           const result = await apiPost(action, body);
           if (result?.ok !== true) {
             exitNotice = { key: result?.code ? exitError(result.code) : "connectionError", state: "error" };
+            if (action === "warp_cli_install") { sshHintWarp = true; renderSshHint(); }
             return;
           }
           const current = lastStatus.warp_exit ||= {};
@@ -4670,6 +4693,7 @@
           }
         } catch (_) {
           exitNotice = { key: "connectionError", state: "error" };
+          if (action === "warp_cli_install") { sshHintWarp = true; renderSshHint(); }
         } finally {
           transportBusy = "";
           renderWarpControls();
@@ -4697,6 +4721,7 @@
             const result = await apiPost("warp_cli_install", {});
             if (result?.ok !== true || result.installed !== true || result.verified !== true) {
               transportNotice = result?.code ? exitError(result.code) : "apiShaFailed";
+              sshHintWarp = true; renderSshHint();
               return;
             }
             (lastStatus.warp_exit ||= {}).installed = true;
@@ -4753,6 +4778,9 @@
         $("warpProbeCard").hidden = $("warpDonor").hidden = awg;
         if (awg && $("warpDonor").open) $("warpDonor").open = false;
         $("warpReconnect").disabled = external || locked;
+        const needRegister = u.owned === true && u.has_config !== true;
+        $("warpRegister").hidden = !needRegister;
+        $("warpRegister").disabled = locked;
         const caps = nodeTest && nodeTest.capabilities;
         let note = "";
         if (external) {
@@ -5036,6 +5064,7 @@
               const why = result && result.opera && ["start_failed", "port_busy", "region_preserved"].includes(result.code)
                 ? operaReason(result.opera) : "";
               if (!why) operaTask.error = result || {};
+              sshHintOpera = true; renderSshHint();
             } else toast(requestError(result));
             return;
           }
@@ -5061,7 +5090,7 @@
             if (action === "opera_install") operaVerified = result.verified;
           }
         } catch (_) {
-          if (isOpera) { operaTask.network = true; operaTask.error = {}; }
+          if (isOpera) { operaTask.network = true; operaTask.error = {}; sshHintOpera = true; renderSshHint(); }
           else toast(t("connectionError"));
         } finally {
           transportBusy = "";
@@ -5378,7 +5407,7 @@
       }
       document.addEventListener("visibilitychange", () => {
         syncSearchTimer();
-        if (!document.hidden) { poll(); schedulePoll(); }
+        if (!document.hidden) { poll(); schedulePoll(); maybeQuietHealth(); }
       });
 
       let lastExpertTab = "d2k", pendingExpert = null;
@@ -5965,6 +5994,15 @@
         if (r.ok) { toast(t("selectedProvider", id)); sdnsFormInit = false; poll(); }
       };
 
+      window.registerWarp = async function () {
+        const btn = $("warpRegister"); if (btn) btn.disabled = true;
+        try {
+          const r = await apiPost("warp_register");
+          toast(r.ok ? t("warpRegistered") : (requestError(r)));
+          setTimeout(poll, 2500);
+        } finally { if (btn) btn.disabled = false; }
+      };
+
       window.reconnectWarp = async function () {
         if (!confirm(t("askReconnect"))) return;
         const r = await apiPost("warp_reconnect");
@@ -6389,7 +6427,7 @@
       let updateBusy = false;
 
       function renderFsrStatus(data) {
-        $("fsrVersion").textContent = "v" + (data.version || "0.7.7");
+        $("fsrVersion").textContent = "v" + (data.version || "0.7.8");
         const result = $("fsrUpdateResult");
         const update = data.fsr_update || {};
         const version = typeof update.version === "string" ? update.version : "";
@@ -6852,7 +6890,7 @@
         const body = encodeURIComponent(
           t("issueIntro") + "\n\n" +
           t("issueDevice", sys.model || "—", sys.arch || "—", sys.profile || "—",
-            (lastStatus && lastStatus.version) || "0.7.7") + "\n\n" +
+            (lastStatus && lastStatus.version) || "0.7.8") + "\n\n" +
           t("issueFile") + "\n"
         );
         $("fsrIssueGhLink").href = "https://github.com/Dens777666555/fsr/issues/new?title=" + title + "&body=" + body;
@@ -7407,6 +7445,14 @@
         document.body.removeChild(ta);
       }
 
+      function maybeQuietHealth() {
+        if (document.hidden || healthFlight || disconnected) return;
+        const report = lastStatus?.last_selfcheck || lastSelfcheck;
+        if (!report) return requestHealth();
+        if (typeof report.epoch !== "number" || !Number.isFinite(report.epoch)) return requestHealth();
+        if (Date.now() - report.epoch * 1000 > 600000) requestHealth();
+      }
+
       function requestHealth() {
         if (healthFlight) return healthFlight;
         clearTimeout(healthTimer);
@@ -7569,6 +7615,55 @@
           renderCustomGroups(d.entries.custom);
         }
       }
+      const GEO_PRESETS = {
+        chatgpt: ["chatgpt.com", "openai.com", "auth.openai.com", "auth0.openai.com", "oaistatic.com", "oaiusercontent.com"],
+        claude: ["claude.ai", "claude.com", "anthropic.com"],
+        gemini: ["gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com", "notebooklm.google.com", "flow.google.com", "labs.google", "aisandbox-pa.googleapis.com", "aisandbox-pa-webchannel.clients6.google.com"],
+        grok: ["grok.com", "x.ai"],
+        supercell: ["store.supercell.com", "supercell.com", "id.supercell.com"],
+        spotify: ["spotify.com", "scdn.co"]
+      };
+      const GEO_PRESET_LIMIT = 30;
+      async function copySshCommand(event) {
+        const cmd = sshUpdaterCommand(event?.currentTarget?.id === "sshCopyWarp" ? "warp" : "opera");
+        try {
+          if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(cmd); toast(t("sshCopied")); return; }
+          throw new Error();
+        } catch (_) {
+          const ta = document.createElement("textarea"); ta.value = cmd; ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta); ta.select();
+          let ok = false; try { ok = document.execCommand("copy"); } catch (_) {}
+          ta.remove(); toast(ok ? t("sshCopied") : t("sshCopyFailed", cmd));
+        }
+      }
+      function geoLines() {
+        return [...new Set($("edGeo").value.split(/\r?\n/).map(s => s.trim().toLowerCase()).filter(Boolean))];
+      }
+      function renderGeoPresets() {
+        const lines = geoLines(), set = new Set(lines);
+        for (const btn of document.querySelectorAll("[data-geo-preset]")) {
+          const domains = GEO_PRESETS[btn.dataset.geoPreset] || [];
+          const active = domains.length > 0 && domains.every(d => set.has(d));
+          btn.setAttribute("aria-pressed", String(active));
+          btn.disabled = $("edGeo").disabled;
+          btn.classList.toggle("btn-green", active);
+        }
+      }
+      function toggleGeoPreset(key) {
+        const domains = GEO_PRESETS[key]; if (!domains || $("edGeo").disabled) return;
+        const lines = geoLines(), set = new Set(lines);
+        if (domains.every(d => set.has(d))) {
+          $("edGeo").value = lines.filter(d => !domains.includes(d)).join("\n");
+        } else {
+          const missing = domains.filter(d => !set.has(d));
+          if (lines.length + missing.length > GEO_PRESET_LIMIT) { toast(t("geoPresetLimit")); return; }
+          $("edGeo").value = [...lines, ...missing].join("\n");
+        }
+        renderGeoPresets();
+      }
+      document.querySelectorAll("[data-geo-preset]").forEach(btn => btn.addEventListener("click", () => toggleGeoPreset(btn.dataset.geoPreset)));
+      $("edGeo").addEventListener("input", renderGeoPresets);
+      for (const id of ["sshCopyOpera", "sshCopyWarp"]) $(id).addEventListener("click", copySshCommand);
       window.loadPresets = async function () {
         try {
           const r = await fetch("/cgi-bin/api.cgi?action=presets", { cache: "no-store" });
@@ -7580,6 +7675,7 @@
             const canEditGeo = typeof d.lists.geo_exit === "string";
             $("edGeo").value = canEditGeo ? d.lists.geo_exit : "";
             $("edGeo").disabled = $("saveGeo").disabled = !canEditGeo;
+            renderGeoPresets();
             renderPresetLists(d);
 
             presetsLoaded = true;
@@ -7736,6 +7832,8 @@
           if (!btn.disabled && ["auto", "h3", "h2", "awg"].includes(v1)) window.setUsqueTransport(v1);
         } else if (act === "warp_reconnect") {
           if (!btn.disabled) window.reconnectWarp();
+        } else if (act === "warp_register") {
+          if (!btn.disabled) window.registerWarp();
         } else if (Object.hasOwn(exitTasks, act)) {
           if (!btn.disabled) exitAction(act);
         } else if (act === "warp_apply_pick") {
@@ -7867,6 +7965,7 @@
       initWinter();
 
       poll().then(() => {
+        maybeQuietHealth();
         try {
           const params = new URLSearchParams(window.location.search);
           let armTok = params.get("confirm_arm");

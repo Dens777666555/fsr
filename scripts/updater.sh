@@ -276,9 +276,23 @@ fsr_update_checkpoint() {
   UPD_CHECKPOINT="$(fsr_auto_checkpoint "$1")" && [ -n "$UPD_CHECKPOINT" ]
 }
 
+# fsr_curl is defined in scripts/lib.sh (sourced before this file).
+
 fsr_update_download() {
-  curl -q -fsSL --proto '=https' --proto-redir '=https' --max-filesize "$2" \
-    -m "$3" -H 'User-Agent: FSR-Router' -o "$UPD_WORK/$1" "$UPD_URL/$1" 2>/dev/null &&
+  # $3 (legacy hard timeout) is intentionally ignored: --speed-time
+  # replaces --max-time so slow-but-progressing downloads complete.
+  # On direct failure, retry once via the WARP interface when it is up.
+  # Verification (fsr_update_verify) still runs on the retried file.
+  if fsr_curl --max-filesize "$2" -H 'User-Agent: FSR-Router' \
+      -o "$UPD_WORK/$1" "$UPD_URL/$1" &&
+     [ -s "$UPD_WORK/$1" ] && [ -f "$UPD_WORK/$1" ]; then
+    return 0
+  fi
+  case "${USQUE_IFACE:-}" in ''|-*|*[!A-Za-z0-9_.-]*) return 1 ;; esac
+  [ "${#USQUE_IFACE}" -le 15 ] || return 1
+  fsr_warp_link_up "$USQUE_IFACE" || return 1
+  fsr_curl --interface "$USQUE_IFACE" --max-filesize "$2" -H 'User-Agent: FSR-Router' \
+    -o "$UPD_WORK/$1" "$UPD_URL/$1" &&
     [ -s "$UPD_WORK/$1" ] && [ -f "$UPD_WORK/$1" ]
 }
 

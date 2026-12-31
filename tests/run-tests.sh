@@ -2052,5 +2052,64 @@ if (
   grep -Fq 'domain-rules /example.com/ -no-cache -no-serve-expired' "$ROOT_DIR/scripts/smartdns-sync.sh"
 ); then ok "dns_serial stale lock recovery and uncached SmartDNS healthcheck rule"; else fail "dns_serial stale lock recovery"; fi
 
+# Keenetic resume: owned mode accepts only FSR entries with a valid initial.
+if (
+  FSR_ETC="$TMP_TEST/keenetic-etc"; FSR_CONF="$FSR_ETC/fsr.conf"
+  FSR_PRESETS="$FSR_ETC/presets"; FSR_USQUE_DIR="$FSR_ETC/usque"; FSR_BACKUP="$FSR_ETC/backup"
+  mkdir -p "$FSR_PRESETS" "$FSR_USQUE_DIR" "$FSR_BACKUP/initial"
+  printf 'valid\n' > "$FSR_BACKUP/initial/fsr.conf"
+  touch "$FSR_ETC/usque.owned" "$FSR_ETC/adopt" "$FSR_ETC/smartdns.conf"
+  sed -n '/^fsr_incomplete_check() (/,/^)/p' "$ROOT_DIR/install.sh" > "$TMP_TEST/incomplete.sh"
+  . "$TMP_TEST/incomplete.sh"
+  fsr_snapshot_valid() { [ -s "$1/fsr.conf" ]; }
+  fsr_incomplete_check owned || exit 1
+  if fsr_incomplete_check initial; then exit 1; fi
+  printf 'foreign\n' > "$FSR_ETC/foreign"
+  if fsr_incomplete_check owned; then exit 1; fi
+  rm "$FSR_ETC/foreign"
+  ln -s /tmp/foreign "$FSR_ETC/link"
+  if fsr_incomplete_check owned; then exit 1; fi
+  rm "$FSR_ETC/link"
+  : > "$FSR_BACKUP/initial/fsr.conf"
+  if fsr_incomplete_check owned; then exit 1; fi
+); then ok "Keenetic owned resume accepts only FSR entries with valid initial"; else fail "Keenetic owned resume"; fi
+
+# fsr_dns_tcp_query: 2-byte length prefix must match the wire packet for domains of different lengths.
+if (
+  FSR_RUN="$TMP_TEST/dns-tcp-len"; mkdir -p "$FSR_RUN" || exit 1
+  socat() { :; }
+  fsr_dns_run() {
+    cat > "$FSR_RUN/captured"
+    printf '\000\055FS\201\200\000\001\000\001\000\000\000\000\007example\003com\000\000\001\000\001\300\014\000\001\000\001\000\000\000\074\000\004\135\270\330\042'
+  }
+  for dom in ya.ru openai.com aistudio.google.com; do
+    out="$(fsr_dns_tcp_query 127.0.0.1 5354 "$dom")" || exit 1
+    [ "$out" = "93.184.216.34" ] || exit 1
+    [ -s "$FSR_RUN/captured" ] || exit 1
+    if command -v hexdump >/dev/null 2>&1; then
+      set -- $(hexdump -v -e '1/1 "%u "' "$FSR_RUN/captured")
+    else
+      set -- $(od -An -v -tu1 "$FSR_RUN/captured")
+    fi
+    declared=$(( $1 * 256 + $2 ))
+    total=$(wc -c < "$FSR_RUN/captured" | tr -d ' ')
+    [ "$total" -eq $((declared + 2)) ] || exit 1
+    expected=17; rest=$dom
+    while [ -n "$rest" ]; do label=${rest%%.*}; expected=$((expected + 1 + ${#label})); [ "$rest" = "$label" ] && break; rest=${rest#*.}; done
+    [ "$declared" -eq "$expected" ] || exit 1
+  done
+); then ok "fsr_dns_tcp_query 2-byte length matches packet for ya.ru, openai.com, aistudio.google.com"; else fail "fsr_dns_tcp_query length"; fi
+
+# test_ai_providers must use the valid RFC 8484 DoH query for openai.com A.
+if grep -Fq 'dns=AAABAAABAAAAAAAABm9wZW5haQNjb20AAAEAAQ' "$ROOT_DIR/www/cgi-bin/api.cgi" &&
+   sed -n '/^  test_ai_providers)/,/^  rec_ignore)/p' "$ROOT_DIR/www/cgi-bin/api.cgi" | grep -Fq 'AAABAAABAAAAAAAABm9wZW5haQNjb20AAAEAAQ'; then
+  ok "test_ai_providers uses valid RFC 8484 DoH query AAABAAABAAAAAAAABm9wZW5haQNjb20AAAEAAQ"
+else fail "test_ai_providers DoH query"; fi
+
+# warp_register must be in the DEFER_HEADERS=1 (deferred headers) action list.
+if awk '/^case "\$ACTION" in/{inblk=1; buf=""; next} inblk && /^esac$/{if (buf ~ /warp_register/ && buf ~ /DEFER_HEADERS=0/) {ok=1; exit 0} inblk=0} inblk{buf=buf" "$0} END{exit (ok ? 0 : 1)}' "$ROOT_DIR/www/cgi-bin/api.cgi"; then
+  ok "warp_register is in DEFER_HEADERS=1 deferred-headers list"
+else fail "warp_register DEFER_HEADERS"; fi
+
 printf '\n=== Test Summary: %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

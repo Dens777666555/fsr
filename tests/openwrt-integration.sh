@@ -63,7 +63,7 @@ timeout() {
 }
 curl() (
   case "$*" in
-    '-q --proto =https --proto-redir =https '*'/dns-query?name=openai.com&type=A')
+    '-q --proto =https --proto-redir =https '*'/dns-query?dns=AAABAAABAAAAAAAABm9wZW5haQNjb20AAAEAAQ')
       printf '200 0.01'; exit 0 ;;
     *'--proto =http,https --proto-redir =http,https '*'https://example.org') ;;
     *'--proto =http,https --proto-redir =http,https '*'https://store.supercell.com/brawlstars')

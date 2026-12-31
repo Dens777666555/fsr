@@ -336,7 +336,7 @@ fsr_opera_stop() {
   fsr_hev_stop || return 6
   fsr_opera_listener_stop || return 6
   fsr_opera_service_clear || return 6
-  rm -f "$FSR_RUN/opera-endpoint" || return 6
+  rm -f "$FSR_RUN/opera-endpoint" "$FSR_RUN/opera-failopen" "$FSR_RUN/opera-fails" || return 6
 }
 
 # Route only verified SOCKS + HEV pairs. A plain listener is never a route.
@@ -562,7 +562,7 @@ fsr_opera_main() {
   _old_via="$OPERA_VIA_WARP"
   _was_iface="$(fsr_route_iface)"
   case "$1" in
-    start) _want=1; _region="${2:-$OPERA_REGION}" ;;
+    start) rm -f "$FSR_RUN/opera-failopen" "$FSR_RUN/opera-fails"; _want=1; _region="${2:-$OPERA_REGION}" ;;
     stop) fsr_opera_stop && fsr_opera_select; return $? ;;
     recover)
       # Never stop a manual instance, even if a stale flag survived reboot.
@@ -578,8 +578,9 @@ fsr_opera_main() {
       if fsr_opera_owned && ! fsr_opera_auto_owned; then return 0; fi
       _want=0; _region="$OPERA_REGION" ;;
     apply) _want="$OPERA_ENABLED"; _region="$OPERA_REGION" ;;
-    configure) _want="${2:-}"; _region="${3:-}"; _auto="${4:-$_auto}"; _scope="${5-$_scope}" ;;
+    configure) rm -f "$FSR_RUN/opera-failopen" "$FSR_RUN/opera-fails"; _want="${2:-}"; _region="${3:-}"; _auto="${4:-$_auto}"; _scope="${5-$_scope}" ;;
     geo-add)
+      rm -f "$FSR_RUN/opera-failopen" "$FSR_RUN/opera-fails"
       [ -n "${2:-}" ] && [ "$#" = 2 ] || return 2
       fsr_opera_warp_src >/dev/null || return 10
       fsr_hev_binary || return 11

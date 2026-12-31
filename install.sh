@@ -223,9 +223,10 @@ install_deps() {
 # Inspect /etc/fsr during an incomplete install (before fsr.conf exists).
 # Mode "initial": before .installed exists — only empty /etc/fsr or /etc/fsr/backup
 #   (empty or containing a valid initial snapshot).
-# Mode "owned": .installed ("FSR OpenWrt") already exists, e.g. interrupted after
-#   creating presets/ or usque/ before fsr.conf was written — only known FSR entries,
-#   never symlinks or foreign files.
+# Mode "owned": .installed ("FSR OpenWrt") already exists, or on Keenetic a
+#   valid initial snapshot exists, e.g. interrupted after creating presets/ or
+#   usque/ before fsr.conf was written — only known FSR entries, never
+#   symlinks or foreign files.
 # Prints a short human-readable reason on failure and exits 1 without deleting anything.
 fsr_incomplete_check() (
   set +f
@@ -578,7 +579,16 @@ if [ "$PANEL_UPDATE" = 0 ]; then
     echo "[FSR] Резервная копия S97usque и fsr.conf сохранена в $TAKEOVER_BACKUP"
   elif [ "$NEW_CONF" = 1 ]; then
     if [ "$FSR_PLATFORM" = openwrt ]; then check_incomplete_etc; fi
-    if [ -d "$FSR_BACKUP/initial" ] &&
+    if [ -d "$FSR_BACKUP/initial" ] && [ "$FSR_PLATFORM" = keenetic_entware ]; then
+      # Keenetic has no .installed marker: an interrupted install may have
+      # already created backup/, presets/, usque/ and FSR marker files.
+      # Preserve a valid initial snapshot only when $FSR_ETC contains
+      # nothing but those own entries (fsr_incomplete_check owned).
+      if ! _etc_reason="$(fsr_incomplete_check owned)"; then
+        die "Путь уже занят: $FSR_ETC ($_etc_reason). Ничего не удалено; проверьте каталог вручную."
+      fi
+      echo "[FSR] Найдена исправная исходная копия (initial) от незавершённой установки — сохраняю и продолжаю."
+    elif [ -d "$FSR_BACKUP/initial" ] &&
        { [ "$FSR_PLATFORM" = openwrt ] || fsr_incomplete_check initial >/dev/null; }; then
       echo "[FSR] Найдена исправная исходная копия (initial) от незавершённой установки — сохраняю и продолжаю."
     else
@@ -673,7 +683,7 @@ install_usque() {
     USQ_API_URL="https://api.github.com/repos/Diniboy1123/usque/releases/latest"
     [ -n "${USQUE_VERSION:-}" ] && USQ_API_URL="https://api.github.com/repos/Diniboy1123/usque/releases/tags/${USQUE_VERSION}"
     echo "      Загружаю Diniboy1123/usque ($ARCH) с обязательной проверкой SHA-256..."
-    REL_JSON="$(curl -q -fsSL --proto '=https' --proto-redir '=https' -H 'User-Agent: FSR-Installer' "$USQ_API_URL" 2>/dev/null || true)"
+    REL_JSON="$(fsr_curl -H 'User-Agent: FSR-Installer' "$USQ_API_URL" 2>/dev/null || true)"
     USQUE_NAME="$(printf '%s' "$REL_JSON" | jq -r --arg a "$ARCH" '.assets[] | select(.name | endswith("_linux_" + $a + ".zip")) | .name' | head -n 1 || true)"
     USQUE_URL="$(printf '%s' "$REL_JSON" | jq -r --arg n "$USQUE_NAME" '.assets[] | select(.name == $n) | .browser_download_url' | head -n 1 || true)"
     SUMS_URL="$(printf '%s' "$REL_JSON" | jq -r '.assets[] | select(.name == "checksums.txt") | .browser_download_url' | head -n 1 || true)"
@@ -693,12 +703,12 @@ install_usque() {
       TMP_U="$(mktemp -d "$FSR_RUN/usque-dl.XXXXXX" 2>/dev/null || printf '%s/usque-dl.%s' "$FSR_RUN" "$$")"
       mkdir -p "$TMP_U"
       chmod 700 "$TMP_U"
-      curl -q -fsSL --proto '=https' --proto-redir '=https' "$USQUE_URL" -o "$TMP_U/$USQUE_NAME"
+      fsr_curl "$USQUE_URL" -o "$TMP_U/$USQUE_NAME"
 
       # Fail-closed SHA-256 verification against official release checksums.txt
       SHA_OK=0
       if [ -n "$SUMS_URL" ] && command -v sha256sum >/dev/null 2>&1; then
-        if curl -q -fsSL --proto '=https' --proto-redir '=https' "$SUMS_URL" -o "$TMP_U/checksums.txt" 2>/dev/null; then
+        if fsr_curl "$SUMS_URL" -o "$TMP_U/checksums.txt" 2>/dev/null; then
           EXP_SHA="$(awk -v fn="$USQUE_NAME" '$2 == fn || $2 == "*" fn { print $1; exit }' "$TMP_U/checksums.txt")"
           ACT_SHA="$(sha256sum "$TMP_U/$USQUE_NAME" | awk '{print $1}')"
           if [ -n "$EXP_SHA" ] && [ "$EXP_SHA" = "$ACT_SHA" ]; then
@@ -746,7 +756,8 @@ install_usque() {
   mkdir -p "$FSR_USQUE_DIR"
   chmod 700 "$FSR_USQUE_DIR" 2>/dev/null || true
   if [ -x "$FSR_USQUE_BIN" ] && [ ! -f "$FSR_USQUE_DIR/config.json" ]; then
-    echo "      Регистрирую бесплатный профиль Cloudflare WARP MASQUE (до 25 сек)..."
+    echo "      Регистрирую бесплатный профиль Cloudflare WARP MASQUE (до 25 сек, до 2 попыток)..."
+    for _attempt in 1 2; do
     (
       umask 077
       cd "$FSR_USQUE_DIR" || exit 1
@@ -771,6 +782,9 @@ install_usque() {
       elif [ "$_reg_rc" = 132 ]; then echo "SIGILL" >> "$_reg"
       elif [ "$_reg_rc" != 0 ]; then echo "Failed to register" >> "$_reg"; fi
     )
+      [ -f "$FSR_USQUE_DIR/config.json" ] && break
+      [ "$_attempt" = 1 ] && sleep 3
+    done
     if [ -f "$FSR_USQUE_DIR/config.json" ]; then
       chmod 600 "$FSR_USQUE_DIR/config.json" 2>/dev/null || true
       echo "      Профиль WARP успешно зарегистрирован."

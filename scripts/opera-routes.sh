@@ -282,6 +282,15 @@ fsr_geo_addresses() (
   done
 )
 
+# QUIC (UDP 443) bypasses the TCP-only Opera proxy. Only when opera0 is
+# up in geo mode may LAN clients be forced onto TCP for the currently
+# resolved geo addresses; routes-sync installs a reversible drop for
+# exactly these addresses and removes it when Opera stops.
+fsr_quic_block_addresses() (
+  [ -s "$FSR_RUN/geo-resolved" ] && [ ! -L "$FSR_RUN/geo-resolved" ] || exit 0
+  fsr_geo_addresses
+)
+
 # Check the live default, bound-probe rule and *owned* LAN lookups. Map
 # results back to names, never exposing resolved addresses in the status.
 fsr_geo_live() (

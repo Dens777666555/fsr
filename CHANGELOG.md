@@ -1,5 +1,14 @@
 # История изменений (Changelog)
 
+## [0.7.8] - 2026-12-31
+
+- **Установка и скачивание на медленных каналах.** В `get.sh`, `install.sh` и `scripts/updater.sh` убран жёсткий `--max-time` для архивов релиза и `usque`; вместо него добавлен общий `fsr_curl` (`--connect-timeout 15 --speed-time 30 --speed-limit 1024 --retry 2`, прогресс-бар в терминале). `updater.sh` при сбое прямого скачивания `opera-proxy` / `warp-cli` автоматически повторяет попытку через активный туннель WARP. На Keenetic повторный запуск после обрыва установки безопасно продолжает работу с сохранением `backup/initial`.
+- **WARP и регистрация из панели.** Если `usque` установлен, но не зарегистрирован при установке (таймаут API Cloudflare), в панели появляется кнопка «Зарегистрировать WARP» (`warp_register` в `DEFER_HEADERS=1`, с использованием локального Opera Proxy при его работе). При сбое установки Opera / `warp-cli` из панели появляется кнопка копирования готовой SSH-команды.
+- **Opera Proxy, сторожок Fail-Open и блокировка QUIC.** В `usque-watchdog.sh` и `routes-sync.sh` добавлена проверка реального HTTPS-выхода `opera0` (`fsr_opera_egress_ok`): при 2 сбоях подряд сторожок переводит Opera в Fail-Open (снимает правила приоритета `1495` и блокировку QUIC, чтобы трафик не зависал и уходил в живой WARP `1500` / WAN), мягко перезапускает Opera и автоматически возвращает маршруты после восстановления. В `routes-sync.sh` и `opera-routes.sh` добавлена автоматическая обратимая блокировка UDP 443 (QUIC) к адресам из `geo_exit.list` (`iptables` и `nftables`), чтобы Chrome не обходил TCP-туннель Opera. В редактор `geo_exit.list` добавлены пресеты популярных сервисов в 1 клик (ChatGPT, Claude, Gemini / AI Studio / Google Flow, Grok, Supercell, Spotify) на всех пяти языках.
+- **SmartDNS и проверка сайтов.** Тумблер SmartDNS переводит режим из `standby`/`system` сразу в `local`. `test_ai_providers` использует валидный RFC 8484 DoH-запрос (`openai.com`, тип A), устраняя ложные `HTTP 400`. `site_dns_ipv4` и `fsr_dns_tcp_query` поддерживают Entware BusyBox 1.38 `nslookup` без `-port=` и строят корректный TCP DNS-запрос для доменов любой длины.
+- **Здоровье сети.** `scripts/selfcheck.sh` добавляет метку `epoch`, а панель при открытии и возврате во вкладку тихо обновляет статус «Здоровье сети», если отчёт отсутствует или старше 10 минут.
+- **Документация и тесты.** Синхронизирована версия `0.7.8` во всех пяти `README*.md`, `SECURITY.md`, `tools/warp-cli/README.md` и шаблоне issue; добавлены тесты на `fsr_dns_tcp_query`, RFC 8484 DoH, `warp_register`, `updater.sh` fallback и восстановление установки на Keenetic.
+
 ## [0.7.7] - 2026-12-30
 
 - **MIPS без FPU.** Для `mipsle` и `mips` FSR собирает usque v5.0.0 с `GOMIPS=softfloat`. Установщик и обновление проверяют SHA-256, ABI и запуск, в том числе при замене управляемой сборки с ошибкой `Illegal instruction` (132). На ARM сохраняются официальные ZIP.

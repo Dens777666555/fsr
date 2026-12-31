@@ -127,9 +127,15 @@ fetch_url() {
   url="$1"
   out="$2"
   if command -v curl >/dev/null 2>&1; then
-    curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 -o "$out" "$url"
+    # No hard --max-time: --speed-time cuts only a stall (<1 KiB/s for
+    # 30 s); a slow link finishes. Progress (-#) only on a terminal.
+    if [ -t 1 ]; then
+      curl -q -fL -# --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-time 30 --speed-limit 1024 --retry 2 -o "$out" "$url"
+    else
+      curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-time 30 --speed-limit 1024 --retry 2 -o "$out" "$url"
+    fi
   elif command -v wget >/dev/null 2>&1; then
-    wget -q -T 30 -O "$out" "$url"
+    wget -q -T 30 --tries=2 -O "$out" "$url"
   else
     die "Нужен curl или wget для загрузки релиза."
   fi

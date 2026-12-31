@@ -57,7 +57,9 @@ case "${FSR_OPERA_WARP:-}" in 0|1) OPERA_VIA_WARP="$FSR_OPERA_WARP" ;; esac
 DUAL=0
 USE_OPERA=0
 if [ "$EVENT" != down ]; then
-  if [ "$IFACE" = opera0 ] || { [ "$#" -lt 2 ] && { [ "$CURRENT" = opera0 ] || [ "$OPERA_ENABLED" = 1 ] || fsr_opera_split; }; }; then
+  if [ -f "$FSR_RUN/opera-failopen" ]; then
+    IFACE="$WARP"
+  elif [ "$IFACE" = opera0 ] || { [ "$#" -lt 2 ] && { [ "$CURRENT" = opera0 ] || [ "$OPERA_ENABLED" = 1 ] || fsr_opera_split; }; }; then
     if fsr_opera_tun_up; then
       USE_OPERA=1
       IFACE=opera0
@@ -81,6 +83,7 @@ if [ "$EVENT" != down ]; then
 fi
 LAN="${LAN_IFACE:-$FSR_LAN_DEFAULT}"
 LAN_NET="${LAN_SUBNET:-$(fsr_detect_lan_subnet "$LAN")}"
+QUIC_ADDRESSES=""
 
 # fw4 remains authoritative. Never flush the ruleset or edit inet fw4.
 # Rebuild our own table in one nft transaction, refusing a name collision.
@@ -106,6 +109,12 @@ nft_up() {
     printf '%s\n' "$_delete" 'create table inet fsr_masque'
     echo 'add chain inet fsr_masque fsr_forward { type filter hook forward priority -5; policy accept; }'
     echo 'add chain inet fsr_masque fsr_nat { type nat hook postrouting priority srcnat - 1; policy accept; }'
+    # QUIC bypass block first: drop UDP 443 to geo-resolved addresses so
+    # Chrome falls back to TCP via opera0. Rebuilt with the table, so
+    # nft_down / a rebuild without QUIC_ADDRESSES removes it cleanly.
+    for _quic_addr in $QUIC_ADDRESSES; do
+      printf 'add rule inet fsr_masque fsr_forward meta nfproto ipv4 iifname "%s" udp dport 443 ip daddr %s counter drop comment "fsr-quic-block"\n' "$LAN" "$_quic_addr"
+    done
     set -- "$IFACE"
     if [ "$DUAL" = 1 ]; then set -- "$@" opera0; fi
     for _fw_iface do
@@ -143,8 +152,40 @@ fw_has_usque_forward() {
 
 fw_up() {
   if [ "$FSR_PLATFORM" = openwrt ]; then nft_up; return $?; fi
+  quic_block_up || return 1
   fw_up_iptables || return 1
   if [ "$DUAL" = 1 ]; then (IFACE=opera0; fw_up_iptables); fi
+}
+
+# Reversible QUIC block for iptables: ledger records only successful
+# inserts, so fw_down removes exactly what was added, even if the
+# geo cache has since changed or Opera has stopped.
+quic_block_up() {
+  _qled="$FSR_RUN/quic-block.applied"
+  # Clear stale rules from previous sync before applying new set (also when empty).
+  quic_block_down || return 1
+  [ -n "$QUIC_ADDRESSES" ] || return 0
+  (umask 077; [ -f "$_qled" ] || : > "$_qled") || return 1
+  for _qa in $QUIC_ADDRESSES; do
+    fsr_valid_ipv4_or_cidr "$_qa" || return 1
+    if ! iptables -C FORWARD -i "$LAN" -p udp --dport 443 -d "$_qa" -m comment --comment "fsr-quic-block" -j DROP 2>/dev/null; then
+      iptables -I FORWARD 1 -i "$LAN" -p udp --dport 443 -d "$_qa" -m comment --comment "fsr-quic-block" -j DROP 2>/dev/null || return 1
+    fi
+    grep -Fxq "$_qa" "$_qled" 2>/dev/null || printf '%s\n' "$_qa" >> "$_qled" || return 1
+  done
+}
+
+quic_block_down() {
+  _qled="$FSR_RUN/quic-block.applied"
+  [ ! -L "$_qled" ] || return 1
+  [ -e "$_qled" ] || return 0
+  [ -f "$_qled" ] && [ -r "$_qled" ] || return 1
+  while read -r _qa; do
+    [ -n "$_qa" ] || continue
+    fsr_valid_ipv4_or_cidr "$_qa" || return 1
+    delete_fw_rule FORWARD filter -i "$LAN" -p udp --dport 443 -d "$_qa" -m comment --comment fsr-quic-block -j DROP || return 1
+  done < "$_qled"
+  rm -f "$_qled"
 }
 
 fw_up_iptables() {
@@ -177,6 +218,7 @@ delete_fw_rule() {
 
 fw_down_fsr_only() {
   if [ "$FSR_PLATFORM" = openwrt ]; then nft_down; return $?; fi
+  quic_block_down || return 1
   delete_fw_rule FORWARD filter -i "$LAN" -o "$IFACE" -m comment --comment fsr-masque -j ACCEPT &&
     delete_fw_rule FORWARD filter -i "$IFACE" -o "$LAN" -m state --state RELATED,ESTABLISHED -m comment --comment fsr-masque -j ACCEPT &&
     delete_fw_rule FORWARD mangle -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240 -m comment --comment fsr-masque &&
@@ -331,6 +373,10 @@ sync_up() {
     # Read the merged last-good answers before touching the old rules.
     # Reapply all current address and endpoint exclusions on every sync.
     fsr_geo_refresh && GEO_ADDRESSES="$(fsr_geo_addresses)" || return 1
+    # Only geo mode with opera0 up: block QUIC to the resolved addresses.
+    if [ "${FSR_OPERA_SCOPE:-$OPERA_SCOPE}" = geo ] && fsr_opera_tun_up; then
+      QUIC_ADDRESSES="$(fsr_quic_block_addresses)" || return 1
+    fi
   fi
   if [ "$CURRENT" != "$IFACE" ] || { [ "$DUAL" = 0 ] && fsr_opera_split; }; then
     # Use the old interface to delete only our own exact firewall entries.
@@ -402,7 +448,12 @@ case "${1:-up}" in
     fsr_log "routes-sync: removed FSR routes via $IFACE from table $TABLE"
     ;;
   fw)
-    if [ "$IFACE" = "$CURRENT" ] && iface_is_up; then fw_up; fi
+    if [ "$IFACE" = "$CURRENT" ] && iface_is_up; then
+      if fsr_opera_tun_up && [ "${FSR_OPERA_SCOPE:-$OPERA_SCOPE}" = geo ]; then
+        QUIC_ADDRESSES="$(fsr_quic_block_addresses)" || exit 1
+      fi
+      fw_up
+    fi
     ;;
   *)
     echo "Usage: $0 {up|sync|down|fw} [$WARP|opera0]"
