@@ -2086,7 +2086,11 @@ if (
     out="$(fsr_dns_tcp_query 127.0.0.1 5354 "$dom")" || exit 1
     [ "$out" = "93.184.216.34" ] || exit 1
     [ -s "$FSR_RUN/captured" ] || exit 1
-    set -- $(od -An -tu1 -N2 "$FSR_RUN/captured" | tr -s ' ' '\n' | grep -v '^$')
+    if command -v hexdump >/dev/null 2>&1; then
+      set -- $(hexdump -v -e '1/1 "%u "' "$FSR_RUN/captured")
+    else
+      set -- $(od -An -v -tu1 "$FSR_RUN/captured")
+    fi
     declared=$(( $1 * 256 + $2 ))
     total=$(wc -c < "$FSR_RUN/captured" | tr -d ' ')
     [ "$total" -eq $((declared + 2)) ] || exit 1

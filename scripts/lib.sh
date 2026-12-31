@@ -741,16 +741,17 @@ fsr_dns_tcp_query() (
   # waiting for SmartDNS's idle TCP keepalive. Hold stdin open for 2s.
   {
     # ID "FS", recursion desired, one question, IN A.
+    # Pass NUL bytes as numeric %c args: BusyBox awk truncates format strings at \000.
     awk -v d="$_dom" 'BEGIN {
       n=split(d, p, ".")
       wire=1
       for (i=1; i<=n; i++) wire+=1+length(p[i])
       len=12+wire+4
-      printf "%c%cFS\001\000\000\001\000\000\000\000\000\000", int(len/256), len%256
+      printf "%c%cFS%c%c%c%c%c%c%c%c%c%c", int(len/256), len%256, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0
       for (i=1; i<=n; i++) {
         printf "%c%s", length(p[i]), p[i]
       }
-      printf "\000\000\001\000\001"
+      printf "%c%c%c%c%c", 0, 0, 1, 0, 1
     }'
     [ "$1" = socat ] || sleep 2
   } | (ulimit -f 4; fsr_dns_run "$@") > "$reply" 2>/dev/null || exit 1
