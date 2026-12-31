@@ -1025,7 +1025,7 @@ fsr_stop_pid() (
 # Runtime flags and probe candidates are private, atomic and never sourced.
 fsr_warp_state() (
   umask 077
-  case "$1" in awg-failed|warp-exit-failed|usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-endpoint|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
+  case "$1" in awg-failed|warp-exit-failed|usque-fails|usque-failopen|usque-mode|usque-sni|usque-candidate|usque-probe-time|opera-auto|opera-endpoint|opera-fails|opera-failopen|opera-last.log|opera-last-reason|active-tunnel) ;; *) exit 1 ;; esac
   [ ! -d "$FSR_RUN/$1" ] || exit 1
   tmp="$(mktemp "$FSR_RUN/$1.XXXXXX")" || exit 1
   trap 'rm -f "$tmp"' 0
