@@ -764,7 +764,7 @@ fsr_dns_tcp_query() (
       while (1) {
         if (p>n) exit 1
         if (b[p]==0) {p++; return}
-        if (b[p]>=192) {p+=2; return}
+        if (b[p]==192 && b[p+1]==12) {p+=2; return}
         if (b[p]>63) exit 1
         p+=b[p]+1
       }

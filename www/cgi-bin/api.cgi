@@ -1066,7 +1066,7 @@ apply_list_routes() {
 # has no -port=, so its usage error must fall through to TCP, not fail.
 site_dns_ipv4() (
   _dom="$1"; _srv="$2"; _max="$3"
-  if [ "$_srv" = 127.0.0.1 ]; then
+  if [ "$_srv" = 127.0.0.1 ] && [ "${SMARTDNS_MODE:-}" = local ] && [ "${MOD_SMARTDNS:-0}" = 1 ]; then
     _port="$(fsr_smartdns_port)"
     if command -v dig >/dev/null 2>&1; then
       _dig="$(fsr_dns_run dig -r @127.0.0.1 -p "$_port" +tries=1 +time=2 +short "$_dom." A 2>/dev/null)" || _dig=""

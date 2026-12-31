@@ -2103,7 +2103,7 @@ if grep -Fq 'dns=AAABAAABAAAAAAAABm9wZW5haQNjb20AAAEAAQ' "$ROOT_DIR/www/cgi-bin/
 else fail "test_ai_providers DoH query"; fi
 
 # warp_register must be in the DEFER_HEADERS=1 (deferred headers) action list.
-if awk '/^case "\$ACTION" in/{inblk=1; buf=""; next} inblk && /^esac$/{if (buf ~ /warp_register/ && buf ~ /DEFER_HEADERS=0/) exit 0; inblk=0} inblk{buf=buf" "$0} END{exit 1}' "$ROOT_DIR/www/cgi-bin/api.cgi"; then
+if awk '/^case "\$ACTION" in/{inblk=1; buf=""; next} inblk && /^esac$/{if (buf ~ /warp_register/ && buf ~ /DEFER_HEADERS=0/) {ok=1; exit 0} inblk=0} inblk{buf=buf" "$0} END{exit (ok ? 0 : 1)}' "$ROOT_DIR/www/cgi-bin/api.cgi"; then
   ok "warp_register is in DEFER_HEADERS=1 deferred-headers list"
 else fail "warp_register DEFER_HEADERS"; fi
 

@@ -283,7 +283,7 @@ fsr_log "selfcheck: ${_p_ok} ok / ${_p_warn} warn / ${_p_fail} fail"
 
 _ts="$(date '+%H:%M:%S' 2>/dev/null || echo '00:00:00')"
 _epoch="$(date +%s 2>/dev/null || echo 0)"
-_json_out="$(jq -Rs --arg ts "$_ts" --argjson epoch "$_epoch" --argjson rules "${rules_cnt:-0}" '
+_json_out="$(jq -Rs --arg ts "$_ts" --argjson epoch "${_epoch:-0}" --argjson rules "${rules_cnt:-0}" '
   split("\n")
   | map(select(length > 0) | split("\t") | {id: .[0], status: .[1], title: .[2], detail: .[3], what: .[4]}
       | if .id == "routes" then .rules_count = $rules else . end)
