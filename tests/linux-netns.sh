@@ -267,6 +267,9 @@ fsr_warp_trace() {
   [ -f "$FSR_RUN/working" ] || return 1
   printf 'warp=on\nloc=NL\ncolo=AMS\n'
 }
+fsr_opera_egress_ok() {
+  [ ! -f "$FSR_RUN/opera-stalled" ]
+}
 nslookup() {
   printf 'Name: %s\n' "$1"
   case "$1" in
@@ -746,6 +749,21 @@ echo 'PASS: foreign trial listener and both EU processes kept on port conflict'
     # A peer reusing the table cannot divert unrelated router traffic.
     ip route add default dev br-lan table "$svc" metric 972
     ip route get 93.184.216.34 | grep -q 'dev wan-test'
+    # Silent opera0 stall must enter Fail-Open on the 2nd tick (clearing 1495
+    # and QUIC block while keeping usque0 alive) and restore routes once healthy.
+    touch "$FSR_RUN/opera-stalled"
+    "$watchdog"
+    [ ! -e "$FSR_RUN/opera-failopen" ]
+    ip rule show | grep -q '^1495:.*93.184.216.34 lookup 19[0-7]$'
+    "$watchdog"
+    [ -f "$FSR_RUN/opera-failopen" ]
+    if ip rule show | grep -q '^1495:.*93.184.216.34'; then exit 1; fi
+    if ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'; then exit 1; fi
+    rm "$FSR_RUN/opera-stalled"
+    "$watchdog"
+    [ ! -e "$FSR_RUN/opera-failopen" ] && [ ! -e "$FSR_RUN/opera-fails" ]
+    ip rule show | grep -q '^1495:.*93.184.216.34 lookup 19[0-7]$'
+    ip route get 93.184.216.34 from 192.0.2.8 iif br-lan | grep -q 'dev opera0'
     cgi POST opera_enable '{"enable":0}'
     confirm_change
     check_stopped

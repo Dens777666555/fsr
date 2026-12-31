@@ -53,6 +53,8 @@ umask 077
 IFACE="$USQUE_IFACE"
 FAIL_FILE="$FSR_RUN/usque-fails"
 OPEN="$FSR_RUN/usque-failopen"
+OPERA_FAIL_FILE="$FSR_RUN/opera-fails"
+OPERA_OPEN="$FSR_RUN/opera-failopen"
 NOW="$(date +%s)" || exit 1
 CHANNEL="$(fsr_route_iface)"
 if [ "$MANAGED" = false ] && [ "$OPERA_AUTO_FALLBACK" != 1 ] &&
@@ -170,17 +172,51 @@ fi
 [ "${1:-}" != recover-exit ] || exit 0
 
 if check_ok; then
-  if [ "$MANUAL" = 1 ] && { [ -f "$OPEN" ] || ! manual_current; }; then
-    if ! FSR_WARP_RECOVER=1 "$SCRIPT_DIR/routes-sync.sh" up opera0; then
-      "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: manual Opera recovery failed"
-      exit 1
+  opera_stalled=0
+  if [ "$MANUAL" = 1 ]; then
+    if fsr_opera_egress_ok; then
+      rm -f "$OPERA_FAIL_FILE"
+      if [ -f "$OPERA_OPEN" ]; then
+        rm -f "$OPERA_OPEN" || exit 1
+        fsr_log "watchdog: opera0 recovered, restoring routes"
+        "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: manual Opera recovery failed"
+      elif [ -f "$OPEN" ] || ! manual_current; then
+        if ! FSR_WARP_RECOVER=1 "$SCRIPT_DIR/routes-sync.sh" up opera0; then
+          "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: manual Opera recovery failed"
+          exit 1
+        fi
+      fi
+    else
+      ofails=0
+      if [ -f "$OPERA_FAIL_FILE" ]; then read -r ofails _oprev < "$OPERA_FAIL_FILE" || ofails=0; fi
+      case "$ofails" in ''|*[!0-9]*) ofails=0 ;; esac
+      if [ "$ofails" -gt 10000 ]; then ofails=4; fi
+      ofails=$((ofails + 1))
+      fsr_warp_state opera-fails "$ofails $NOW" || exit 1
+      if [ "$ofails" -ge 2 ] && [ ! -e "$FSR_RUN/arm.state" ]; then
+        opera_stalled=1
+        if [ ! -f "$OPERA_OPEN" ]; then
+          fsr_warp_state opera-failopen "$NOW" || exit 1
+          fsr_log "watchdog: opera0 stalled — Fail-Open (falling back to $IFACE/WAN)"
+        fi
+        "$SCRIPT_DIR/routes-sync.sh" up "$IFACE" >/dev/null 2>&1 || true
+        if [ $((ofails % 2)) = 0 ]; then
+          "$SCRIPT_DIR/opera-proxy.sh" apply >/dev/null 2>&1 || true
+          if opera_ready && fsr_opera_egress_ok; then
+            rm -f "$OPERA_OPEN" "$OPERA_FAIL_FILE"
+            opera_stalled=0
+            fsr_log "watchdog: opera0 restarted and recovered"
+            "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: manual Opera recovery failed"
+          fi
+        fi
+      fi
     fi
   fi
   if [ -f "$OPEN" ]; then
     # Keep the marker (and the fallback proxy) until routes really work.
-    if [ "$MANUAL" = 0 ]; then
+    if [ "$MANUAL" = 0 ] || [ "$opera_stalled" = 1 ]; then
       if ! FSR_WARP_RECOVER=1 "$SCRIPT_DIR/routes-sync.sh" up "$IFACE" >/dev/null 2>&1; then
-        if opera_ready; then "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: route recovery failed"; fi
+        if [ "$opera_stalled" = 0 ] && opera_ready; then "$SCRIPT_DIR/routes-sync.sh" up opera0 || fsr_log "watchdog: route recovery failed"; fi
         exit 1
       fi
     fi

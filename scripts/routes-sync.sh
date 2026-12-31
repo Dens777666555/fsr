@@ -57,7 +57,9 @@ case "${FSR_OPERA_WARP:-}" in 0|1) OPERA_VIA_WARP="$FSR_OPERA_WARP" ;; esac
 DUAL=0
 USE_OPERA=0
 if [ "$EVENT" != down ]; then
-  if [ "$IFACE" = opera0 ] || { [ "$#" -lt 2 ] && { [ "$CURRENT" = opera0 ] || [ "$OPERA_ENABLED" = 1 ] || fsr_opera_split; }; }; then
+  if [ -f "$FSR_RUN/opera-failopen" ]; then
+    IFACE="$WARP"
+  elif [ "$IFACE" = opera0 ] || { [ "$#" -lt 2 ] && { [ "$CURRENT" = opera0 ] || [ "$OPERA_ENABLED" = 1 ] || fsr_opera_split; }; }; then
     if fsr_opera_tun_up; then
       USE_OPERA=1
       IFACE=opera0

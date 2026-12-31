@@ -710,6 +710,16 @@ fsr_curl() {
   fi
 }
 
+# Verify real HTTPS egress through opera0 (catches silent TUN/proxy stalls).
+fsr_opera_egress_ok() {
+  _oc="$(curl -q --noproxy '*' --interface opera0 -s -o /dev/null -w '%{http_code}' \
+    --proto '=https' -m 5 https://www.gstatic.com/generate_204 2>/dev/null)" || _oc=000
+  [ "$_oc" = 204 ] && return 0
+  _oc="$(curl -q --noproxy '*' --interface opera0 -s -o /dev/null -w '%{http_code}' \
+    --proto '=https' -m 5 https://cp.cloudflare.com/generate_204 2>/dev/null)" || _oc=000
+  [ "$_oc" = 204 ]
+}
+
 fsr_dns_run() {
   if command -v timeout >/dev/null 2>&1; then timeout 3 "$@"
   elif busybox timeout 1 true >/dev/null 2>&1; then busybox timeout 3 "$@"
