@@ -41,12 +41,14 @@ mkdir -p "$releases" "$FSR_SHARE/bin" "$FSR_USQUE_DIR"
 cat >> "$FSR_LIB" <<'MOCKS'
 FSR_INIT="$FSR_RUN/init"
 fsr_detect_arch() { if [ -f "$releases/cpu" ]; then cat "$releases/cpu"; else echo arm64; fi; }
+fsr_warp_link_up() { [ "$1" = usque0 ] && [ -e "$releases/usque-link-up" ]; }
 curl() {
-  output="" limit=""
+  output="" limit="" iface=""
   while [ "$#" -gt 1 ]; do
     case "$1" in
       -m) limit="$2"; shift ;;
       -o) output="$2"; shift ;;
+      --interface) iface="$2"; shift ;;
     esac
     shift
   done
@@ -80,6 +82,7 @@ curl() {
       [ "$limit" = 5 ] && cat "$releases/usque.json" ;;
     https://github.com/Dens777666555/fsr/releases/download/v9.0.0/*|\
     https://github.com/Diniboy1123/usque/releases/download/v2.0.0/*)
+      if [ -e "$releases/fallback-only" ] && [ "$iface" != usque0 ]; then return 1; fi
       cp "$releases/${1##*/}" "$output" ;;
     *) return 1 ;;
   esac
@@ -308,6 +311,22 @@ cgi POST usque_update_install
 "$FSR_USQUE_BIN" version | grep -Fq v2.0.0
 confirm_update usque
 echo 'PASS: usque SHA-256, ZIP paths, ownership, rollback after restart failure and replacement'
+
+# Direct downloads fail while the usque0 link is down; with it up, the
+# retry via --interface must succeed and still pass SHA-256 verification.
+(cd "$releases" && sha256sum "$archive" > checksums.txt)
+printf '#!/bin/sh\necho "usque version: v1.0.0"\n' > "$FSR_USQUE_BIN"
+chmod 755 "$FSR_USQUE_BIN"
+touch "$releases/fallback-only"
+cgi POST usque_update_install
+expect_failure 502
+"$FSR_USQUE_BIN" version | grep -Fq v1.0.0
+touch "$releases/usque-link-up"
+cgi POST usque_update_install
+"$FSR_USQUE_BIN" version | grep -Fq v2.0.0
+confirm_update usque
+rm "$releases/fallback-only" "$releases/usque-link-up"
+echo 'PASS: usque download falls back to --interface usque0 only when link is up, SHA-256 still enforced'
 
 # Linux can set +x on a foreign ELF. In the isolated copy, emulate only
 # the version call and keep the actual ABI and checksum validators.

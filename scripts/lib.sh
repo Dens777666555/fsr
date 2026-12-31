@@ -4,7 +4,7 @@
 _fsr_lib="${FSR_LIB:-${SCRIPT_DIR:-./scripts}/lib.sh}"
 . "${_fsr_lib%/*}/platform.sh"
 fsr_platform_init
-FSR_VERSION=0.7.7
+FSR_VERSION=0.7.8
 FSR_GEO_TTL=60
 FSR_WARP_DEFAULT_SNI=consumer-masque.cloudflareclient.com
 
@@ -698,6 +698,18 @@ fsr_dns_watch() (
   [ "$rc" = 0 ] && cat "$reply"
 )
 
+# Smart download for large release archives: no hard --max-time, so a
+# slow link finishes, while a stall is cut after 30 s below 1 KiB/s.
+fsr_curl() {
+  if [ -t 1 ]; then
+    curl -q -fL -# --proto '=https' --proto-redir '=https' \
+      --connect-timeout 15 --speed-time 30 --speed-limit 1024 --retry 2 "$@"
+  else
+    curl -q -fsSL --proto '=https' --proto-redir '=https' \
+      --connect-timeout 15 --speed-time 30 --speed-limit 1024 --retry 2 "$@"
+  fi
+}
+
 fsr_dns_run() {
   if command -v timeout >/dev/null 2>&1; then timeout 3 "$@"
   elif busybox timeout 1 true >/dev/null 2>&1; then busybox timeout 3 "$@"
@@ -706,17 +718,20 @@ fsr_dns_run() {
 
 # Some Entware nslookup builds accept only port 53. Send one length-prefixed
 # DNS question to the private TCP listener. Keep NUL bytes out of shell vars.
-fsr_smartdns_tcp() (
+# Args: server port domain. Prints A records, one per line.
+fsr_dns_tcp_query() (
+  _srv="$1"; _port="$2"; _dom="$3"
+  case "$_dom" in ''|*[!a-zA-Z0-9.-]*|.*|.*.) exit 1 ;; esac
   if command -v socat >/dev/null 2>&1; then
-    set -- socat -t 2 -T 2 - "TCP4:127.0.0.1:$1,connect-timeout=1"
+    set -- socat -t 2 -T 2 - "TCP4:$_srv:$_port,connect-timeout=1"
   elif command -v nc >/dev/null 2>&1; then
     if nc -h </dev/null 2>&1 | grep -Fq -- '--close'; then
-      set -- nc -c 127.0.0.1 "$1"
+      set -- nc -c "$_srv" "$_port"
     else
-      set -- nc 127.0.0.1 "$1"
+      set -- nc "$_srv" "$_port"
     fi
   else
-    set -- busybox nc 127.0.0.1 "$1"
+    set -- busybox nc "$_srv" "$_port"
   fi
   umask 077
   reply="$(mktemp "$FSR_RUN/answer.XXXXXX")" || exit 1
@@ -725,8 +740,18 @@ fsr_smartdns_tcp() (
   # the first reply; GNU nc needs -c to close on stdin EOF instead of
   # waiting for SmartDNS's idle TCP keepalive. Hold stdin open for 2s.
   {
-    # 29 bytes, ID "FS", recursion desired, example.com. IN A.
-    printf '\000\035FS\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001'
+    # ID "FS", recursion desired, one question, IN A.
+    awk -v d="$_dom" 'BEGIN {
+      n=split(d, p, ".")
+      wire=1
+      for (i=1; i<=n; i++) wire+=1+length(p[i])
+      len=12+wire+4
+      printf "%c%cFS\001\000\000\001\000\000\000\000\000\000", int(len/256), len%256
+      for (i=1; i<=n; i++) {
+        printf "%c%s", length(p[i]), p[i]
+      }
+      printf "\000\000\001\000\001"
+    }'
     [ "$1" = socat ] || sleep 2
   } | (ulimit -f 4; fsr_dns_run "$@") > "$reply" 2>/dev/null || exit 1
   if command -v hexdump >/dev/null 2>&1; then
@@ -735,24 +760,40 @@ fsr_smartdns_tcp() (
     od -An -v -tu1 "$reply"
   fi | awk '
     function word(p) {return b[p]*256+b[p+1]}
+    function skip_name() {
+      while (1) {
+        if (p>n) exit 1
+        if (b[p]==0) {p++; return}
+        if (b[p]>=192) {p+=2; return}
+        if (b[p]>63) exit 1
+        p+=b[p]+1
+      }
+    }
     {for (i=1;i<=NF;i++) b[++n]=$i}
     END {
       # Exact frame, matching ID, standard non-truncated NOERROR reply.
-      if (n<47 || word(1)!=n-2 || b[3]!=70 || b[4]!=83 ||
+      if (n<16 || word(1)!=n-2 || b[3]!=70 || b[4]!=83 ||
           !(b[5]==128 || b[5]==129 || b[5]==132 || b[5]==133) ||
           b[6]%16 || word(7)!=1 || word(9)<1) exit 1
-      split("7 101 120 97 109 112 108 101 3 99 111 109 0 0 1 0 1",q," ")
-      for (i=1;i<=17;i++) if (b[14+i]!=q[i]) exit 1
-      p=32
+      p=15; skip_name()
+      if (p+3>n || word(p)!=1 || word(p+2)!=1) exit 1
+      p+=4
+      found=0
       for (a=1;a<=word(9);a++) {
-        # Owner must be the question name, verbatim or a pointer to it.
-        if (b[p]==192 && b[p+1]==12) p+=2
-        else {for (i=1;i<=13;i++) if (b[p++]!=q[i]) exit 1}
-        if (p+13>n || word(p)!=1 || word(p+2)!=1 || word(p+8)!=4) exit 1
-        print b[p+10] "." b[p+11] "." b[p+12] "." b[p+13]
-        p+=14
+        skip_name()
+        if (p+9>n) exit 1
+        if (word(p)==1 && word(p+2)==1 && word(p+8)==4) {
+          print b[p+10] "." b[p+11] "." b[p+12] "." b[p+13]
+          found=1
+        }
+        p+=10+word(p+8)
       }
+      if (!found) exit 1
     }'
+)
+
+fsr_smartdns_tcp() (
+  fsr_dns_tcp_query 127.0.0.1 "$1" example.com
 )
 
 # Require an A answer for the question. A Server/Address header alone,

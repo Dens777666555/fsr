@@ -906,6 +906,8 @@ EOF
     DNS_ACTIVE_MODE="external"
   fi
 
+  USQUE_OWNED=false; fsr_usque_owned && USQUE_OWNED=true
+  USQUE_HAS_CONFIG=false; [ -s "$FSR_USQUE_DIR/config.json" ] && USQUE_HAS_CONFIG=true
   cat <<EOF
 {
   "ok": true,
@@ -974,6 +976,8 @@ EOF
   "usque": {
     "up": $USQUE_UP,
     "managed": $USQUE_MANAGED,
+    "owned": $USQUE_OWNED,
+    "has_config": $USQUE_HAS_CONFIG,
     "active_sni": "$USQUE_ACTIVE_SNI",
     "health": "$WARP_HEALTH",
     "fail_open": $WARP_FAIL_OPEN,
@@ -1057,14 +1061,48 @@ apply_list_routes() {
 
 # A timed-out lookup may have written only part of the answer. Keep the
 # status of nslookup itself, not the final sort or head in the pipeline.
+# For 127.0.0.1 use the SmartDNS port (not 53): dig -p, then nslookup
+# -port=, then a raw TCP DNS query. BusyBox 1.38 nslookup on Entware
+# has no -port=, so its usage error must fall through to TCP, not fail.
 site_dns_ipv4() (
-  reply="$(fsr_dns_run nslookup "$1" "$2" 2>/dev/null)" || exit 0
+  _dom="$1"; _srv="$2"; _max="$3"
+  if [ "$_srv" = 127.0.0.1 ]; then
+    _port="$(fsr_smartdns_port)"
+    if command -v dig >/dev/null 2>&1; then
+      _dig="$(fsr_dns_run dig -r @127.0.0.1 -p "$_port" +tries=1 +time=2 +short "$_dom." A 2>/dev/null)" || _dig=""
+      printf '%s\n' "$_dig" | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print}' | sort -u | head -n "$_max"
+      [ -n "$_dig" ] && exit 0
+    fi
+    if command -v nslookup >/dev/null 2>&1; then set -- nslookup; else set -- busybox nslookup; fi
+    _help="$(LC_ALL=C "$@" -h </dev/null 2>&1 || true)"
+    case "$_help" in
+      *-port*) ;;
+      *) fsr_dns_tcp_query 127.0.0.1 "$_port" "$_dom" 2>/dev/null | sort -u | head -n "$_max"; exit 0 ;;
+    esac
+    _rc=0
+    _raw="$(LC_ALL=C fsr_dns_run "$@" -type=A "-port=$_port" "$_dom." 127.0.0.1 2>&1)" || _rc=$?
+    case "$_raw" in
+      *[Uu]sage:*|*'invalid option'*|*'unrecognized option'*|*'illegal option'*|*'unknown option'*|*'bad option'*) ;;
+      *)
+        [ "$_rc" = 0 ] || exit 0
+        printf '%s\n' "$_raw" | awk '
+          /^Name:/ {answer=1; next}
+          answer && /Address/ {
+            for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i
+          }
+        ' | sort -u | head -n "$_max"
+        exit 0 ;;
+    esac
+    fsr_dns_tcp_query 127.0.0.1 "$_port" "$_dom" 2>/dev/null | sort -u | head -n "$_max"
+    exit 0
+  fi
+  reply="$(fsr_dns_run nslookup "$_dom" "$_srv" 2>/dev/null)" || exit 0
   printf '%s\n' "$reply" | awk '
     /^Name:/ {answer=1; next}
     answer && /Address/ {
       for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i
     }
-  ' | sort -u | head -n "$3"
+  ' | sort -u | head -n "$_max"
 )
 
 # Read the active search and existing box signals in one local snapshot.
@@ -1284,7 +1322,7 @@ case "$ACTION" in
 esac
 case "$ACTION" in
   d2k_issue_report|backup|presets|opera_status|opera_enable|opera_region|opera_scope|opera_geo_add|opera_auto_fallback|opera_install|\
-  warp_countries|warp_exit_test|warp_exit_apply|warp_donor_delete|warp_cli_install|\
+  warp_countries|warp_exit_test|warp_exit_apply|warp_donor_delete|warp_cli_install|warp_register|\
   set_transport|set_warp_sni|warp_probe|warp_apply|warp_migrate_test|\
   fsr_update_install|usque_update_install|smartdns_update_install) ;;
   *) DEFER_HEADERS=0; header_json ;;
@@ -1593,6 +1631,14 @@ EOF
         ;;
       smartdns)
         require_checkpoint_and_arm "Перед переключением локального SmartDNS"
+        # Enabling the toggle must start local SmartDNS, not leave it in
+        # standby/system. The pre-check above already rejected a foreign
+        # listener on the SmartDNS port (5354 by default).
+        if [ "$EN" = 1 ]; then
+          case "$SMARTDNS_MODE" in
+            standby|system) fsr_set_conf SMARTDNS_MODE local || config_error ;;
+          esac
+        fi
         fsr_set_conf MOD_SMARTDNS "$EN" || config_error
         fsr_load_conf
         if ! "$FSR_SCRIPTS/smartdns-sync.sh" apply >/dev/null 2>&1; then
@@ -1820,7 +1866,7 @@ EOF
       _id="$(printf '%s' "$row" | cut -d'|' -f1)"
       _nm="$(printf '%s' "$row" | cut -d'|' -f2)"
       _url="$(printf '%s' "$row" | cut -d'|' -f3)"
-      _res="$(curl -q --proto '=https' --proto-redir '=https' -s -o /dev/null -w '%{http_code} %{time_total}' -m 3 -H 'accept: application/dns-json' "$_url?name=openai.com&type=A" 2>/dev/null || echo '000 0')"
+      _res="$(curl -q --proto '=https' --proto-redir '=https' -s -o /dev/null -w '%{http_code} %{time_total}' -m 3 -H 'Accept: application/dns-message' "$_url?dns=AAABAAABAAAAAAAABm9wZW5haQNjb20AAAEAAQ" 2>/dev/null || echo '000 0')"
       _code="$(printf '%s' "$_res" | awk '{print $1}')"
       _ms="$(printf '%s' "$_res" | awk '{printf "%d", ($2 + 0) * 1000}')"
       _ok=0
@@ -1854,6 +1900,32 @@ EOF
     ;;
   warp_reconnect)
     restart_tunnel
+    ;;
+  warp_register)
+    fsr_usque_owned || api_error "409 Conflict" unmanaged "WARP is not managed by FSR"
+    [ -x "$FSR_USQUE_BIN" ] || api_error "409 Conflict" missing_usque "usque is not installed"
+    [ ! -s "$FSR_USQUE_DIR/config.json" ] || api_error "409 Conflict" already_registered "WARP profile already exists"
+    mkdir -p "$FSR_USQUE_DIR" || api_error "500 Internal Server Error" config_failed "Cannot create usque directory"
+    chmod 700 "$FSR_USQUE_DIR" 2>/dev/null || true
+    _reg="$FSR_RUN/usque-reg.log"
+    [ ! -L "$_reg" ] && { [ ! -e "$_reg" ] || [ -f "$_reg" ]; } || api_error "500 Internal Server Error" config_failed "Unsafe registration log path"
+    _proxy=""
+    if fsr_opera_status 2>/dev/null | jq -e '.running==true and (.mode=="local_proxy" or .mode=="tun" or .mode=="transparent")' >/dev/null 2>&1; then _proxy="http://127.0.0.1:18080"; fi
+    (
+      umask 077
+      cd "$FSR_USQUE_DIR" || exit 1
+      rm -f "$_reg"
+      if [ -n "$_proxy" ]; then HTTPS_PROXY="$_proxy" "$FSR_USQUE_BIN" register -a </dev/null >"$_reg" 2>&1 & else "$FSR_USQUE_BIN" register -a </dev/null >"$_reg" 2>&1 & fi
+      _rpid=$!; _w=0
+      while kill -0 "$_rpid" 2>/dev/null && [ "$_w" -lt 25 ]; do sleep 1; _w=$((_w + 1)); done
+      if kill -0 "$_rpid" 2>/dev/null; then kill "$_rpid" 2>/dev/null || true; sleep 1; kill -9 "$_rpid" 2>/dev/null || true; fi
+      wait "$_rpid" 2>/dev/null || true
+    )
+    [ -s "$FSR_USQUE_DIR/config.json" ] || api_error "502 Bad Gateway" register_failed "WARP registration failed"
+    chmod 600 "$FSR_USQUE_DIR/config.json" 2>/dev/null || true
+    fsr_restart_usque >/dev/null 2>&1 || api_error "502 Bad Gateway" restart_failed "Cannot start WARP"
+    response_headers
+    printf '{"ok":true,"service":"usque","registered":true,"via_proxy":%s}\n' "$([ -n "$_proxy" ] && echo true || echo false)"
     ;;
   set_transport)
     require_managed_tunnel
