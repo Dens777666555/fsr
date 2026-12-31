@@ -200,7 +200,7 @@ if check_ok; then
           fsr_log "watchdog: opera0 stalled — Fail-Open (falling back to $IFACE/WAN)"
         fi
         "$SCRIPT_DIR/routes-sync.sh" up "$IFACE" >/dev/null 2>&1 || true
-        if [ $((ofails % 2)) = 0 ]; then
+        if [ "$ofails" -ge 4 ] && [ $((ofails % 2)) = 0 ]; then
           "$SCRIPT_DIR/opera-proxy.sh" apply >/dev/null 2>&1 || true
           if opera_ready && fsr_opera_egress_ok; then
             rm -f "$OPERA_OPEN" "$OPERA_FAIL_FILE"
