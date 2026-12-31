@@ -762,7 +762,17 @@ esac
 case "$*" in
   *necronicle/d2k/*) echo "$*" >> /tmp/gate.fetch; exit 7 ;;
   *https://api.github.com/*) echo '{}' ;;
-  *https://fixture/*) cp "/tmp/${7##*/}" "$9" ;;
+  *https://fixture/*)
+    url="" out=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        https://fixture/*) url="$1" ;;
+        -o) shift; out="$1" ;;
+      esac
+      shift
+    done
+    [ -n "$url" ] && [ -n "$out" ] || exit 1
+    cp "/tmp/${url##*/}" "$out" ;;
   *) exit 1 ;;
 esac
 CURL
